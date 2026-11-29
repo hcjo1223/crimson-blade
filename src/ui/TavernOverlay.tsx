@@ -61,8 +61,8 @@ export const TavernOverlay: React.FC = () => {
               보조 무공은 최대 {MAX_AUX_SLOTS}슬롯까지 장착하며, 동일 무공 구매 시 자동 합성(★1+★1→★2, ★2+★2→★3 초식 진화)됩니다.
             </p>
           </div>
-          <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-            <div style={{ fontWeight: 900, fontSize: '1.1rem' }}>
+          <div className="tavern-stat-row">
+            <div className="tavern-stat-text">
               체력: {hp}/{maxHp} &nbsp;|&nbsp; 엽전: <span style={{ color: '#b81d13' }}>{coins}냥</span>
             </div>
             <div className="seal-badge">客棧休整</div>
@@ -160,7 +160,7 @@ export const TavernOverlay: React.FC = () => {
 
         {/* Footer: Equipped summary, Meditate heal & Next Wave */}
         <div className="tavern-footer">
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="tavern-footer-left">
             <button
               type="button"
               className="ink-btn"
@@ -169,7 +169,7 @@ export const TavernOverlay: React.FC = () => {
             >
               운기조식 체력 40% 회복 (20냥)
             </button>
-            <span style={{ fontSize: '0.85rem', color: '#524c46' }}>
+            <span className="tavern-slot-summary">
               장착 슬롯 ({equippedSkills.length}/{MAX_AUX_SLOTS}):{' '}
               {equippedSkills
                 .map((eq) => {

@@ -84,14 +84,21 @@ html,
   height: 68px;
   flex-shrink: 0;
   border-radius: 50%;
+  overflow: hidden;
+  border: 2.5px solid var(--ink-black);
+  outline: 1.5px solid var(--crimson-seal);
+  outline-offset: 1px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
   background: #e8dfd1;
 }
 
-.portrait-svg {
+.portrait-img {
   width: 100%;
   height: 100%;
   display: block;
+  object-fit: cover;
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .hud-vitals {
@@ -184,11 +191,21 @@ html,
   color: #f4b942;
 }
 
+/* Second HUD row: equipped martial arts (left) + weapon / auto toggle (right) */
+.hud-sub-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .weapon-switcher {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 4px;
+  pointer-events: auto;
 }
 
 .weapon-btn {
@@ -272,7 +289,15 @@ html,
 
 /* Center Calligraphic Notification Banners */
 .center-banner {
-  align-self: center;
+  position: absolute;
+  top: 30%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
   pointer-events: none;
   z-index: 15;
@@ -627,24 +652,127 @@ html,
   padding-top: 14px;
 }
 
+.tavern-stat-row {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+
+.tavern-stat-text {
+  font-weight: 900;
+  font-size: 1.1rem;
+  white-space: nowrap;
+}
+
+.tavern-footer-left {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.tavern-slot-summary {
+  font-size: 0.85rem;
+  color: #524c46;
+}
+
 /* Mobile Portrait & Small Landscape Adjustments */
 @media (max-width: 680px) {
+  /* Two shrinkable columns: hero (left) takes the rest, resources (right) are capped */
   .hud-top-bar {
-    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .hud-hero-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 6px;
+  }
+  .hero-portrait-medallion {
+    width: 56px;
+    height: 56px;
+  }
+  .hud-vitals {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+    padding: 6px 8px;
+  }
+  .vital-label {
+    gap: 4px;
+    font-size: 0.68rem;
+    white-space: nowrap;
+  }
+  .vital-label > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hud-resources {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 48%;
+    align-items: stretch;
+    gap: 4px;
   }
   .hud-wave-banner {
-    grid-column: 1 / -1;
-    order: -1;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 5px 12px;
+    max-width: 100%;
+    padding: 4px 8px;
+    box-shadow: 2px 2px 0 var(--ink-black);
+  }
+  .wave-title {
+    font-size: 0.7rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .wave-timer {
     font-size: 1.05rem;
   }
-  .hud-vitals {
-    max-width: none;
+  .resource-box {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 8px;
+    padding: 4px 8px;
+    font-size: 0.72rem;
+  }
+  /* Sub row stacks into two full-width, evenly split rows */
+  .hud-sub-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .mobile-skill-strip,
+  .weapon-switcher {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .skill-pill {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    padding: 4px 4px;
+    font-size: 0.7rem;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .skill-pill-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .weapon-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 6px 2px;
+    font-size: 0.68rem;
+    white-space: nowrap;
+    text-align: center;
+  }
+  .just-dodge-stamp {
+    font-size: 0.88rem;
+    padding: 5px 12px;
+    letter-spacing: 0.04em;
+  }
+  .synergy-stamp {
+    font-size: 0.8rem;
+    padding: 4px 10px;
   }
   .dash-btn {
     width: 86px;
@@ -653,6 +781,104 @@ html,
   .overdrive-btn {
     width: 68px;
     height: 68px;
+  }
+  /* Tavern: full-screen sheet, compact cards, depart button always in reach */
+  .tavern-overlay {
+    padding: 0;
+  }
+  .tavern-paper {
+    max-height: 100dvh;
+    height: 100%;
+    border: none;
+    box-shadow: none;
+    padding: max(14px, env(safe-area-inset-top)) 14px 0;
+    word-break: keep-all;
+  }
+  .tavern-header {
+    gap: 8px;
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+  }
+  .tavern-title-block h1 {
+    font-size: 1.12rem;
+  }
+  .tavern-title-block p {
+    font-size: 0.74rem;
+  }
+  .tavern-stat-row {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .tavern-stat-text {
+    font-size: 0.95rem;
+  }
+  .seal-badge {
+    white-space: nowrap;
+    font-size: 0.75rem;
+    padding: 4px 10px;
+  }
+  .tavern-section {
+    margin-bottom: 14px;
+  }
+  .tavern-section-title {
+    font-size: 0.86rem;
+    gap: 4px 8px;
+  }
+  .card-grid {
+    gap: 8px;
+  }
+  .martial-card {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding: 10px;
+  }
+  .martial-card > div {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .martial-card .card-desc {
+    margin-bottom: 0;
+    font-size: 0.76rem;
+  }
+  .martial-card .card-desc + .card-desc {
+    margin-top: 4px;
+  }
+  .martial-card .ink-btn {
+    flex: 0 0 88px;
+    padding: 8px 6px;
+    font-size: 0.76rem;
+    line-height: 1.25;
+  }
+  .card-top {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+  }
+  .card-name {
+    font-size: 0.94rem;
+  }
+  .card-hanja {
+    font-size: 0.72rem;
+  }
+  .tavern-footer {
+    position: sticky;
+    bottom: 0;
+    margin: 0 -14px;
+    padding: 10px 14px max(12px, env(safe-area-inset-bottom));
+    background: var(--hanji-bg);
+    box-shadow: 0 -6px 14px rgba(0, 0, 0, 0.12);
+    gap: 8px;
+  }
+  .tavern-footer-left {
+    width: 100%;
+    gap: 6px 10px;
+  }
+  .tavern-footer-left .ink-btn {
+    padding: 8px 10px;
+    font-size: 0.8rem;
+  }
+  .tavern-slot-summary {
+    font-size: 0.74rem;
   }
   .tavern-footer .ink-btn.crimson {
     width: 100%;
