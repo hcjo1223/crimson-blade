@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef } from 'react';
-import { Application, Container, Graphics, Texture, TilingSprite } from 'pixi.js';
+import { Application, Container, Graphics, Sprite, Texture, TilingSprite } from 'pixi.js';
 import { GameLoop } from '@/core/GameLoop';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
 import { TextureFactory } from '@/core/TextureFactory';
@@ -45,6 +45,12 @@ export const App: React.FC = () => {
     let synergyBannerTimeout: number | null = null;
     let cameraShakeTime = 0;
     let cameraShakeIntensity = 0;
+    let elapsedTime = 0;
+    let bladeQiSparkTimer = 0;
+
+    // Two trailing crimson waist sash points in world coordinates for flowing cloth physics
+    const sashTrailA = Array.from({ length: 7 }, () => ({ x: 1100, y: 1100 }));
+    const sashTrailB = Array.from({ length: 6 }, () => ({ x: 1100, y: 1100 }));
 
     const triggerCameraShake = (duration: number, intensity: number) => {
       cameraShakeTime = Math.max(cameraShakeTime, duration);
@@ -101,12 +107,31 @@ export const App: React.FC = () => {
       const dynamicGfx = new Graphics();
       entityLayer.addChild(dynamicGfx);
 
+      // Nameless Swordsman (무명 협객) Top-Down Sprite
+      const swordsmanTex = Texture.from(TextureFactory.getSwordsmanCanvas());
+      const playerSprite = new Sprite(swordsmanTex);
+      // Anchor at (72/160, 80/160) = (0.45, 0.5) where the bamboo hat center is drawn
+      playerSprite.anchor.set(0.45, 0.5);
+      entityLayer.addChild(playerSprite);
+
+      // Foreground graphics above player sprite for crimson blade tip Qi aura
+      const playerOverlayGfx = new Graphics();
+      entityLayer.addChild(playerOverlayGfx);
+
       const inkPool = new InkParticlePool(decalLayer, particleLayer, 260, 200);
       const swordTrail = new SwordTrail(slashLayer, 32);
 
       // Start Wave 1
       const initialStore = useGameStore.getState();
       player.reset(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5, initialStore.maxHp, initialStore.hp);
+      for (let i = 0; i < sashTrailA.length; i++) {
+        sashTrailA[i].x = player.x;
+        sashTrailA[i].y = player.y;
+      }
+      for (let i = 0; i < sashTrailB.length; i++) {
+        sashTrailB[i].x = player.x;
+        sashTrailB[i].y = player.y;
+      }
       waveSpawner.startWave(1, enemyAI, player, ARENA_WIDTH, ARENA_HEIGHT);
       lastLoadedWave = 1;
 
@@ -119,6 +144,8 @@ export const App: React.FC = () => {
         if (store.phase !== 'COMBAT') {
           return;
         }
+
+        elapsedTime += dt;
 
         // Consume mobile touch action button events
         const mobileActions = store.consumeMobileActions();
@@ -137,6 +164,14 @@ export const App: React.FC = () => {
             inkPool.clearDecals();
           }
           player.reset(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5, store.maxHp, store.hp);
+          for (let i = 0; i < sashTrailA.length; i++) {
+            sashTrailA[i].x = player.x;
+            sashTrailA[i].y = player.y;
+          }
+          for (let i = 0; i < sashTrailB.length; i++) {
+            sashTrailB[i].x = player.x;
+            sashTrailB[i].y = player.y;
+          }
           weaponSystem.clearProjectiles();
           waveSpawner.startWave(store.currentWave, enemyAI, player, ARENA_WIDTH, ARENA_HEIGHT);
         }
@@ -145,7 +180,6 @@ export const App: React.FC = () => {
 
         const screenW = pixiApp.screen.width;
         const screenH = pixiApp.screen.height;
-        // Mobile viewport scaling so narrow portrait phones still see a wide tactical perimeter
         const minDim = Math.min(screenW, screenH);
         worldScale = minDim < 620 ? Math.max(0.68, minDim / 680) : 1.0;
 
@@ -191,6 +225,56 @@ export const App: React.FC = () => {
             inkPool.spawnBurst(player.x, player.y, 0xd97724, 24, 0, Math.PI * 2, 120, 360, false);
           }
         );
+
+        // Update flowing Crimson Waist Sash (허리의 붉은 띠) & Blade Tip Crimson Qi Sparks (검끝의 혈빛 검기)
+        const cosA = Math.cos(player.facingAngle);
+        const sinA = Math.sin(player.facingAngle);
+        // Sash knot is at local (-14, +14) relative to center
+        const knotX = player.x + -14 * cosA - 14 * sinA;
+        const knotY = player.y + -14 * sinA + 14 * cosA;
+
+        sashTrailA[0].x = knotX;
+        sashTrailA[0].y = knotY;
+        for (let i = 1; i < sashTrailA.length; i++) {
+          const prev = sashTrailA[i - 1];
+          const curr = sashTrailA[i];
+          const windX = -cosA * 4.8 + Math.sin(elapsedTime * 7 + i * 0.9) * 1.6;
+          const windY = -sinA * 4.8 + Math.cos(elapsedTime * 7 + i * 0.9) * 1.6;
+          curr.x += (prev.x + windX - curr.x) * Math.min(1, dt * 22);
+          curr.y += (prev.y + windY - curr.y) * Math.min(1, dt * 22);
+        }
+
+        sashTrailB[0].x = knotX;
+        sashTrailB[0].y = knotY;
+        for (let i = 1; i < sashTrailB.length; i++) {
+          const prev = sashTrailB[i - 1];
+          const curr = sashTrailB[i];
+          const windX = (-cosA - sinA * 0.35) * 4.2 + Math.cos(elapsedTime * 8 + i) * 1.5;
+          const windY = (-sinA + cosA * 0.35) * 4.2 + Math.sin(elapsedTime * 8 + i) * 1.5;
+          curr.x += (prev.x + windX - curr.x) * Math.min(1, dt * 20);
+          curr.y += (prev.y + windY - curr.y) * Math.min(1, dt * 20);
+        }
+
+        // Emit subtle crimson/ink Qi droplets from the sword tip (검끝에서 뿜어져 나오는 혈빛 검기)
+        bladeQiSparkTimer -= dt;
+        if (bladeQiSparkTimer <= 0) {
+          bladeQiSparkTimer = 0.055;
+          // Sword tip is at local (+76, +2)
+          const tipWorldX = player.x + 76 * cosA - 2 * sinA;
+          const tipWorldY = player.y + 76 * sinA + 2 * cosA;
+          const color = Math.random() < 0.72 ? 0xb81d13 : 0x1a1817;
+          inkPool.spawnBurst(
+            tipWorldX,
+            tipWorldY,
+            color,
+            1,
+            player.facingAngle + Math.PI,
+            1.1,
+            25,
+            75,
+            false
+          );
+        }
 
         let coinsEarned = 0;
         let killsEarned = 0;
@@ -385,6 +469,7 @@ export const App: React.FC = () => {
         worldContainer.scale.set(worldScale);
         worldContainer.position.set(cameraOffsetX, cameraOffsetY);
         dynamicGfx.clear();
+        playerOverlayGfx.clear();
 
         // 0. Draw Blood Hazard Zones
         for (let i = 0; i < enemyAI.maxHazards; i++) {
@@ -505,25 +590,54 @@ export const App: React.FC = () => {
           dynamicGfx.fill({ color: 0xfff5e4, alpha: 0.95 });
         }
 
-        // 3. Draw Player
+        // 3. Draw Nameless Swordsman (무명 협객: 삿갓, 검은 무복, 붉은 허리띠, 검끝의 혈빛 검기)
         if (player.overdriveRemaining > 0) {
           dynamicGfx.circle(player.x, player.y, 135);
           dynamicGfx.stroke({ width: 2, color: 0xd97724, alpha: 0.45 });
         }
         if (player.justDodgeWindowRemaining > 0) {
-          dynamicGfx.circle(player.x, player.y, player.radius + 10);
-          dynamicGfx.stroke({ width: 3, color: 0xd97724, alpha: 0.9 });
+          dynamicGfx.circle(player.x, player.y, player.radius + 14);
+          dynamicGfx.stroke({ width: 3.5, color: 0xd97724, alpha: 0.95 });
         }
 
-        dynamicGfx.circle(player.x, player.y, player.radius);
-        dynamicGfx.fill({ color: 0x1a1817 });
-        dynamicGfx.stroke({ width: 3, color: 0xb81d13 });
+        // Flowing Crimson Waist Sash Ribbons (허리의 붉은 띠 두 가닥이 바람에 흩날리는 연출)
+        dynamicGfx.moveTo(sashTrailA[0].x, sashTrailA[0].y);
+        for (let i = 1; i < sashTrailA.length; i++) {
+          dynamicGfx.lineTo(sashTrailA[i].x, sashTrailA[i].y);
+        }
+        dynamicGfx.stroke({ width: 5, color: 0xb81d13, alpha: 0.92 });
 
-        const tipX = player.x + Math.cos(player.facingAngle) * (player.radius + 16);
-        const tipY = player.y + Math.sin(player.facingAngle) * (player.radius + 16);
-        dynamicGfx.moveTo(player.x, player.y);
-        dynamicGfx.lineTo(tipX, tipY);
-        dynamicGfx.stroke({ width: 3.5, color: 0xb81d13 });
+        dynamicGfx.moveTo(sashTrailB[0].x, sashTrailB[0].y);
+        for (let i = 1; i < sashTrailB.length; i++) {
+          dynamicGfx.lineTo(sashTrailB[i].x, sashTrailB[i].y);
+        }
+        dynamicGfx.stroke({ width: 3.5, color: 0xd4261a, alpha: 0.88 });
+
+        // Update Nameless Swordsman Sprite position & rotation
+        playerSprite.position.set(player.x, player.y);
+        playerSprite.rotation = player.facingAngle;
+
+        // Pulsing Crimson Sword-Tip Qi Flame (검끝에서 타오르는 혈빛 검기 하이라이트)
+        const cosA = Math.cos(player.facingAngle);
+        const sinA = Math.sin(player.facingAngle);
+        const tipWorldX = player.x + 76 * cosA - 2 * sinA;
+        const tipWorldY = player.y + 76 * sinA + 2 * cosA;
+        const midBladeX = player.x + 44 * cosA + 8 * sinA;
+        const midBladeY = player.y + 44 * sinA - 8 * cosA;
+
+        const pulse = 0.75 + Math.sin(elapsedTime * 16) * 0.25;
+        playerOverlayGfx.circle(tipWorldX, tipWorldY, 9 * pulse);
+        playerOverlayGfx.fill({ color: 0xe03226, alpha: 0.42 * pulse });
+        playerOverlayGfx.circle(tipWorldX, tipWorldY, 4 * pulse);
+        playerOverlayGfx.fill({ color: 0xfff0ed, alpha: 0.9 });
+
+        // Animated blood-qi tendril curling around the blade tip
+        const waveOffset = Math.sin(elapsedTime * 14) * 7;
+        const ctrlX = (midBladeX + tipWorldX) * 0.5 - sinA * waveOffset;
+        const ctrlY = (midBladeY + tipWorldY) * 0.5 + cosA * waveOffset;
+        playerOverlayGfx.moveTo(midBladeX, midBladeY);
+        playerOverlayGfx.quadraticCurveTo(ctrlX, ctrlY, tipWorldX, tipWorldY);
+        playerOverlayGfx.stroke({ width: 2.5, color: 0xb81d13, alpha: 0.85 });
       };
 
       gameLoop = new GameLoop(onUpdate, onRender);
