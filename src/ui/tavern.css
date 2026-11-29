@@ -629,22 +629,64 @@ html,
 
 /* Mobile Portrait & Small Landscape Adjustments */
 @media (max-width: 680px) {
+  /* Two shrinkable columns: hero (left) takes the rest, resources (right) are capped */
   .hud-top-bar {
-    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .hud-hero-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 6px;
+  }
+  .hero-portrait-medallion {
+    width: 46px;
+    height: 46px;
+  }
+  .hud-vitals {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: none;
+    padding: 6px 8px;
+  }
+  .vital-label {
+    gap: 4px;
+    font-size: 0.68rem;
+    white-space: nowrap;
+  }
+  .vital-label > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hud-resources {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 48%;
+    gap: 4px;
   }
   .hud-wave-banner {
-    grid-column: 1 / -1;
-    order: -1;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 5px 12px;
+    max-width: 100%;
+    padding: 4px 8px;
+    box-shadow: 2px 2px 0 var(--ink-black);
+  }
+  .wave-title {
+    font-size: 0.7rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .wave-timer {
     font-size: 1.05rem;
   }
-  .hud-vitals {
-    max-width: none;
+  .resource-box {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 2px 8px;
+    padding: 4px 8px;
+    font-size: 0.72rem;
+  }
+  .weapon-btn {
+    padding: 4px 6px;
+    font-size: 0.68rem;
   }
   .dash-btn {
     width: 86px;
