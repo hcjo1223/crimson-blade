@@ -38,7 +38,6 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
     triggerMobileOverdrive,
   } = useGameStore();
 
-  // Dynamic virtual joystick state for visual thumb knob feedback
   const joyTouchIdRef = useRef<number | null>(null);
   const [joyOrigin, setJoyOrigin] = useState<{ x: number; y: number } | null>(null);
   const [joyKnob, setJoyKnob] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
@@ -96,7 +95,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
 
   return (
     <div className="combat-hud">
-      {/* Left-half invisible touch zone for floating Virtual Joystick */}
+      {/* Left-half touch zone for floating Virtual Joystick */}
       <div
         className="mobile-joystick-zone"
         onTouchStart={handleTouchStart}
@@ -104,7 +103,6 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
       >
-        {/* Default resting joystick hint when not touching */}
         {!joyOrigin && (
           <div className="joystick-hint-ring">
             <div className="joystick-hint-knob" />
@@ -112,7 +110,6 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
           </div>
         )}
 
-        {/* Active floating joystick ring at user's thumb */}
         {joyOrigin && (
           <div
             className="joystick-base-ring"
@@ -131,59 +128,114 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
         )}
       </div>
 
-      {/* Top Mobile Compact Bar */}
+      {/* Top Mobile Compact Bar with Circular Nameless Swordsman Portrait */}
       <div className="hud-top-wrapper">
         <div className="hud-top-bar">
-          {/* Player Vitals (체력 & 진기 Overdrive) */}
-          <div className="hud-vitals">
-            <div className="vital-row">
-              <div className="vital-label">
-                <span>혈기 (體力)</span>
-                <span>
-                  {hp}/{maxHp}
-                </span>
-              </div>
-              <div className="bar-track">
-                <div className="bar-fill-hp" style={{ width: `${hpPercent}%` }} />
-              </div>
-            </div>
-
-            <div className="vital-row">
-              <div className="vital-label">
-                <span>
-                  진기 {overdriveActive ? '· 개방 중!' : overdriveReady ? '· 개방 가능!' : ''}
-                </span>
-                <span>
-                  {qi}/{maxQi}
-                </span>
-              </div>
-              <div className="bar-track">
-                <div
-                  className="bar-fill-qi"
-                  style={{
-                    width: `${overdriveActive ? 100 : qiPercent}%`,
-                    background:
-                      overdriveActive || overdriveReady
-                        ? 'linear-gradient(90deg, #d97724, #ffca3a)'
-                        : undefined,
-                  }}
+          {/* Left: Portrait + Vitals Box */}
+          <div className="hud-hero-left">
+            <div className="hero-portrait-medallion" title="무명 협객 (Nameless Swordsman)">
+              <svg viewBox="0 0 100 100" className="portrait-svg" aria-hidden="true">
+                <circle cx="50" cy="50" r="46" fill="#ebe2d4" stroke="#1a1817" strokeWidth="3.5" />
+                <circle cx="50" cy="50" r="42" fill="none" stroke="#8a8075" strokeWidth="1" />
+                {/* Flowing red headband/ribbon tail behind neck */}
+                <path
+                  d="M28,68 Q12,64 6,72 Q16,78 30,74 Z"
+                  fill="#b81d13"
+                  stroke="#1a1817"
+                  strokeWidth="1.5"
                 />
+                {/* Long dark wind-blown hair */}
+                <path
+                  d="M24,42 Q12,58 16,80 L34,84 L68,84 L82,76 Q84,56 76,42 Z"
+                  fill="#181615"
+                />
+                {/* Cross-collar black martial robe shoulders */}
+                <path
+                  d="M20,92 L32,72 L68,72 L80,92 Z"
+                  fill="#24211f"
+                  stroke="#12100f"
+                  strokeWidth="2"
+                />
+                <path d="M40,72 L50,88 L60,72" fill="none" stroke="#e8dfd1" strokeWidth="2.5" />
+                {/* Sharp face & chin */}
+                <path
+                  d="M35,44 L37,63 L50,74 L63,63 L65,44 Z"
+                  fill="#e4cab0"
+                  stroke="#1a1817"
+                  strokeWidth="1.8"
+                />
+                {/* Intense brows & eyes */}
+                <line x1="38" y1="49" x2="47" y2="52" stroke="#12100f" strokeWidth="2.4" />
+                <line x1="62" y1="49" x2="53" y2="52" stroke="#12100f" strokeWidth="2.4" />
+                <circle cx="43" cy="54" r="1.8" fill="#12100f" />
+                <circle cx="57" cy="54" r="1.8" fill="#12100f" />
+                <line x1="46" y1="66" x2="54" y2="66" stroke="#1a1817" strokeWidth="1.6" />
+                {/* Conical Bamboo Hat (삿갓) */}
+                <path
+                  d="M50,14 L92,40 Q50,48 8,40 Z"
+                  fill="#221f1d"
+                  stroke="#0e0d0c"
+                  strokeWidth="2.5"
+                />
+                {/* Woven bamboo ribs on hat */}
+                <line x1="50" y1="15" x2="24" y2="41" stroke="#6e675f" strokeWidth="1.2" />
+                <line x1="50" y1="15" x2="38" y2="43" stroke="#6e675f" strokeWidth="1.2" />
+                <line x1="50" y1="15" x2="50" y2="44" stroke="#6e675f" strokeWidth="1.2" />
+                <line x1="50" y1="15" x2="62" y2="43" stroke="#6e675f" strokeWidth="1.2" />
+                <line x1="50" y1="15" x2="76" y2="41" stroke="#6e675f" strokeWidth="1.2" />
+              </svg>
+            </div>
+
+            <div className="hud-vitals">
+              <div className="vital-row">
+                <div className="vital-label">
+                  <span>혈기(體力)</span>
+                  <span>
+                    {hp}/{maxHp}
+                  </span>
+                </div>
+                <div className="bar-track">
+                  <div className="bar-fill-hp" style={{ width: `${hpPercent}%` }} />
+                </div>
+              </div>
+
+              <div className="vital-row">
+                <div className="vital-label">
+                  <span>
+                    진기 {overdriveActive ? '· 개방 중!' : overdriveReady ? '· 개방 가능!' : ''}
+                  </span>
+                  <span>
+                    {qi}/{maxQi}
+                  </span>
+                </div>
+                <div className="bar-track">
+                  <div
+                    className="bar-fill-qi"
+                    style={{
+                      width: `${overdriveActive ? 100 : qiPercent}%`,
+                      background:
+                        overdriveActive || overdriveReady
+                          ? 'linear-gradient(90deg, #d97724, #ffca3a)'
+                          : undefined,
+                    }}
+                  />
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Wave Banner */}
-          <div className="hud-wave-banner">
-            <div className="wave-title">{waveDef.title}</div>
-            <div className="wave-timer">{waveTimeRemaining.toFixed(1)}초</div>
-          </div>
-
-          {/* Coins, Kills & Weapon Pills */}
+          {/* Right: Wave Box + Resources + Weapon Switcher */}
           <div className="hud-resources">
+            <div className="hud-wave-banner">
+              <div className="wave-title">{waveDef.title}</div>
+              <div className="wave-timer">{waveTimeRemaining.toFixed(1)}초</div>
+            </div>
+
             <div className="resource-box">
               <span className="coin-text">엽전 {coins}냥</span>
               <span>참살 {kills}</span>
             </div>
+
             <div className="weapon-switcher">
               {Object.values(PRIMARY_WEAPONS).map((w) => (
                 <button
@@ -199,7 +251,6 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
                 type="button"
                 className={`weapon-btn ${autoAttack ? 'active' : ''}`}
                 onClick={toggleAutoAttack}
-                title="모바일 자동 초식 발도 토글"
               >
                 {autoAttack ? '자동베기 ON' : '수동베기'}
               </button>
@@ -215,7 +266,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
             if (!eq || !def) {
               return (
                 <div key={`empty-${slotIdx}`} className="skill-pill empty">
-                  <span>비급 {slotIdx + 1}: 미장착</span>
+                  <span>비급 {slotIdx + 1}</span>
                 </div>
               );
             }
@@ -255,7 +306,6 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
 
       {/* Right-Thumb Mobile Action Seal Buttons (경공 흘리기 & 심법 개방) */}
       <div className="mobile-action-cluster">
-        {/* Overdrive Button (심법 개방) */}
         <button
           type="button"
           className={`mobile-seal-btn overdrive-btn ${
@@ -269,12 +319,11 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
           }}
           onClick={() => triggerMobileOverdrive()}
         >
-          <span className="seal-hanja">心法</span>
+          <span className="seal-hanja">심법/</span>
           <span className="seal-kor">{overdriveActive ? '개방중' : '심법개방'}</span>
           <span className="seal-sub">{qi}%</span>
         </button>
 
-        {/* Primary Lightfoot Dash & 0.15s Just Dodge Button (경공 / 흘리기) */}
         <button
           type="button"
           className={`mobile-seal-btn dash-btn ${dashCooldownRatio > 0 ? 'on-cooldown' : ''}`}
