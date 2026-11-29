@@ -21,7 +21,6 @@ export interface EnemyDef {
   executeTime: number;
   recoverTime: number;
   coinDrop: number;
-  color: number;
   isBoss?: boolean;
   dashSpeed?: number;
   frontShieldReduction?: number; // e.g., 0.7 for 70% frontal projectile reduction
@@ -44,7 +43,6 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     executeTime: 0.15,
     recoverTime: 0.4,
     coinDrop: 4,
-    color: 0x262322,
   },
   ENM_ASSASSIN: {
     id: 'ENM_ASSASSIN',
@@ -59,7 +57,6 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     executeTime: 0.22,
     recoverTime: 0.4,
     coinDrop: 7,
-    color: 0x141414,
     dashSpeed: 520,
   },
   ENM_ARCHER: {
@@ -75,7 +72,6 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     executeTime: 0.15,
     recoverTime: 0.85,
     coinDrop: 7,
-    color: 0x29422b,
     isRangedArcher: true,
   },
   ENM_SHIELD: {
@@ -91,7 +87,6 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     executeTime: 0.22,
     recoverTime: 0.65,
     coinDrop: 12,
-    color: 0x363432,
     frontShieldReduction: 0.7,
   },
   ENM_BOMBER: {
@@ -107,7 +102,6 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     executeTime: 0.1,
     recoverTime: 0.2,
     coinDrop: 9,
-    color: 0x8a1c14,
     isBomber: true,
   },
   ENM_MAGE: {
@@ -123,7 +117,6 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     executeTime: 0.2,
     recoverTime: 1.1,
     coinDrop: 13,
-    color: 0x54162b,
     isBloodMage: true,
   },
   BOSS_LEFT_GUARD: {
@@ -139,7 +132,6 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     executeTime: 0.3,
     recoverTime: 0.6,
     coinDrop: 120,
-    color: 0x8f160e,
     isBoss: true,
     dashSpeed: 540,
   },
@@ -156,7 +148,6 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     executeTime: 0.35,
     recoverTime: 0.55,
     coinDrop: 300,
-    color: 0xb81d13,
     isBoss: true,
     dashSpeed: 600,
   },

@@ -4,7 +4,7 @@ import { AUXILIARY_SKILLS, PRIMARY_WEAPONS } from '@/data/martialArts';
 import { WAVE_DEFS } from '@/data/waves';
 
 export interface JoystickVectorCallback {
-  (nx: number, ny: number, active: boolean): void;
+  (nx: number, ny: number): void;
 }
 
 interface CombatHUDProps {
@@ -52,7 +52,6 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
     joyTouchIdRef.current = touch.identifier;
     setJoyOrigin({ x: touch.clientX, y: touch.clientY });
     setJoyKnob({ dx: 0, dy: 0 });
-    onJoystickChange(0, 0, true);
   };
 
   const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -68,7 +67,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
         const dx = Math.cos(angle) * clamped;
         const dy = Math.sin(angle) * clamped;
         setJoyKnob({ dx, dy });
-        onJoystickChange(dx / MAX_JOY_RADIUS, dy / MAX_JOY_RADIUS, true);
+        onJoystickChange(dx / MAX_JOY_RADIUS, dy / MAX_JOY_RADIUS);
         break;
       }
     }
@@ -81,7 +80,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
         joyTouchIdRef.current = null;
         setJoyOrigin(null);
         setJoyKnob({ dx: 0, dy: 0 });
-        onJoystickChange(0, 0, false);
+        onJoystickChange(0, 0);
         break;
       }
     }

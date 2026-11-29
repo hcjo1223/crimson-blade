@@ -2,7 +2,7 @@ export type UpdateCallback = (dt: number) => void;
 export type RenderCallback = (alpha: number) => void;
 
 /**
- * Fixed Timestep GameLoop (60Hz simulation) with Hit-stop (역경직) and Time-scale (심안 슬로우모션) support.
+ * Fixed Timestep GameLoop (60Hz simulation) with Hit-stop (역경직) support.
  */
 export class GameLoop {
   private readonly fixedDt = 1 / 60;
@@ -12,8 +12,6 @@ export class GameLoop {
   private running = false;
 
   private hitStopRemaining = 0;
-  private slowMoRemaining = 0;
-  private timeScale = 1.0;
 
   private onUpdate: UpdateCallback;
   private onRender: RenderCallback;
@@ -47,14 +45,6 @@ export class GameLoop {
     }
   }
 
-  /**
-   * Triggers slow-motion (e.g., on Just Dodge / 흘리기 성공).
-   */
-  public triggerSlowMo(durationSeconds: number, scale = 0.28): void {
-    this.slowMoRemaining = durationSeconds;
-    this.timeScale = scale;
-  }
-
   private tick = (now: number): void => {
     if (!this.running) return;
 
@@ -72,15 +62,7 @@ export class GameLoop {
       return;
     }
 
-    // Process slow-mo timer in real time
-    if (this.slowMoRemaining > 0) {
-      this.slowMoRemaining -= frameTime;
-      if (this.slowMoRemaining <= 0) {
-        this.timeScale = 1.0;
-      }
-    }
-
-    this.accumulator += frameTime * this.timeScale;
+    this.accumulator += frameTime;
 
     while (this.accumulator >= this.fixedDt) {
       this.onUpdate(this.fixedDt);

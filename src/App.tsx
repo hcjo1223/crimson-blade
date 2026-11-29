@@ -26,8 +26,8 @@ export const App: React.FC = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<PlayerController>(new PlayerController());
 
-  const handleJoystickChange = useCallback((nx: number, ny: number, active: boolean) => {
-    playerRef.current.setJoystickVector(nx, ny, active);
+  const handleJoystickChange = useCallback((nx: number, ny: number) => {
+    playerRef.current.setJoystickVector(nx, ny);
   }, []);
 
   useEffect(() => {
