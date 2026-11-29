@@ -1,11 +1,13 @@
+import { EnemyArchetypeId } from './enemies';
+
 export interface WaveDef {
   wave: number;
   title: string;
   duration: number; // seconds
   spawnInterval: number;
   hpMultiplier: number;
-  enemyPool: string[];
-  bossId?: string;
+  enemyPool: EnemyArchetypeId[];
+  bossId?: EnemyArchetypeId;
 }
 
 export const WAVE_DEFS: WaveDef[] = [
@@ -13,25 +15,25 @@ export const WAVE_DEFS: WaveDef[] = [
     wave: 1,
     title: '제1장 · 잔월객잔의 습격',
     duration: 25,
-    spawnInterval: 1.3,
+    spawnInterval: 1.25,
     hpMultiplier: 1.0,
-    enemyPool: ['thug'],
+    enemyPool: ['ENM_THUG'],
   },
   {
     wave: 2,
-    title: '제2장 · 핏빛 대나무 숲',
+    title: '제2장 · 흑풍의 그림자',
     duration: 28,
     spawnInterval: 1.15,
     hpMultiplier: 1.15,
-    enemyPool: ['thug', 'spearman'],
+    enemyPool: ['ENM_THUG', 'ENM_ASSASSIN'],
   },
   {
     wave: 3,
-    title: '제3장 · 암야의 추격자',
+    title: '제3장 · 만독의 화살비',
     duration: 30,
     spawnInterval: 1.05,
     hpMultiplier: 1.3,
-    enemyPool: ['thug', 'spearman', 'assassin'],
+    enemyPool: ['ENM_THUG', 'ENM_ASSASSIN', 'ENM_ARCHER'],
   },
   {
     wave: 4,
@@ -39,32 +41,32 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 32,
     spawnInterval: 1.0,
     hpMultiplier: 1.45,
-    enemyPool: ['spearman', 'assassin', 'brute'],
+    enemyPool: ['ENM_ASSASSIN', 'ENM_ARCHER', 'ENM_SHIELD'],
   },
   {
     wave: 5,
-    title: '제5장 · 사파의 선봉대',
+    title: '제5장 · 혈시충의 광란',
     duration: 35,
     spawnInterval: 0.9,
     hpMultiplier: 1.65,
-    enemyPool: ['assassin', 'brute', 'fanatic'],
+    enemyPool: ['ENM_ASSASSIN', 'ENM_SHIELD', 'ENM_BOMBER'],
   },
   {
     wave: 6,
-    title: '제6장 · 혈무광의 강림 (중간 보스)',
+    title: '제6장 · 사파 좌호법 강림 (중간 보스)',
     duration: 45,
     spawnInterval: 1.4,
     hpMultiplier: 1.8,
-    enemyPool: ['thug', 'assassin'],
-    bossId: 'boss_left_guardian',
+    enemyPool: ['ENM_THUG', 'ENM_ASSASSIN', 'ENM_ARCHER'],
+    bossId: 'BOSS_LEFT_GUARD',
   },
   {
     wave: 7,
-    title: '제7장 · 마교 혈승의 진법',
+    title: '제7장 · 혈마 주술진',
     duration: 35,
     spawnInterval: 0.85,
     hpMultiplier: 2.0,
-    enemyPool: ['spearman', 'fanatic', 'brute'],
+    enemyPool: ['ENM_ARCHER', 'ENM_BOMBER', 'ENM_MAGE'],
   },
   {
     wave: 8,
@@ -72,7 +74,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 35,
     spawnInterval: 0.8,
     hpMultiplier: 2.25,
-    enemyPool: ['assassin', 'fanatic', 'elder'],
+    enemyPool: ['ENM_ASSASSIN', 'ENM_SHIELD', 'ENM_MAGE'],
   },
   {
     wave: 9,
@@ -80,7 +82,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 38,
     spawnInterval: 0.75,
     hpMultiplier: 2.5,
-    enemyPool: ['brute', 'fanatic', 'elder'],
+    enemyPool: ['ENM_SHIELD', 'ENM_BOMBER', 'ENM_MAGE'],
   },
   {
     wave: 10,
@@ -88,7 +90,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 40,
     spawnInterval: 0.7,
     hpMultiplier: 2.8,
-    enemyPool: ['assassin', 'brute', 'fanatic', 'elder'],
+    enemyPool: ['ENM_ASSASSIN', 'ENM_ARCHER', 'ENM_SHIELD', 'ENM_BOMBER', 'ENM_MAGE'],
   },
   {
     wave: 11,
@@ -96,7 +98,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 40,
     spawnInterval: 0.65,
     hpMultiplier: 3.1,
-    enemyPool: ['fanatic', 'elder'],
+    enemyPool: ['ENM_ASSASSIN', 'ENM_SHIELD', 'ENM_BOMBER', 'ENM_MAGE'],
   },
   {
     wave: 12,
@@ -104,7 +106,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 60,
     spawnInterval: 1.2,
     hpMultiplier: 3.5,
-    enemyPool: ['assassin', 'fanatic', 'elder'],
-    bossId: 'boss_heavenly_demon',
+    enemyPool: ['ENM_ASSASSIN', 'ENM_BOMBER', 'ENM_MAGE'],
+    bossId: 'BOSS_BLOOD_LORD',
   },
 ];

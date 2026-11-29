@@ -1,5 +1,4 @@
-import { ENEMY_DEFS, EnemyDef } from '@/data/enemies';
-import { ElementType } from '@/data/martialArts';
+import { ENEMY_DEFS, EnemyArchetypeId, EnemyDef } from '@/data/enemies';
 import { Collision } from '@/core/Collision';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
 import { PlayerController } from './PlayerController';
@@ -14,29 +13,68 @@ export interface EnemyInstance {
   y: number;
   hp: number;
   maxHp: number;
+  facingAngle: number;
   state: EnemyState;
   stateTimer: number;
   attackAngle: number;
   dashTargetX: number;
   dashTargetY: number;
-  appliedElement: ElementType;
-  elementTimer: number;
+  statusEffect: 'NONE' | 'BURN' | 'CHILL';
+  statusTimer: number;
+  burnTickTimer: number;
+  stunTimer: number;
   hitFlashTimer: number;
-  slowTimer: number;
+  patternCounter: number;
+}
+
+export interface EnemyProjectile {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  damage: number;
+  color: number;
+  life: number;
+}
+
+export interface BloodHazardZone {
+  active: boolean;
+  x: number;
+  y: number;
+  radius: number;
+  damage: number;
+  delayRemaining: number; // Explodes when delayRemaining reaches 0, or persists if isPool
+  activeRemaining: number;
+  isLingeringPool: boolean;
 }
 
 /**
  * 4-stage State Machine Enemy AI (CHASE -> TELEGRAPH -> EXECUTE -> RECOVER)
- * with object pooling and zero-allocation updates.
+ * Supports 6 Sect Enemy Archetypes + 2 Bosses with zero-allocation object pools.
  */
 export class EnemyAI {
   public readonly pool: EnemyInstance[] = [];
   public readonly maxEnemies: number;
   public activeCount = 0;
 
+  public readonly enemyProjectiles: EnemyProjectile[] = [];
+  public readonly maxEnemyProjectiles = 180;
+
+  public readonly hazardZones: BloodHazardZone[] = [];
+  public readonly maxHazards = 48;
+
+  // Boss 2 Phase 2 rotating cross laser state
+  public bossLaserActive = false;
+  public bossLaserX = 0;
+  public bossLaserY = 0;
+  public bossLaserAngle = 0;
+  private bossLaserTickTimer = 0;
+
   constructor(maxEnemies = 256) {
     this.maxEnemies = maxEnemies;
-    const defaultDef = ENEMY_DEFS.thug;
+    const defaultDef = ENEMY_DEFS.ENM_THUG;
     for (let i = 0; i < maxEnemies; i++) {
       this.pool.push({
         active: false,
@@ -46,15 +84,45 @@ export class EnemyAI {
         y: 0,
         hp: 100,
         maxHp: 100,
+        facingAngle: 0,
         state: 'CHASE',
         stateTimer: 0,
         attackAngle: 0,
         dashTargetX: 0,
         dashTargetY: 0,
-        appliedElement: 'NONE',
-        elementTimer: 0,
+        statusEffect: 'NONE',
+        statusTimer: 0,
+        burnTickTimer: 0,
+        stunTimer: 0,
         hitFlashTimer: 0,
-        slowTimer: 0,
+        patternCounter: 0,
+      });
+    }
+
+    for (let i = 0; i < this.maxEnemyProjectiles; i++) {
+      this.enemyProjectiles.push({
+        active: false,
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        radius: 7,
+        damage: 14,
+        color: 0xb81d13,
+        life: 0,
+      });
+    }
+
+    for (let i = 0; i < this.maxHazards; i++) {
+      this.hazardZones.push({
+        active: false,
+        x: 0,
+        y: 0,
+        radius: 65,
+        damage: 25,
+        delayRemaining: 1.2,
+        activeRemaining: 0.25,
+        isLingeringPool: false,
       });
     }
   }
@@ -63,11 +131,23 @@ export class EnemyAI {
     for (let i = 0; i < this.maxEnemies; i++) {
       this.pool[i].active = false;
     }
+    for (let i = 0; i < this.maxEnemyProjectiles; i++) {
+      this.enemyProjectiles[i].active = false;
+    }
+    for (let i = 0; i < this.maxHazards; i++) {
+      this.hazardZones[i].active = false;
+    }
+    this.bossLaserActive = false;
     this.activeCount = 0;
   }
 
-  public spawn(enemyId: string, x: number, y: number, hpMultiplier = 1.0): EnemyInstance | null {
-    const def = ENEMY_DEFS[enemyId] || ENEMY_DEFS.thug;
+  public spawn(
+    enemyId: EnemyArchetypeId,
+    x: number,
+    y: number,
+    hpMultiplier = 1.0
+  ): EnemyInstance | null {
+    const def = ENEMY_DEFS[enemyId] || ENEMY_DEFS.ENM_THUG;
     for (let i = 0; i < this.maxEnemies; i++) {
       const e = this.pool[i];
       if (e.active) continue;
@@ -78,17 +158,70 @@ export class EnemyAI {
       e.y = y;
       e.maxHp = Math.round(def.maxHp * hpMultiplier);
       e.hp = e.maxHp;
+      e.facingAngle = 0;
       e.state = 'CHASE';
       e.stateTimer = 0;
       e.attackAngle = 0;
-      e.appliedElement = 'NONE';
-      e.elementTimer = 0;
+      e.statusEffect = 'NONE';
+      e.statusTimer = 0;
+      e.burnTickTimer = 0;
+      e.stunTimer = 0;
       e.hitFlashTimer = 0;
-      e.slowTimer = 0;
+      e.patternCounter = 0;
       this.activeCount++;
       return e;
     }
     return null;
+  }
+
+  public spawnEnemyProjectile(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    radius: number,
+    damage: number,
+    color: number,
+    life: number
+  ): void {
+    for (let i = 0; i < this.maxEnemyProjectiles; i++) {
+      const p = this.enemyProjectiles[i];
+      if (p.active) continue;
+      p.active = true;
+      p.x = x;
+      p.y = y;
+      p.vx = vx;
+      p.vy = vy;
+      p.radius = radius;
+      p.damage = damage;
+      p.color = color;
+      p.life = life;
+      return;
+    }
+  }
+
+  public spawnHazardZone(
+    x: number,
+    y: number,
+    radius: number,
+    damage: number,
+    delay: number,
+    activeDuration: number,
+    isLingeringPool: boolean
+  ): void {
+    for (let i = 0; i < this.maxHazards; i++) {
+      const h = this.hazardZones[i];
+      if (h.active) continue;
+      h.active = true;
+      h.x = x;
+      h.y = y;
+      h.radius = radius;
+      h.damage = damage;
+      h.delayRemaining = delay;
+      h.activeRemaining = activeDuration;
+      h.isLingeringPool = isLingeringPool;
+      return;
+    }
   }
 
   public update(
@@ -96,10 +229,13 @@ export class EnemyAI {
     player: PlayerController,
     grid: SpatialHashGrid,
     onJustDodge: () => void,
-    onPlayerHit: (damage: number) => void
+    onPlayerHit: (damage: number) => void,
+    onEnemyKilled: (enemy: EnemyInstance) => void,
+    onBomberExplode: (x: number, y: number, radius: number) => void
   ): void {
     grid.clear();
     this.activeCount = 0;
+    this.bossLaserActive = false;
 
     for (let i = 0; i < this.maxEnemies; i++) {
       const e = this.pool[i];
@@ -113,28 +249,88 @@ export class EnemyAI {
       if (!e.active) continue;
 
       if (e.hitFlashTimer > 0) e.hitFlashTimer -= dt;
-      if (e.slowTimer > 0) e.slowTimer -= dt;
-      if (e.elementTimer > 0) {
-        e.elementTimer -= dt;
-        if (e.elementTimer <= 0) {
-          e.appliedElement = 'NONE';
+
+      // Status effect tick (BURN DoT or CHILL slow)
+      if (e.statusTimer > 0) {
+        e.statusTimer -= dt;
+        if (e.statusEffect === 'BURN') {
+          e.burnTickTimer -= dt;
+          if (e.burnTickTimer <= 0) {
+            e.burnTickTimer = 0.5;
+            e.hp -= 14;
+            if (e.hp <= 0) {
+              e.active = false;
+              onEnemyKilled(e);
+              continue;
+            }
+          }
         }
+        if (e.statusTimer <= 0) {
+          e.statusEffect = 'NONE';
+        }
+      }
+
+      // Stun check (from Ice-Thunder Shatter 빙뢰파쇄)
+      if (e.stunTimer > 0) {
+        e.stunTimer -= dt;
+        continue;
       }
 
       const dx = player.x - e.x;
       const dy = player.y - e.y;
       const dist = Math.hypot(dx, dy);
-      const speedMod = e.slowTimer > 0 ? 0.55 : 1.0;
+      const angleToPlayer = Math.atan2(dy, dx);
+      const speedMod = e.statusEffect === 'CHILL' ? 0.55 : 1.0;
+
+      // BOSS_BLOOD_LORD Phase 2 rotating cross laser (혈해검진)
+      if (e.def.id === 'BOSS_BLOOD_LORD' && e.hp <= e.maxHp * 0.5) {
+        this.bossLaserActive = true;
+        this.bossLaserX = e.x;
+        this.bossLaserY = e.y;
+        this.bossLaserAngle += dt * 0.85;
+        this.bossLaserTickTimer -= dt;
+        if (this.bossLaserTickTimer <= 0) {
+          for (let arm = 0; arm < 4; arm++) {
+            const armAngle = this.bossLaserAngle + arm * (Math.PI * 0.5);
+            const endX = e.x + Math.cos(armAngle) * 520;
+            const endY = e.y + Math.sin(armAngle) * 520;
+            if (
+              Collision.checkSegmentCircle(e.x, e.y, endX, endY, player.x, player.y, player.radius + 10)
+            ) {
+              this.bossLaserTickTimer = 0.45;
+              this.resolvePlayerStrike(player, 22, onJustDodge, onPlayerHit);
+              break;
+            }
+          }
+        }
+      }
 
       switch (e.state) {
         case 'CHASE': {
+          e.facingAngle = angleToPlayer;
+
+          // Ranged Archer / Mage keep safe distance if too close
+          if ((e.def.isRangedArcher || e.def.isBloodMage) && dist < 150 && dist > 0.01) {
+            const retreatSpeed = e.def.speed * 0.75 * speedMod;
+            e.x -= (dx / dist) * retreatSpeed * dt;
+            e.y -= (dy / dist) * retreatSpeed * dt;
+          }
+
           if (dist <= e.def.attackRange + player.radius) {
             e.state = 'TELEGRAPH';
             e.stateTimer = e.def.telegraphTime;
-            e.attackAngle = Math.atan2(dy, dx);
-            const dashDist = e.def.attackRange * 1.25;
-            e.dashTargetX = e.x + Math.cos(e.attackAngle) * dashDist;
-            e.dashTargetY = e.y + Math.sin(e.attackAngle) * dashDist;
+            e.attackAngle = angleToPlayer;
+
+            if (e.def.isBloodMage) {
+              // Blood Mage places 1.2s delayed explosive blood circle under player
+              e.dashTargetX = player.x;
+              e.dashTargetY = player.y;
+              this.spawnHazardZone(player.x, player.y, 75, e.def.damage, 1.2, 0.25, false);
+            } else {
+              const dashDist = e.def.dashSpeed ? e.def.attackRange * 1.15 : e.def.attackRange;
+              e.dashTargetX = e.x + Math.cos(e.attackAngle) * dashDist;
+              e.dashTargetY = e.y + Math.sin(e.attackAngle) * dashDist;
+            }
           } else if (dist > 0.001) {
             const moveSpeed = e.def.speed * speedMod;
             e.x += (dx / dist) * moveSpeed * dt;
@@ -145,28 +341,25 @@ export class EnemyAI {
 
         case 'TELEGRAPH': {
           e.stateTimer -= dt;
+          // BOSS_BLOOD_LORD Pull mechanic during telegraph on every 3rd pattern
+          if (e.def.id === 'BOSS_BLOOD_LORD' && e.patternCounter % 3 === 2 && dist > 70 && dist < 380) {
+            player.x -= (dx / dist) * 145 * dt;
+            player.y -= (dy / dist) * 145 * dt;
+          }
+
           if (e.stateTimer <= 0) {
             e.state = 'EXECUTE';
             e.stateTimer = e.def.executeTime;
-
-            // Check attack collision at strike execution
-            const hit = Collision.checkSegmentCircle(
-              e.x,
-              e.y,
-              e.dashTargetX,
-              e.dashTargetY,
-              player.x,
-              player.y,
-              player.radius + e.def.radius * 0.85
+            e.patternCounter++;
+            this.executeAttackPattern(
+              e,
+              player,
+              grid,
+              onJustDodge,
+              onPlayerHit,
+              onEnemyKilled,
+              onBomberExplode
             );
-            if (hit) {
-              const outcome = player.receiveAttack(e.def.damage);
-              if (outcome === 'JUST_DODGE') {
-                onJustDodge();
-              } else if (outcome === 'HIT') {
-                onPlayerHit(e.def.damage);
-              }
-            }
           }
           break;
         }
@@ -176,6 +369,11 @@ export class EnemyAI {
           if (e.def.dashSpeed) {
             e.x += Math.cos(e.attackAngle) * e.def.dashSpeed * dt;
             e.y += Math.sin(e.attackAngle) * e.def.dashSpeed * dt;
+
+            // BOSS_LEFT_GUARD leaves crimson hazard trail behind dash (흑풍쇄도)
+            if (e.def.id === 'BOSS_LEFT_GUARD' && Math.random() < 0.35) {
+              this.spawnHazardZone(e.x, e.y, 48, 16, 0, 2.5, true);
+            }
           }
           if (e.stateTimer <= 0) {
             e.state = 'RECOVER';
@@ -193,7 +391,7 @@ export class EnemyAI {
         }
       }
 
-      // Soft separation from nearby enemies using spatial hash grid
+      // Soft separation from nearby enemies
       const count = grid.queryRadius(e.x, e.y, e.def.radius * 2.1);
       for (let q = 0; q < count; q++) {
         const otherIdx = grid.queryResult[q];
@@ -212,6 +410,199 @@ export class EnemyAI {
           e.y += oy * push;
         }
       }
+    }
+
+    // Update Enemy Projectiles (slowed by 50% during Player Overdrive 심법 개방!)
+    const projTimeScale = player.overdriveRemaining > 0 ? 0.5 : 1.0;
+    const projDt = dt * projTimeScale;
+
+    for (let i = 0; i < this.maxEnemyProjectiles; i++) {
+      const p = this.enemyProjectiles[i];
+      if (!p.active) continue;
+
+      p.life -= projDt;
+      if (p.life <= 0) {
+        p.active = false;
+        continue;
+      }
+
+      p.x += p.vx * projDt;
+      p.y += p.vy * projDt;
+
+      if (Collision.checkCircleCircle(p.x, p.y, p.radius, player.x, player.y, player.radius)) {
+        p.active = false;
+        this.resolvePlayerStrike(player, p.damage, onJustDodge, onPlayerHit);
+      }
+    }
+
+    // Update Blood Hazard Zones (혈마 주술사 혈진 & 좌호법 장판)
+    for (let i = 0; i < this.maxHazards; i++) {
+      const h = this.hazardZones[i];
+      if (!h.active) continue;
+
+      if (h.delayRemaining > 0) {
+        h.delayRemaining -= dt;
+        if (h.delayRemaining <= 0 && !h.isLingeringPool) {
+          // Delayed blood circle detonates!
+          if (Collision.checkCircleCircle(h.x, h.y, h.radius, player.x, player.y, player.radius)) {
+            this.resolvePlayerStrike(player, h.damage, onJustDodge, onPlayerHit);
+          }
+        }
+      } else {
+        h.activeRemaining -= dt;
+        if (h.isLingeringPool && Math.random() < dt * 3.0) {
+          if (Collision.checkCircleCircle(h.x, h.y, h.radius, player.x, player.y, player.radius)) {
+            this.resolvePlayerStrike(player, h.damage, onJustDodge, onPlayerHit);
+          }
+        }
+        if (h.activeRemaining <= 0) {
+          h.active = false;
+        }
+      }
+    }
+  }
+
+  private executeAttackPattern(
+    e: EnemyInstance,
+    player: PlayerController,
+    grid: SpatialHashGrid,
+    onJustDodge: () => void,
+    onPlayerHit: (damage: number) => void,
+    onEnemyKilled: (enemy: EnemyInstance) => void,
+    onBomberExplode: (x: number, y: number, radius: number) => void
+  ): void {
+    // 1. ENM_ARCHER: Fan of 3 poison needles
+    if (e.def.isRangedArcher) {
+      const spread = 0.24;
+      for (let k = -1; k <= 1; k++) {
+        const a = e.attackAngle + k * spread;
+        this.spawnEnemyProjectile(
+          e.x,
+          e.y,
+          Math.cos(a) * 340,
+          Math.sin(a) * 340,
+          6,
+          e.def.damage,
+          0x3b7a57,
+          2.2
+        );
+      }
+      return;
+    }
+
+    // 2. ENM_MAGE: Delayed circle already spawned at TELEGRAPH start
+    if (e.def.isBloodMage) {
+      return;
+    }
+
+    // 3. ENM_BOMBER: Suicide explosion (damages player AND nearby enemies indiscriminately)
+    if (e.def.isBomber) {
+      const blastRadius = 110;
+      e.active = false;
+      onBomberExplode(e.x, e.y, blastRadius);
+
+      if (Collision.checkCircleCircle(e.x, e.y, blastRadius, player.x, player.y, player.radius)) {
+        this.resolvePlayerStrike(player, e.def.damage, onJustDodge, onPlayerHit);
+      }
+
+      const count = grid.queryRadius(e.x, e.y, blastRadius);
+      for (let q = 0; q < count; q++) {
+        const neighbor = this.pool[grid.queryResult[q]];
+        if (!neighbor.active || neighbor.index === e.index) continue;
+        if (
+          Collision.checkCircleCircle(e.x, e.y, blastRadius, neighbor.x, neighbor.y, neighbor.def.radius)
+        ) {
+          neighbor.hp -= e.def.damage * 1.8;
+          neighbor.hitFlashTimer = 0.15;
+          if (neighbor.hp <= 0) {
+            neighbor.active = false;
+            onEnemyKilled(neighbor);
+          }
+        }
+      }
+      return;
+    }
+
+    // 4. BOSS_LEFT_GUARD: 3-burst crescent sword waves (혈월참) + HP <= 50% radial bullet ring
+    if (e.def.id === 'BOSS_LEFT_GUARD') {
+      for (let k = -1; k <= 1; k++) {
+        const a = e.attackAngle + k * 0.28;
+        this.spawnEnemyProjectile(
+          e.x,
+          e.y,
+          Math.cos(a) * 410,
+          Math.sin(a) * 410,
+          11,
+          e.def.damage,
+          0xb81d13,
+          2.4
+        );
+      }
+      if (e.hp <= e.maxHp * 0.5) {
+        const ringCount = 10;
+        for (let r = 0; r < ringCount; r++) {
+          const ra = (r / ringCount) * Math.PI * 2 + e.patternCounter * 0.3;
+          this.spawnEnemyProjectile(
+            e.x,
+            e.y,
+            Math.cos(ra) * 280,
+            Math.sin(ra) * 280,
+            8,
+            20,
+            0xe03226,
+            2.8
+          );
+        }
+      }
+    }
+
+    // 5. BOSS_BLOOD_LORD: Outer bullet rain with close-range safe zone (만천혈우)
+    if (e.def.id === 'BOSS_BLOOD_LORD') {
+      const petals = 14;
+      for (let r = 0; r < petals; r++) {
+        const ra = (r / petals) * Math.PI * 2 + e.patternCounter * 0.25;
+        // Spawns outside 95px close-range safe zone!
+        const spawnX = e.x + Math.cos(ra) * 105;
+        const spawnY = e.y + Math.sin(ra) * 105;
+        this.spawnEnemyProjectile(
+          spawnX,
+          spawnY,
+          Math.cos(ra) * 320,
+          Math.sin(ra) * 320,
+          10,
+          28,
+          0xb81d13,
+          2.6
+        );
+      }
+    }
+
+    // Standard melee / dash line check
+    const hit = Collision.checkSegmentCircle(
+      e.x,
+      e.y,
+      e.dashTargetX,
+      e.dashTargetY,
+      player.x,
+      player.y,
+      player.radius + e.def.radius * 0.85
+    );
+    if (hit) {
+      this.resolvePlayerStrike(player, e.def.damage, onJustDodge, onPlayerHit);
+    }
+  }
+
+  private resolvePlayerStrike(
+    player: PlayerController,
+    damage: number,
+    onJustDodge: () => void,
+    onPlayerHit: (damage: number) => void
+  ): void {
+    const outcome = player.receiveAttack(damage);
+    if (outcome === 'JUST_DODGE') {
+      onJustDodge();
+    } else if (outcome === 'HIT') {
+      onPlayerHit(damage);
     }
   }
 }

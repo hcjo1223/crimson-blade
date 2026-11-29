@@ -3,17 +3,29 @@ import {
   AuxiliarySkillDef,
   ElementType,
   PRIMARY_WEAPONS,
-  SynergyRule,
 } from '@/data/martialArts';
-import { EquippedSkill, PlayerStats } from '@/store/useGameStore';
 import { Collision } from '@/core/Collision';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
 import { PlayerController } from './PlayerController';
 import { EnemyAI, EnemyInstance } from './EnemyAI';
-import { SynergyResolver } from './SynergyResolver';
-import { SwordTrail } from '@/effects/SwordTrail';
-import { InkParticlePool } from '@/effects/InkParticlePool';
-import { SoundSynth } from '@/effects/SoundSynth';
+import { SynergyBurstEvent, SynergyResolver } from './SynergyResolver';
+
+export interface EquippedSkillSlot {
+  skillId: string;
+  star: 1 | 2 | 3;
+  count: number;
+}
+
+export interface CombatStatModifiers {
+  attackMultiplier: number;
+  attackSpeedMultiplier: number;
+  moveSpeedMultiplier: number;
+  maxHpBonus: number;
+  dashCooldownMultiplier: number;
+  synergyDamageMultiplier: number;
+  critChance: number;
+  vampirism: number;
+}
 
 export interface ProjectileInstance {
   active: boolean;
@@ -29,15 +41,40 @@ export interface ProjectileInstance {
   pierce: number;
 }
 
+export interface SlashVisualEvent {
+  x: number;
+  y: number;
+  angle: number;
+  radius: number;
+  arcAngle: number;
+  color: number;
+  duration: number;
+}
+
+export interface HitVisualEvent {
+  x: number;
+  y: number;
+  angle: number;
+  isCrit: boolean;
+  isKill: boolean;
+}
+
 /**
- * Handles manual primary weapon slashes (3 weapons) and automatic auxiliary martial arts (9 skills).
- * Uses pooled projectiles for zero-GC combat.
+ * Pure TypeScript Weapon & Auxiliary Martial Arts System.
+ * Zero PixiJS/React imports (respects strict architecture boundaries).
+ * Handles:
+ * - Primary weapon manual attacks
+ * - Just Dodge 120px counter sword wave
+ * - Overdrive (심법 개방) rotating sword aura (회전 검강)
+ * - Up to 3 Auxiliary Martial Art slots with ★1/★2/★3 Evolution gimmicks
+ * - ENM_SHIELD frontal 120-degree 70% projectile damage reduction
  */
 export class WeaponSystem {
   private primaryCooldown = 0;
+  private overdriveAuraTimer = 0;
   private readonly auxCooldowns: Map<string, number> = new Map();
   public readonly projectiles: ProjectileInstance[] = [];
-  public readonly maxProjectiles = 160;
+  public readonly maxProjectiles = 180;
 
   constructor() {
     for (let i = 0; i < this.maxProjectiles; i++) {
@@ -67,37 +104,140 @@ export class WeaponSystem {
     dt: number,
     player: PlayerController,
     primaryWeaponId: string,
-    equippedSkills: EquippedSkill[],
-    stats: PlayerStats,
+    equippedSkills: EquippedSkillSlot[],
+    stats: CombatStatModifiers,
     enemyAI: EnemyAI,
     grid: SpatialHashGrid,
-    swordTrail: SwordTrail,
-    particles: InkParticlePool,
+    onSlashVisual: (ev: SlashVisualEvent) => void,
+    onHitVisual: (ev: HitVisualEvent) => void,
     onEnemyKilled: (enemy: EnemyInstance) => void,
-    onHeavyHitStop: () => void,
-    onSynergyTriggered: (rule: SynergyRule) => void
+    onHeavyHitStop: (duration: number) => void,
+    onSynergyTriggered: (ev: SynergyBurstEvent) => void
   ): void {
     if (this.primaryCooldown > 0) {
       this.primaryCooldown -= dt;
     }
 
-    // 1. Primary Weapon Slash (Manual Mouse Click or Empowered Just-Dodge Counter)
-    if ((player.isMouseDown || player.empoweredNextStrike) && this.primaryCooldown <= 0) {
-      const weapon = PRIMARY_WEAPONS[primaryWeaponId] || PRIMARY_WEAPONS.crimson_sword;
-      const empowered = player.empoweredNextStrike;
-      player.empoweredNextStrike = false;
+    // 0. Just Dodge 120px Counter Sword Wave (반격 검기 방출 + 0.04s 히트스톱)
+    if (player.pendingCounterSlash) {
+      player.pendingCounterSlash = false;
+      const counterRadius = 120;
+      const counterDmg = Math.round(85 * stats.attackMultiplier);
 
+      onSlashVisual({
+        x: player.x,
+        y: player.y,
+        angle: player.facingAngle,
+        radius: counterRadius,
+        arcAngle: Math.PI * 2,
+        color: 0xd97724,
+        duration: 0.28,
+      });
+      onHeavyHitStop(0.04);
+
+      const count = grid.queryRadius(player.x, player.y, counterRadius + 30);
+      for (let i = 0; i < count; i++) {
+        const enemy = enemyAI.pool[grid.queryResult[i]];
+        if (!enemy.active) continue;
+        if (
+          Collision.checkCircleCircle(
+            player.x,
+            player.y,
+            counterRadius,
+            enemy.x,
+            enemy.y,
+            enemy.def.radius
+          )
+        ) {
+          const hitAngle = Math.atan2(enemy.y - player.y, enemy.x - player.x);
+          this.damageEnemy(
+            enemy,
+            counterDmg,
+            'NONE',
+            hitAngle,
+            true,
+            false,
+            player,
+            stats,
+            enemyAI,
+            grid,
+            onHitVisual,
+            onEnemyKilled,
+            onSynergyTriggered
+          );
+        }
+      }
+    }
+
+    // 0.5 Overdrive (심법 개방) Rotating Sword Aura (회전 검강)
+    if (player.overdriveRemaining > 0) {
+      this.overdriveAuraTimer -= dt;
+      if (this.overdriveAuraTimer <= 0) {
+        this.overdriveAuraTimer = 0.22;
+        const auraRadius = 135;
+        const auraDmg = Math.round(36 * stats.attackMultiplier);
+
+        onSlashVisual({
+          x: player.x,
+          y: player.y,
+          angle: player.overdriveBladeAngle,
+          radius: auraRadius,
+          arcAngle: Math.PI * 1.4,
+          color: 0xd97724,
+          duration: 0.18,
+        });
+
+        const count = grid.queryRadius(player.x, player.y, auraRadius + 25);
+        for (let i = 0; i < count; i++) {
+          const enemy = enemyAI.pool[grid.queryResult[i]];
+          if (!enemy.active) continue;
+          if (
+            Collision.checkCircleCircle(
+              player.x,
+              player.y,
+              auraRadius,
+              enemy.x,
+              enemy.y,
+              enemy.def.radius
+            )
+          ) {
+            const hitAngle = Math.atan2(enemy.y - player.y, enemy.x - player.x);
+            this.damageEnemy(
+              enemy,
+              auraDmg,
+              'NONE',
+              hitAngle,
+              false,
+              false,
+              player,
+              stats,
+              enemyAI,
+              grid,
+              onHitVisual,
+              onEnemyKilled,
+              onSynergyTriggered
+            );
+          }
+        }
+      }
+    }
+
+    // 1. Primary Weapon Slash (Manual Left-Click or Hold)
+    if (player.isMouseDown && this.primaryCooldown <= 0) {
+      const weapon = PRIMARY_WEAPONS[primaryWeaponId] || PRIMARY_WEAPONS.crimson_sword;
       this.primaryCooldown = weapon.cooldown / stats.attackSpeedMultiplier;
 
-      const range = empowered ? weapon.range * 1.45 : weapon.range;
-      const arcAngle = empowered ? Math.PI * 1.25 : weapon.arcAngle;
-      const color = empowered ? 0xd97724 : weapon.color;
+      onSlashVisual({
+        x: player.x,
+        y: player.y,
+        angle: player.facingAngle,
+        radius: weapon.range,
+        arcAngle: weapon.arcAngle,
+        color: weapon.color,
+        duration: 0.22,
+      });
 
-      SoundSynth.playSlash();
-      swordTrail.spawnSlash(player.x, player.y, player.facingAngle, range, arcAngle, color, 0.22);
-
-      const count = grid.queryRadius(player.x, player.y, range + 45);
-      let hitAny = false;
+      const count = grid.queryRadius(player.x, player.y, weapon.range + 45);
       let hitCrit = false;
 
       for (let i = 0; i < count; i++) {
@@ -108,24 +248,20 @@ export class WeaponSystem {
         const hit = Collision.checkSectorCircle(
           player.x,
           player.y,
-          range,
+          weapon.range,
           player.facingAngle,
-          arcAngle,
+          weapon.arcAngle,
           enemy.x,
           enemy.y,
           enemy.def.radius
         );
 
         if (hit) {
-          hitAny = true;
-          const isCrit = empowered || Math.random() < stats.critChance;
+          const isCrit = Math.random() < stats.critChance;
           if (isCrit) hitCrit = true;
 
           const dmg = Math.round(
-            weapon.damage *
-              stats.attackMultiplier *
-              (empowered ? 2.4 : 1.0) *
-              (isCrit ? 1.75 : 1.0)
+            weapon.damage * stats.attackMultiplier * (isCrit ? 1.75 : 1.0)
           );
 
           this.damageEnemy(
@@ -133,25 +269,25 @@ export class WeaponSystem {
             dmg,
             'NONE',
             player.facingAngle,
+            isCrit,
+            false,
+            player,
             stats,
             enemyAI,
             grid,
-            particles,
+            onHitVisual,
             onEnemyKilled,
             onSynergyTriggered
           );
         }
       }
 
-      if (hitAny) {
-        SoundSynth.playHit(hitCrit);
-        if (hitCrit || empowered) {
-          onHeavyHitStop();
-        }
+      if (hitCrit) {
+        onHeavyHitStop(0.03);
       }
     }
 
-    // 2. Automatic Auxiliary Martial Arts (보조 무공 9종)
+    // 2. Automatic Auxiliary Martial Arts (Max 3 slots, ★1 / ★2 / ★3 Evolution)
     for (let s = 0; s < equippedSkills.length; s++) {
       const eq = equippedSkills[s];
       const def = AUXILIARY_SKILLS.find((a) => a.id === eq.skillId);
@@ -170,8 +306,8 @@ export class WeaponSystem {
           stats,
           enemyAI,
           grid,
-          swordTrail,
-          particles,
+          onSlashVisual,
+          onHitVisual,
           onEnemyKilled,
           onSynergyTriggered
         );
@@ -206,14 +342,16 @@ export class WeaponSystem {
             p.damage,
             p.element,
             hitAngle,
+            false,
+            true,
+            player,
             stats,
             enemyAI,
             grid,
-            particles,
+            onHitVisual,
             onEnemyKilled,
             onSynergyTriggered
           );
-          SoundSynth.playHit(false);
           p.pierce -= 1;
           if (p.pierce <= 0) {
             p.active = false;
@@ -228,29 +366,44 @@ export class WeaponSystem {
     def: AuxiliarySkillDef,
     star: 1 | 2 | 3,
     player: PlayerController,
-    stats: PlayerStats,
+    stats: CombatStatModifiers,
     enemyAI: EnemyAI,
     grid: SpatialHashGrid,
-    swordTrail: SwordTrail,
-    particles: InkParticlePool,
+    onSlashVisual: (ev: SlashVisualEvent) => void,
+    onHitVisual: (ev: HitVisualEvent) => void,
     onEnemyKilled: (enemy: EnemyInstance) => void,
-    onSynergyTriggered: (rule: SynergyRule) => void
+    onSynergyTriggered: (ev: SynergyBurstEvent) => void
   ): void {
-    const starDmgMult = star === 3 ? 2.1 : star === 2 ? 1.45 : 1.0;
+    const starDmgMult = star === 3 ? 2.25 : star === 2 ? 1.45 : 1.0;
+    const starRangeMult = star === 3 ? 1.38 : star === 2 ? 1.15 : 1.0;
     const damage = Math.round(def.damage * stats.attackMultiplier * starDmgMult);
-    const totalCount = def.count + (star === 3 ? 2 : star === 2 ? 1 : 0);
+    const effectiveRange = def.range * starRangeMult;
 
     // Self-centered AoE burst skills (projectileSpeed === 0)
     if (def.projectileSpeed === 0) {
-      swordTrail.spawnSlash(player.x, player.y, 0, def.range, Math.PI * 2, def.color, 0.28);
-      particles.spawnBurst(player.x, player.y, def.color, 16, 0, Math.PI * 2, 100, 280, true);
+      onSlashVisual({
+        x: player.x,
+        y: player.y,
+        angle: 0,
+        radius: effectiveRange,
+        arcAngle: Math.PI * 2,
+        color: def.color,
+        duration: 0.28,
+      });
 
-      const count = grid.queryRadius(player.x, player.y, def.range);
+      const count = grid.queryRadius(player.x, player.y, effectiveRange);
       for (let i = 0; i < count; i++) {
         const enemy = enemyAI.pool[grid.queryResult[i]];
         if (!enemy.active) continue;
         if (
-          Collision.checkCircleCircle(player.x, player.y, def.range, enemy.x, enemy.y, enemy.def.radius)
+          Collision.checkCircleCircle(
+            player.x,
+            player.y,
+            effectiveRange,
+            enemy.x,
+            enemy.y,
+            enemy.def.radius
+          )
         ) {
           const angle = Math.atan2(enemy.y - player.y, enemy.x - player.x);
           this.damageEnemy(
@@ -258,10 +411,13 @@ export class WeaponSystem {
             damage,
             def.element,
             angle,
+            false,
+            false,
+            player,
             stats,
             enemyAI,
             grid,
-            particles,
+            onHitVisual,
             onEnemyKilled,
             onSynergyTriggered
           );
@@ -272,7 +428,7 @@ export class WeaponSystem {
 
     // Find nearest enemy target
     let targetAngle = player.facingAngle;
-    let minDistSq = def.range * def.range;
+    let minDistSq = effectiveRange * effectiveRange;
 
     for (let i = 0; i < enemyAI.maxEnemies; i++) {
       const e = enemyAI.pool[i];
@@ -286,6 +442,11 @@ export class WeaponSystem {
       }
     }
 
+    // ★3 Evolution unlocks extra projectiles & high pierce
+    const totalCount = def.count + (star === 3 ? 3 : star === 2 ? 1 : 0);
+    const pierceCount = star === 3 ? 4 : star === 2 ? 2 : 1;
+    const radius = star === 3 ? 13 : 10;
+
     const spreadStep = 0.18;
     for (let c = 0; c < totalCount; c++) {
       const offset = (c - (totalCount - 1) * 0.5) * spreadStep;
@@ -295,11 +456,12 @@ export class WeaponSystem {
         player.y,
         Math.cos(angle) * def.projectileSpeed,
         Math.sin(angle) * def.projectileSpeed,
+        radius,
         damage,
         def.element,
         def.color,
-        def.range / def.projectileSpeed,
-        star >= 2 ? 2 : 1
+        effectiveRange / def.projectileSpeed,
+        pierceCount
       );
     }
   }
@@ -309,6 +471,7 @@ export class WeaponSystem {
     y: number,
     vx: number,
     vy: number,
+    radius: number,
     damage: number,
     element: ElementType,
     color: number,
@@ -323,7 +486,7 @@ export class WeaponSystem {
       p.y = y;
       p.vx = vx;
       p.vy = vy;
-      p.radius = 10;
+      p.radius = radius;
       p.damage = damage;
       p.element = element;
       p.color = color;
@@ -338,42 +501,62 @@ export class WeaponSystem {
     damage: number,
     element: ElementType,
     hitAngle: number,
-    stats: PlayerStats,
+    isCrit: boolean,
+    isProjectile: boolean,
+    player: PlayerController,
+    stats: CombatStatModifiers,
     enemyAI: EnemyAI,
     grid: SpatialHashGrid,
-    particles: InkParticlePool,
+    onHitVisual: (ev: HitVisualEvent) => void,
     onEnemyKilled: (enemy: EnemyInstance) => void,
-    onSynergyTriggered: (rule: SynergyRule) => void
+    onSynergyTriggered: (ev: SynergyBurstEvent) => void
   ): void {
-    enemy.hp -= damage;
-    enemy.hitFlashTimer = 0.1;
+    let finalDamage = damage;
 
-    // Slight knockback
-    if (!enemy.def.isBoss) {
-      enemy.x += Math.cos(hitAngle) * 12;
-      enemy.y += Math.sin(hitAngle) * 12;
+    // ENM_SHIELD (철갑 역졸): Frontal 120-degree projectile damage reduced by 70%
+    if (isProjectile && enemy.def.frontShieldReduction) {
+      const incomingToEnemyFacing = Math.abs(
+        Collision.normalizeAngle(hitAngle + Math.PI - enemy.facingAngle)
+      );
+      if (incomingToEnemyFacing <= Math.PI / 3) {
+        finalDamage = Math.max(1, Math.round(damage * (1 - enemy.def.frontShieldReduction)));
+      }
     }
 
-    // Spawn blood & ink drops
-    particles.spawnBurst(enemy.x, enemy.y, 0xb81d13, 6, hitAngle, Math.PI * 0.55, 80, 260, true);
-    particles.spawnBurst(enemy.x, enemy.y, 0x1a1817, 4, hitAngle, Math.PI * 0.7, 60, 200, true);
+    enemy.hp -= finalDamage;
+    enemy.hitFlashTimer = 0.1;
+    player.addQi(1.4);
+
+    if (!enemy.def.isBoss) {
+      enemy.x += Math.cos(hitAngle) * 11;
+      enemy.y += Math.sin(hitAngle) * 11;
+    }
 
     SynergyResolver.applyElementAndCheckSynergy(
       enemy,
       element,
-      damage,
+      hitAngle,
+      finalDamage,
       stats.synergyDamageMultiplier,
       enemyAI,
       grid,
-      particles,
       onSynergyTriggered,
       onEnemyKilled
     );
 
-    if (enemy.active && enemy.hp <= 0) {
+    const killed = enemy.active && enemy.hp <= 0;
+    if (killed) {
       enemy.active = false;
-      particles.spawnBurst(enemy.x, enemy.y, 0xb81d13, 16, hitAngle, Math.PI, 100, 340, true);
+      player.addQi(3.5);
       onEnemyKilled(enemy);
     }
+
+    onHitVisual({
+      x: enemy.x,
+      y: enemy.y,
+      angle: hitAngle,
+      isCrit,
+      isKill: killed,
+    });
   }
 }

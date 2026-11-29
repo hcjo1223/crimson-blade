@@ -1,5 +1,5 @@
 import React from 'react';
-import { useGameStore } from '@/store/useGameStore';
+import { MAX_AUX_SLOTS, useGameStore } from '@/store/useGameStore';
 import { AUXILIARY_SKILLS, PRIMARY_WEAPONS } from '@/data/martialArts';
 import { WAVE_DEFS } from '@/data/waves';
 
@@ -11,6 +11,7 @@ export const CombatHUD: React.FC = () => {
     maxHp,
     qi,
     maxQi,
+    overdriveActive,
     coins,
     kills,
     primaryWeaponId,
@@ -32,7 +33,7 @@ export const CombatHUD: React.FC = () => {
     <div className="combat-hud">
       <div>
         <div className="hud-top-bar">
-          {/* Player Vitals (체력 & 내공 진기) */}
+          {/* Player Vitals (체력 & 진기 Overdrive) */}
           <div className="hud-vitals">
             <div className="vital-row">
               <div className="vital-label">
@@ -48,13 +49,25 @@ export const CombatHUD: React.FC = () => {
 
             <div className="vital-row">
               <div className="vital-label">
-                <span>내공 (眞氣 · 경공)</span>
+                <span>
+                  진기 (心法開放){' '}
+                  {overdriveActive ? '· [심법 개방 발동 중!]' : qi >= maxQi ? '· [Space/E 발동 가능!]' : ''}
+                </span>
                 <span>
                   {qi} / {maxQi}
                 </span>
               </div>
               <div className="bar-track">
-                <div className="bar-fill-qi" style={{ width: `${qiPercent}%` }} />
+                <div
+                  className="bar-fill-qi"
+                  style={{
+                    width: `${overdriveActive ? 100 : qiPercent}%`,
+                    background:
+                      overdriveActive || qi >= maxQi
+                        ? 'linear-gradient(90deg, #d97724, #ffca3a)'
+                        : undefined,
+                  }}
+                />
               </div>
             </div>
           </div>
@@ -107,23 +120,36 @@ export const CombatHUD: React.FC = () => {
 
       {/* Calligraphic Center Stamp Notifications */}
       <div className="center-banner">
-        {showJustDodge && <div className="just-dodge-stamp">心眼開眼 · 흘리기 성공!</div>}
+        {showJustDodge && <div className="just-dodge-stamp">心眼開眼 · 흘리기 반격 (+30% 진기)!</div>}
         {synergyBannerText && <div className="synergy-stamp">{synergyBannerText}</div>}
       </div>
 
-      {/* Bottom Equipped Martial Arts & Controls */}
+      {/* Bottom Equipped Martial Arts (Max 3 Slots) & Controls */}
       <div className="hud-bottom-bar">
         <div className="equipped-skills-row">
-          {equippedSkills.map((eq) => {
-            const def = AUXILIARY_SKILLS.find((s) => s.id === eq.skillId);
-            if (!def) return null;
+          {Array.from({ length: MAX_AUX_SLOTS }).map((_, slotIdx) => {
+            const eq = equippedSkills[slotIdx];
+            const def = eq ? AUXILIARY_SKILLS.find((s) => s.id === eq.skillId) : null;
+            if (!eq || !def) {
+              return (
+                <div key={`empty-${slotIdx}`} className="skill-slot" style={{ opacity: 0.55 }}>
+                  <div className="skill-slot-header">
+                    <span>비급 슬롯 {slotIdx + 1}</span>
+                    <span>-</span>
+                  </div>
+                  <div className="skill-slot-name">미장착</div>
+                </div>
+              );
+            }
             return (
               <div key={eq.skillId} className="skill-slot">
                 <div className="skill-slot-header">
                   <span>{def.hanja}</span>
                   <span>{'★'.repeat(eq.star)}</span>
                 </div>
-                <div className="skill-slot-name">{def.name}</div>
+                <div className="skill-slot-name">
+                  {def.name} {eq.star === 3 ? '(極)' : `(${eq.count}/4)`}
+                </div>
               </div>
             );
           })}
@@ -131,10 +157,11 @@ export const CombatHUD: React.FC = () => {
 
         <div className="controls-guide">
           <div>
-            <strong>[WASD]</strong> 이동 &nbsp;|&nbsp; <strong>[마우스 좌클릭]</strong> 주무기 검기 발출
+            <strong>[WASD]</strong> 이동 &nbsp;|&nbsp; <strong>[좌클릭]</strong> 주무기 초식 &nbsp;|&nbsp;{' '}
+            <strong>[우클릭 / Shift]</strong> 경공 &amp; 0.15초 흘리기(120px 반격)
           </div>
           <div>
-            <strong>[SPACE]</strong> 경공(대시) &amp; 0.15초 적 공격 흘리기(심안 반격) &nbsp;|&nbsp;{' '}
+            <strong>[Space / E]</strong> 심법 개방 (진기 100% 시 5초 적 투사체 감속 &amp; 회전 검강) &nbsp;|&nbsp;{' '}
             <strong>[1/2/3]</strong> 주무기 교체
           </div>
         </div>

@@ -1,18 +1,19 @@
 import React, { useEffect, useRef } from 'react';
-import { Application, Container, Graphics, TilingSprite } from 'pixi.js';
+import { Application, Container, Graphics, Texture, TilingSprite } from 'pixi.js';
 import { GameLoop } from '@/core/GameLoop';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
 import { TextureFactory } from '@/core/TextureFactory';
 import { PlayerController } from '@/systems/PlayerController';
 import { EnemyAI } from '@/systems/EnemyAI';
-import { WeaponSystem } from '@/systems/WeaponSystem';
+import { HitVisualEvent, SlashVisualEvent, WeaponSystem } from '@/systems/WeaponSystem';
 import { WaveSpawner } from '@/systems/WaveSpawner';
+import { SynergyBurstEvent } from '@/systems/SynergyResolver';
 import { InkParticlePool } from '@/effects/InkParticlePool';
 import { SwordTrail } from '@/effects/SwordTrail';
+import { SoundSynth } from '@/effects/SoundSynth';
 import { useGameStore } from '@/store/useGameStore';
 import { CombatHUD } from '@/ui/CombatHUD';
 import { TavernOverlay } from '@/ui/TavernOverlay';
-import { SynergyRule } from '@/data/martialArts';
 
 const ARENA_WIDTH = 2200;
 const ARENA_HEIGHT = 2200;
@@ -37,6 +38,13 @@ export const App: React.FC = () => {
     let lastLoadedWave = 0;
     let hudSyncCounter = 0;
     let synergyBannerTimeout: number | null = null;
+    let cameraShakeTime = 0;
+    let cameraShakeIntensity = 0;
+
+    const triggerCameraShake = (duration: number, intensity: number) => {
+      cameraShakeTime = Math.max(cameraShakeTime, duration);
+      cameraShakeIntensity = Math.max(cameraShakeIntensity, intensity);
+    };
 
     const initPixi = async () => {
       const pixiApp = new Application();
@@ -64,7 +72,7 @@ export const App: React.FC = () => {
       const particleLayer = new Container();
 
       // Rice-paper background + arena border
-      const hanjiTex = TextureFactory.getHanjiTexture();
+      const hanjiTex = Texture.from(TextureFactory.getHanjiCanvas());
       const bgTiling = new TilingSprite({
         texture: hanjiTex,
         width: ARENA_WIDTH,
@@ -89,7 +97,7 @@ export const App: React.FC = () => {
       entityLayer.addChild(dynamicGfx);
 
       const inkPool = new InkParticlePool(decalLayer, particleLayer, 260, 200);
-      const swordTrail = new SwordTrail(slashLayer, 28);
+      const swordTrail = new SwordTrail(slashLayer, 32);
 
       // Start Wave 1
       const initialStore = useGameStore.getState();
@@ -106,6 +114,10 @@ export const App: React.FC = () => {
           return;
         }
 
+        if (cameraShakeTime > 0) {
+          cameraShakeTime = Math.max(0, cameraShakeTime - dt);
+        }
+
         // Check if wave changed or game restarted
         if (store.currentWave !== lastLoadedWave) {
           lastLoadedWave = store.currentWave;
@@ -117,13 +129,18 @@ export const App: React.FC = () => {
           waveSpawner.startWave(store.currentWave, enemyAI, player, ARENA_WIDTH, ARENA_HEIGHT);
         }
 
-        // Sync maxHp & heal changes from tavern
         player.maxHp = store.maxHp;
 
         const screenW = pixiApp.screen.width;
         const screenH = pixiApp.screen.height;
-        cameraOffsetX = screenW * 0.5 - player.x;
-        cameraOffsetY = screenH * 0.5 - player.y;
+        let shakeX = 0;
+        let shakeY = 0;
+        if (cameraShakeTime > 0) {
+          shakeX = (Math.random() - 0.5) * 2 * cameraShakeIntensity;
+          shakeY = (Math.random() - 0.5) * 2 * cameraShakeIntensity;
+        }
+        cameraOffsetX = screenW * 0.5 - player.x + shakeX;
+        cameraOffsetY = screenH * 0.5 - player.y + shakeY;
 
         player.update(
           dt,
@@ -132,7 +149,15 @@ export const App: React.FC = () => {
           ARENA_WIDTH,
           ARENA_HEIGHT,
           cameraOffsetX,
-          cameraOffsetY
+          cameraOffsetY,
+          () => {
+            SoundSynth.playDash();
+          },
+          () => {
+            SoundSynth.playJustDodge();
+            triggerCameraShake(0.22, 6);
+            inkPool.spawnBurst(player.x, player.y, 0xd97724, 24, 0, Math.PI * 2, 120, 360, false);
+          }
         );
 
         let coinsEarned = 0;
@@ -146,12 +171,72 @@ export const App: React.FC = () => {
           }
         };
 
-        const handleHeavyHitStop = () => {
-          gameLoop?.triggerHitStop(0.032);
+        const handleSlashVisual = (ev: SlashVisualEvent) => {
+          SoundSynth.playSlash();
+          swordTrail.spawnSlash(
+            ev.x,
+            ev.y,
+            ev.angle,
+            ev.radius,
+            ev.arcAngle,
+            ev.color,
+            ev.duration
+          );
         };
 
-        const handleSynergyTriggered = (rule: SynergyRule) => {
-          useGameStore.getState().triggerSynergyBanner(`【 오행상생 】 ${rule.hanja} (${rule.name}) 폭발!`);
+        const handleHitVisual = (ev: HitVisualEvent) => {
+          SoundSynth.playHit(ev.isCrit);
+          inkPool.spawnBurst(ev.x, ev.y, 0xb81d13, 6, ev.angle, Math.PI * 0.55, 80, 260, true);
+          inkPool.spawnBurst(ev.x, ev.y, 0x1a1817, 4, ev.angle, Math.PI * 0.7, 60, 200, true);
+          if (ev.isKill) {
+            inkPool.spawnBurst(ev.x, ev.y, 0xb81d13, 14, ev.angle, Math.PI, 100, 340, true);
+          }
+        };
+
+        const handleHeavyHitStop = (duration: number) => {
+          gameLoop?.triggerHitStop(duration);
+          triggerCameraShake(0.12, 5);
+        };
+
+        const handleSynergyTriggered = (ev: SynergyBurstEvent) => {
+          SoundSynth.playSynergy();
+          triggerCameraShake(0.18, 7);
+          inkPool.spawnBurst(
+            ev.x,
+            ev.y,
+            ev.rule.color,
+            22,
+            ev.angle,
+            Math.PI * 2,
+            120,
+            380,
+            true
+          );
+          if (ev.rule.id === 'ice_wind_blizzard') {
+            swordTrail.spawnSlash(
+              ev.x,
+              ev.y,
+              ev.angle,
+              ev.rule.aoeRadius,
+              Math.PI * 0.75,
+              ev.rule.color,
+              0.28
+            );
+          } else {
+            swordTrail.spawnSlash(
+              ev.x,
+              ev.y,
+              0,
+              ev.rule.aoeRadius,
+              Math.PI * 2,
+              ev.rule.color,
+              0.25
+            );
+          }
+
+          useGameStore
+            .getState()
+            .triggerSynergyBanner(`【 오행상생 】 ${ev.rule.hanja} (${ev.rule.name}) 폭발!`);
           if (synergyBannerTimeout !== null) {
             window.clearTimeout(synergyBannerTimeout);
           }
@@ -168,8 +253,8 @@ export const App: React.FC = () => {
           store.stats,
           enemyAI,
           grid,
-          swordTrail,
-          inkPool,
+          handleSlashVisual,
+          handleHitVisual,
           handleEnemyKilled,
           handleHeavyHitStop,
           handleSynergyTriggered
@@ -180,15 +265,27 @@ export const App: React.FC = () => {
           player,
           grid,
           () => {
-            // Just Dodge (0.15s 흘리기 / 심안 발동)
-            gameLoop?.triggerSlowMo(0.45, 0.25);
+            // Just Dodge (0.15s 흘리기 성공: +30% 진기, 120px 반격 검기, 0.04s 히트스톱)
+            SoundSynth.playJustDodge();
+            gameLoop?.triggerHitStop(0.04);
+            triggerCameraShake(0.18, 6);
             useGameStore.getState().triggerJustDodgeBanner();
             inkPool.spawnBurst(player.x, player.y, 0xd97724, 18, 0, Math.PI * 2, 120, 320, false);
           },
           () => {
             // Player took damage
-            gameLoop?.triggerHitStop(0.045);
+            SoundSynth.playHit(false);
+            gameLoop?.triggerHitStop(0.04);
+            triggerCameraShake(0.2, 8);
             inkPool.spawnBurst(player.x, player.y, 0xb81d13, 14, 0, Math.PI * 2, 90, 250, true);
+          },
+          handleEnemyKilled,
+          (bx, by, bradius) => {
+            // ENM_BOMBER suicide explosion visual
+            SoundSynth.playSynergy();
+            triggerCameraShake(0.2, 7);
+            swordTrail.spawnSlash(bx, by, 0, bradius, Math.PI * 2, 0xb81d13, 0.25);
+            inkPool.spawnBurst(bx, by, 0xb81d13, 24, 0, Math.PI * 2, 110, 350, true);
           }
         );
 
@@ -202,6 +299,7 @@ export const App: React.FC = () => {
             0,
             player.maxHp,
             player.qi,
+            player.overdriveRemaining > 0,
             waveSpawner.timeRemaining,
             store.coins + coinsEarned,
             store.kills + killsEarned,
@@ -218,6 +316,7 @@ export const App: React.FC = () => {
             player.hp,
             player.maxHp,
             player.qi,
+            player.overdriveRemaining > 0,
             0,
             store.coins + coinsEarned + 25,
             store.kills + killsEarned,
@@ -238,6 +337,7 @@ export const App: React.FC = () => {
             player.hp,
             player.maxHp,
             player.qi,
+            player.overdriveRemaining > 0,
             waveSpawner.timeRemaining,
             store.coins + coinsEarned,
             store.kills + killsEarned,
@@ -252,22 +352,66 @@ export const App: React.FC = () => {
         worldContainer.position.set(cameraOffsetX, cameraOffsetY);
         dynamicGfx.clear();
 
+        // 0. Draw Blood Hazard Zones (혈마 주술사 지연 폭발 혈진 & 좌호법 장판)
+        for (let i = 0; i < enemyAI.maxHazards; i++) {
+          const h = enemyAI.hazardZones[i];
+          if (!h.active) continue;
+
+          if (h.delayRemaining > 0) {
+            const ratio = 1 - Math.max(0, h.delayRemaining / 1.2);
+            dynamicGfx.circle(h.x, h.y, h.radius);
+            dynamicGfx.stroke({ width: 2.5, color: 0xb81d13, alpha: 0.8 });
+            dynamicGfx.circle(h.x, h.y, h.radius * ratio);
+            dynamicGfx.fill({ color: 0xb81d13, alpha: 0.28 });
+          } else {
+            dynamicGfx.circle(h.x, h.y, h.radius);
+            dynamicGfx.fill({ color: 0x8f160e, alpha: 0.42 });
+          }
+        }
+
+        // 0.5 Draw BOSS_BLOOD_LORD Phase 2 Rotating Cross Laser (혈해검진)
+        if (enemyAI.bossLaserActive) {
+          for (let arm = 0; arm < 4; arm++) {
+            const armAngle = enemyAI.bossLaserAngle + arm * (Math.PI * 0.5);
+            const endX = enemyAI.bossLaserX + Math.cos(armAngle) * 520;
+            const endY = enemyAI.bossLaserY + Math.sin(armAngle) * 520;
+            dynamicGfx.moveTo(enemyAI.bossLaserX, enemyAI.bossLaserY);
+            dynamicGfx.lineTo(endX, endY);
+            dynamicGfx.stroke({ width: 14, color: 0xb81d13, alpha: 0.35 });
+            dynamicGfx.moveTo(enemyAI.bossLaserX, enemyAI.bossLaserY);
+            dynamicGfx.lineTo(endX, endY);
+            dynamicGfx.stroke({ width: 4, color: 0xfff3e0, alpha: 0.9 });
+          }
+        }
+
         // 1. Draw Enemy Telegraph Warning Lines & Enemies
         for (let i = 0; i < enemyAI.maxEnemies; i++) {
           const e = enemyAI.pool[i];
           if (!e.active) continue;
 
           if (e.state === 'TELEGRAPH') {
-            dynamicGfx.moveTo(e.x, e.y);
-            dynamicGfx.lineTo(e.dashTargetX, e.dashTargetY);
-            dynamicGfx.stroke({ width: e.def.radius * 1.1, color: 0xb81d13, alpha: 0.28 });
+            if (e.def.isBomber) {
+              dynamicGfx.circle(e.x, e.y, 110);
+              dynamicGfx.fill({ color: 0xb81d13, alpha: 0.22 });
+              dynamicGfx.stroke({ width: 2, color: 0xe03226, alpha: 0.85 });
+            } else if (!e.def.isBloodMage) {
+              dynamicGfx.moveTo(e.x, e.y);
+              dynamicGfx.lineTo(e.dashTargetX, e.dashTargetY);
+              dynamicGfx.stroke({ width: e.def.radius * 1.1, color: 0xb81d13, alpha: 0.28 });
 
-            dynamicGfx.moveTo(e.x, e.y);
-            dynamicGfx.lineTo(e.dashTargetX, e.dashTargetY);
-            dynamicGfx.stroke({ width: 2.5, color: 0xe03226, alpha: 0.85 });
+              dynamicGfx.moveTo(e.x, e.y);
+              dynamicGfx.lineTo(e.dashTargetX, e.dashTargetY);
+              dynamicGfx.stroke({ width: 2.5, color: 0xe03226, alpha: 0.85 });
+            }
           }
 
-          // Enemy body (ink silhouette)
+          // BOSS_BLOOD_LORD close-range 95px safe zone indicator ring
+          if (e.def.id === 'BOSS_BLOOD_LORD') {
+            dynamicGfx.circle(e.x, e.y, 95);
+            dynamicGfx.stroke({ width: 1.5, color: 0xd97724, alpha: 0.4 });
+          }
+
+          // Enemy body
           const fillColor = e.hitFlashTimer > 0 ? 0xffffff : e.def.color;
           dynamicGfx.circle(e.x, e.y, e.def.radius);
           dynamicGfx.fill({ color: fillColor, alpha: 0.95 });
@@ -276,18 +420,27 @@ export const App: React.FC = () => {
             color: e.def.isBoss ? 0xb81d13 : 0x000000,
           });
 
-          // Elemental status aura ring on enemy
-          if (e.appliedElement !== 'NONE') {
-            const elemColor =
-              e.appliedElement === 'FIRE'
-                ? 0xd94814
-                : e.appliedElement === 'WIND'
-                ? 0x3b7a57
-                : e.appliedElement === 'ICE'
-                ? 0x2b5b84
-                : 0x9b5de5;
+          // ENM_SHIELD frontal 120-degree shield arc
+          if (e.def.frontShieldReduction) {
+            dynamicGfx.arc(
+              e.x,
+              e.y,
+              e.def.radius + 4,
+              e.facingAngle - Math.PI / 3,
+              e.facingAngle + Math.PI / 3
+            );
+            dynamicGfx.stroke({ width: 4.5, color: 0xd97724, alpha: 0.9 });
+          }
+
+          // Elemental status aura ring on enemy (BURN / CHILL / STUN)
+          if (e.statusEffect !== 'NONE') {
+            const elemColor = e.statusEffect === 'BURN' ? 0xd94814 : 0x2b5b84;
             dynamicGfx.circle(e.x, e.y, e.def.radius + 5);
             dynamicGfx.stroke({ width: 2.5, color: elemColor, alpha: 0.85 });
+          }
+          if (e.stunTimer > 0) {
+            dynamicGfx.circle(e.x, e.y, e.def.radius + 8);
+            dynamicGfx.stroke({ width: 2.5, color: 0xffca3a, alpha: 0.95 });
           }
 
           // Mini HP bar above hurt enemies
@@ -301,7 +454,17 @@ export const App: React.FC = () => {
           }
         }
 
-        // 2. Draw Auxiliary Martial Art Projectiles
+        // 1.5 Draw Enemy Projectiles (만독궁수 독침 & 보스 탄막)
+        for (let i = 0; i < enemyAI.maxEnemyProjectiles; i++) {
+          const ep = enemyAI.enemyProjectiles[i];
+          if (!ep.active) continue;
+
+          dynamicGfx.circle(ep.x, ep.y, ep.radius);
+          dynamicGfx.fill({ color: ep.color, alpha: 0.92 });
+          dynamicGfx.stroke({ width: 1.5, color: 0x1a1817 });
+        }
+
+        // 2. Draw Player Auxiliary Martial Art Projectiles
         for (let i = 0; i < weaponSystem.maxProjectiles; i++) {
           const p = weaponSystem.projectiles[i];
           if (!p.active) continue;
@@ -313,17 +476,19 @@ export const App: React.FC = () => {
         }
 
         // 3. Draw Player (Swordsman in Ink & Crimson Cloak)
-        if (player.justDodgeWindowRemaining > 0 || player.empoweredNextStrike) {
+        if (player.overdriveRemaining > 0) {
+          dynamicGfx.circle(player.x, player.y, 135);
+          dynamicGfx.stroke({ width: 2, color: 0xd97724, alpha: 0.45 });
+        }
+        if (player.justDodgeWindowRemaining > 0) {
           dynamicGfx.circle(player.x, player.y, player.radius + 10);
           dynamicGfx.stroke({ width: 3, color: 0xd97724, alpha: 0.9 });
         }
 
-        // Bamboo hat / Swordsman silhouette
         dynamicGfx.circle(player.x, player.y, player.radius);
         dynamicGfx.fill({ color: 0x1a1817 });
         dynamicGfx.stroke({ width: 3, color: 0xb81d13 });
 
-        // Facing blade indicator
         const tipX = player.x + Math.cos(player.facingAngle) * (player.radius + 16);
         const tipY = player.y + Math.sin(player.facingAngle) * (player.radius + 16);
         dynamicGfx.moveTo(player.x, player.y);
@@ -356,13 +521,21 @@ export const App: React.FC = () => {
     const handleMouseDown = (e: MouseEvent) => {
       if (e.button === 0) {
         player.isMouseDown = true;
+      } else if (e.button === 2) {
+        player.isRightMouseDown = true;
       }
     };
 
     const handleMouseUp = (e: MouseEvent) => {
       if (e.button === 0) {
         player.isMouseDown = false;
+      } else if (e.button === 2) {
+        player.isRightMouseDown = false;
       }
+    };
+
+    const handleContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
     };
 
     window.addEventListener('keydown', handleKeyDown);
@@ -370,6 +543,7 @@ export const App: React.FC = () => {
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mousedown', handleMouseDown);
     window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('contextmenu', handleContextMenu);
 
     return () => {
       destroyed = true;
@@ -381,6 +555,7 @@ export const App: React.FC = () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('contextmenu', handleContextMenu);
       gameLoop?.stop();
       if (app) {
         app.destroy(true);

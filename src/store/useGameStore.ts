@@ -7,7 +7,7 @@ import { SoundSynth } from '@/effects/SoundSynth';
 export interface EquippedSkill {
   skillId: string;
   star: 1 | 2 | 3;
-  count: number; // number of 1-star copies accumulated toward 3-star synthesis
+  count: number; // number of 1-star copies accumulated (1 -> ★1, 2 -> ★2, 4 -> ★3 Evolution)
 }
 
 export interface PlayerStats {
@@ -23,6 +23,8 @@ export interface PlayerStats {
 
 export type GamePhase = 'COMBAT' | 'TAVERN' | 'VICTORY' | 'DEFEAT';
 
+export const MAX_AUX_SLOTS = 3;
+
 interface GameStoreState {
   phase: GamePhase;
   currentWave: number;
@@ -31,6 +33,7 @@ interface GameStoreState {
   maxHp: number;
   qi: number;
   maxQi: number;
+  overdriveActive: boolean;
   coins: number;
   kills: number;
 
@@ -57,6 +60,7 @@ interface GameStoreState {
     hp: number,
     maxHp: number,
     qi: number,
+    overdriveActive: boolean,
     waveTimeRemaining: number,
     coins: number,
     kills: number,
@@ -115,8 +119,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   waveTimeRemaining: WAVE_DEFS[0].duration,
   hp: 150,
   maxHp: 150,
-  qi: 100,
+  qi: 50,
   maxQi: 100,
+  overdriveActive: false,
   coins: 45,
   kills: 0,
 
@@ -144,11 +149,23 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
   },
 
-  syncCombatHud: (hp, maxHp, qi, waveTimeRemaining, coins, kills, bossName, bossHp, bossMaxHp) => {
+  syncCombatHud: (
+    hp,
+    maxHp,
+    qi,
+    overdriveActive,
+    waveTimeRemaining,
+    coins,
+    kills,
+    bossName,
+    bossHp,
+    bossMaxHp
+  ) => {
     set({
       hp: Math.max(0, Math.round(hp)),
       maxHp: Math.round(maxHp),
       qi: Math.round(qi),
+      overdriveActive,
       waveTimeRemaining: Math.max(0, waveTimeRemaining),
       coins,
       kills,
@@ -190,16 +207,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (state.coins < skill.cost) return;
 
     const existingIdx = state.equippedSkills.findIndex((s) => s.skillId === skill.id);
-    if (existingIdx === -1 && state.equippedSkills.length >= 5) {
-      return; // Max 5 auxiliary slots
+    // Max 3 auxiliary slots: even if 3 slots are full, allow purchase if merging with an owned skill (< 3 star)
+    if (existingIdx === -1 && state.equippedSkills.length >= MAX_AUX_SLOTS) {
+      return;
     }
 
     const updated = [...state.equippedSkills];
     if (existingIdx >= 0) {
       const item = { ...updated[existingIdx] };
-      if (item.star >= 3) return; // Already maxed at 3-star
+      if (item.star >= 3) return;
       item.count += 1;
-      // Auto 3-star synthesis system: 2 copies -> 2-star, 4 copies -> 3-star
+      // ★1 + ★1 (2 copies) -> ★2, ★2 + ★2 (4 copies) -> ★3 Evolution
       if (item.count >= 4) {
         item.star = 3;
       } else if (item.count >= 2) {
@@ -283,8 +301,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       waveTimeRemaining: WAVE_DEFS[0].duration,
       hp: 150,
       maxHp: 150,
-      qi: 100,
+      qi: 50,
       maxQi: 100,
+      overdriveActive: false,
       coins: 45,
       kills: 0,
       equippedSkills: [

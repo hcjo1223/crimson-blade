@@ -1,30 +1,39 @@
-import { SoundSynth } from '@/effects/SoundSynth';
-
 /**
  * Pure TS Player Controller.
- * Handles WASD movement, Lightfoot Dash (경공), and 0.15s Just Dodge (흘리기 / 심안) window.
+ * Zero PixiJS/React imports.
+ * Handles:
+ * - WASD 8-direction normalized movement
+ * - Lightfoot Dash (경공): Shift or Mouse Right-Click -> 0.15s Just Dodge (흘리기) window
+ *   -> On Just Dodge: negate damage + recover +30% Overdrive Qi + 120px counter sword wave + 0.04s hit-stop
+ * - Overdrive (심법 개방): Space or E when Qi == 100% -> 5s 50% enemy projectile slow + rotating sword aura (회전 검강)
  */
 export class PlayerController {
-  public x = 1200;
-  public y = 1200;
+  public x = 1100;
+  public y = 1100;
   public readonly radius = 18;
   public facingAngle = 0;
 
   public hp = 150;
   public maxHp = 150;
-  public qi = 100;
+  public qi = 50; // Overdrive gauge (0 ~ 100)
   public readonly maxQi = 100;
 
   private readonly baseSpeed = 245;
   private readonly dashSpeed = 760;
   private readonly dashDuration = 0.16;
-  private readonly baseDashCooldown = 1.1;
+  private readonly baseDashCooldown = 1.05;
 
   public dashTimeRemaining = 0;
   public dashCooldownRemaining = 0;
-  public justDodgeWindowRemaining = 0; // 0.15s perfect parry/dodge window
+  public justDodgeWindowRemaining = 0; // 0.15s perfect dodge window
   public invulnerableRemaining = 0;
-  public empoweredNextStrike = false; // Empowered counter-slash after Just Dodge
+
+  // Triggered when Just Dodge succeeds; consumed by WeaponSystem to emit 120px counter slash
+  public pendingCounterSlash = false;
+
+  // Overdrive (심법 개방: 5 seconds duration)
+  public overdriveRemaining = 0;
+  public overdriveBladeAngle = 0;
 
   private dashDirX = 1;
   private dashDirY = 0;
@@ -33,18 +42,19 @@ export class PlayerController {
   public mouseScreenX = 0;
   public mouseScreenY = 0;
   public isMouseDown = false;
+  public isRightMouseDown = false;
 
   public reset(centerX: number, centerY: number, maxHp: number, currentHp: number): void {
     this.x = centerX;
     this.y = centerY;
     this.maxHp = maxHp;
     this.hp = currentHp;
-    this.qi = this.maxQi;
     this.dashTimeRemaining = 0;
     this.dashCooldownRemaining = 0;
     this.justDodgeWindowRemaining = 0;
     this.invulnerableRemaining = 0;
-    this.empoweredNextStrike = false;
+    this.pendingCounterSlash = false;
+    this.overdriveRemaining = 0;
   }
 
   public onKeyDown(code: string): void {
@@ -55,8 +65,16 @@ export class PlayerController {
     this.keys.delete(code);
   }
 
+  public addQi(amount: number): void {
+    if (this.overdriveRemaining > 0) return;
+    this.qi = Math.min(this.maxQi, this.qi + amount);
+  }
+
+  /**
+   * Attempts to activate Lightfoot Dash (경공) via Shift or Right-Click.
+   */
   public tryDash(dashCooldownMult: number): boolean {
-    if (this.dashCooldownRemaining > 0 || this.dashTimeRemaining > 0 || this.qi < 22) {
+    if (this.dashCooldownRemaining > 0 || this.dashTimeRemaining > 0) {
       return false;
     }
 
@@ -78,14 +96,23 @@ export class PlayerController {
 
     this.dashDirX = dx;
     this.dashDirY = dy;
-    this.qi = Math.max(0, this.qi - 22);
     this.dashTimeRemaining = this.dashDuration;
     this.dashCooldownRemaining = Math.max(0.35, this.baseDashCooldown * (1 - dashCooldownMult * 0.5));
-    // 0.15 second Just Dodge (흘리기) window at start of dash
+    // 0.15 second Just Dodge (흘리기) window
     this.justDodgeWindowRemaining = 0.15;
-    this.invulnerableRemaining = 0.22;
+    this.invulnerableRemaining = 0.2;
+    return true;
+  }
 
-    SoundSynth.playDash();
+  /**
+   * Attempts to activate Overdrive (심법 개방) via Space or E when Qi == 100%.
+   */
+  public tryOverdrive(): boolean {
+    if (this.qi < this.maxQi || this.overdriveRemaining > 0) {
+      return false;
+    }
+    this.qi = 0;
+    this.overdriveRemaining = 5.0;
     return true;
   }
 
@@ -96,10 +123,17 @@ export class PlayerController {
     arenaWidth: number,
     arenaHeight: number,
     cameraOffsetX: number,
-    cameraOffsetY: number
+    cameraOffsetY: number,
+    onDashStarted: () => void,
+    onOverdriveStarted: () => void
   ): void {
-    // Regenerate Qi (내공 진기)
-    this.qi = Math.min(this.maxQi, this.qi + 20 * dt);
+    // Passive Qi trickle
+    if (this.overdriveRemaining > 0) {
+      this.overdriveRemaining = Math.max(0, this.overdriveRemaining - dt);
+      this.overdriveBladeAngle += dt * 7.5;
+    } else {
+      this.qi = Math.min(this.maxQi, this.qi + 3.5 * dt);
+    }
 
     if (this.dashCooldownRemaining > 0) {
       this.dashCooldownRemaining = Math.max(0, this.dashCooldownRemaining - dt);
@@ -111,8 +145,23 @@ export class PlayerController {
       this.invulnerableRemaining = Math.max(0, this.invulnerableRemaining - dt);
     }
 
-    if (this. keys.has('Space')) {
-      this.tryDash(dashCooldownMult);
+    // Check Dash input: Shift or Right-Click
+    if (
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight') ||
+      this.isRightMouseDown
+    ) {
+      this.isRightMouseDown = false;
+      if (this.tryDash(dashCooldownMult)) {
+        onDashStarted();
+      }
+    }
+
+    // Check Overdrive input: Space or E
+    if (this.keys.has('Space') || this.keys.has('KeyE')) {
+      if (this.tryOverdrive()) {
+        onOverdriveStarted();
+      }
     }
 
     if (this.dashTimeRemaining > 0) {
@@ -135,7 +184,7 @@ export class PlayerController {
       }
     }
 
-    // Clamp inside courtyard arena walls
+    // Clamp inside arena walls
     const margin = 48;
     this.x = Math.max(margin, Math.min(arenaWidth - margin, this.x));
     this.y = Math.max(margin, Math.min(arenaHeight - margin, this.y));
@@ -147,18 +196,20 @@ export class PlayerController {
   }
 
   /**
-   * Processes incoming enemy attack.
-   * Returns 'JUST_DODGE' if hit landed during the 0.15s perfect parry window,
-   * 'INVULNERABLE' if ignored, or 'HIT' if damage was taken.
+   * Processes incoming enemy attack or projectile.
+   * On Just Dodge (within 0.15s window):
+   * - Negates damage
+   * - Immediately restores +30% Overdrive Qi
+   * - Emits 120px counter sword wave (`pendingCounterSlash = true`)
+   * - Triggers 0.04s hit-stop via caller callback
    */
   public receiveAttack(damage: number): 'JUST_DODGE' | 'INVULNERABLE' | 'HIT' {
     if (this.justDodgeWindowRemaining > 0) {
       this.justDodgeWindowRemaining = 0;
-      this.invulnerableRemaining = 0.65;
-      this.qi = this.maxQi;
+      this.invulnerableRemaining = 0.55;
+      this.qi = Math.min(this.maxQi, this.qi + 30); // +30% Overdrive Qi immediately
       this.dashCooldownRemaining = 0;
-      this.empoweredNextStrike = true;
-      SoundSynth.playJustDodge();
+      this.pendingCounterSlash = true; // 120px counter sword wave
       return 'JUST_DODGE';
     }
 
@@ -168,7 +219,6 @@ export class PlayerController {
 
     this.hp = Math.max(0, this.hp - damage);
     this.invulnerableRemaining = 0.35;
-    SoundSynth.playHit(false);
     return 'HIT';
   }
 }

@@ -1,4 +1,4 @@
-import { Container, Sprite } from 'pixi.js';
+import { Container, Sprite, Texture } from 'pixi.js';
 import { TextureFactory } from '@/core/TextureFactory';
 
 interface InkParticle {
@@ -35,7 +35,7 @@ export class InkParticlePool {
     this.maxParticles = maxParticles;
     this.maxDecals = maxDecals;
 
-    const tex = TextureFactory.getInkDropTexture();
+    const tex = Texture.from(TextureFactory.getInkDropCanvas());
 
     for (let i = 0; i < maxParticles; i++) {
       const sprite = new Sprite(tex);
@@ -67,9 +67,6 @@ export class InkParticlePool {
     }
   }
 
-  /**
-   * Spawns a burst of ink or blood drops at (x, y) biased along dirAngle.
-   */
   public spawnBurst(
     x: number,
     y: number,
@@ -125,7 +122,6 @@ export class InkParticlePool {
         continue;
       }
 
-      // Friction slows down flying ink drops
       p.vx *= 0.88;
       p.vy *= 0.88;
       p.x += p.vx * dt;

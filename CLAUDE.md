@@ -8,8 +8,8 @@
 * **영문 타이틀:** Path of the Blood Blade (`blood-blade`)
 * **한글 타이틀:** 혈검행 (血劍行)
 * **장르:** 실시간 탑다운 무협 탄막·액션 로그라이크 (Top-Down Wuxia Arena Action Roguelike)
-* **플랫폼:** PC 웹 브라우저 (60FPS 타겟, WASD 이동 + 마우스 조준/평타 + 우클릭/Shift/Space 경공)
-* **핵심 컨셉:** 외부 이미지·사운드 에셋 없이 **순수 코드(프로시저럴 캔버스 텍스처, `MeshRope`/Graphics 검기 궤적, `zzfx` 신디사이저)**만으로 한지 위의 먹물과 붉은 검기 대비를 구현하는 10분 컷 고밀도 아레나 액션 로그라이크.
+* **플랫폼:** PC 웹 브라우저 (60FPS 타겟, WASD 이동 + 마우스 조준/평타 + 우클릭/Shift 경공)
+* **핵심 컨셉:** 외부 이미지·사운드 에셋 없이 **순수 코드(프로시저럴 캔버스 텍스처, `MeshRope` 검기 궤적, `zzfx` 신디사이저)**만으로 한지 위의 먹물과 붉은 검기 대비를 구현하는 10분 컷 고밀도 아레나 액션 로그라이크.
 
 ---
 
@@ -27,27 +27,28 @@ AI 에이전트는 파일을 생성하거나 수정할 때 반드시 아래의 �
 ```text
 blood-blade/
 ├── CLAUDE.md                        # [현재 문서] 최상위 프로젝트 컨텍스트 및 작업 지침
-├── AGENT.md                         # AI 에이전트 공통 아키텍처 및 GDD 가이드
+├── AGENTS.md                        # AI 에이전트 호환 마스터 GDD
 ├── .agent/
 │   ├── rules/
+│   │   ├── master-gdd.md            # Antigravity IDE 마스터 GDD 규칙
 │   │   └── wuxia-engine-rules.md    # Zero-GC, 오브젝트 풀링, PixiJS v8 코딩 규칙
 │   └── workflows/
 │       └── add-martial-art.md       # 신규 무공/시너지 추가 표준 절차
 └── src/
-    ├── core/                        # [순수 TS] React import 금지. 순수 수학·물리·텍스처 팩토리
+    ├── core/                        # [순수 TS] PixiJS/React import 금지. 순수 수학·물리·텍스처 팩토리
     │   ├── GameLoop.ts              # Fixed Timestep 및 Hit-stop(역경직) 타이머 제어
     │   ├── SpatialHashGrid.ts       # 제로-할당 공간 분할 해시 그리드
     │   ├── Collision.ts             # 부채꼴(검기)·원형 정밀 충돌 유틸리티
     │   └── TextureFactory.ts        # 런타임 한지·먹물·검기 그라데이션 Canvas 텍스처 생성
     ├── systems/                     # [순수 TS] 게임플레이 규칙 실행기 (core/ 및 data/만 참조)
     │   ├── PlayerController.ts      # WASD 이동, 경공(대시), 0.15초 흘리기(Just Dodge) 판정
-    │   ├── WeaponSystem.ts          # 주무기(수동) + 보조 무공 슬롯(자동) 쿨다운 및 투사체 생성
+    │   ├── WeaponSystem.ts          # 주무기(수동) + 보조 무공 3슬롯(자동) 쿨다운 및 투사체 생성
     │   ├── SynergyResolver.ts       # 화·풍·빙·뇌 상생 연쇄 반응 판정기
     │   ├── EnemyAI.ts               # 4단계 상태 머신(CHASE→TELEGRAPH→EXECUTE→RECOVER) & 보스 패턴
     │   └── WaveSpawner.ts           # 1~12웨이브 아레나 외곽 군집 스폰 매니저
     ├── effects/                     # [PixiJS v8] 시각·청각 연출 전담 레이어
     │   ├── InkParticlePool.ts       # 오브젝트 풀링 먹물 파편 & 바닥 잔여 얼룩
-    │   ├── SwordTrail.ts            # 동적 베지어/붓터치 검기 궤적
+    │   ├── SwordTrail.ts            # MeshRope 기반 동적 베지어 검기 궤적
     │   └── SoundSynth.ts            # zzfx 기반 효과음 래퍼
     ├── data/                        # [상수 테이블] 밸런싱 데이터 (로직 포함 금지)
     │   ├── martialArts.ts           # 주무기 3종, 보조 무공 9종, 오행 상생 룰
@@ -62,26 +63,75 @@ blood-blade/
         └── tavern.css               # 한지·먹물·주홍 인장 스타일 시트
 ```
 
----
-
-## 4. 핵심 엔지니어링 제약 사항 (Zero-GC & 60FPS Rules)
-1. **프레임 루프 내 할당 금지:** `GameLoop.onUpdate(dt)` 및 `onRender()` 내부에서 `new`, 배열 리터럴(`[]`), 객체 리터럴(`{}`), `.map()`, `.filter()`, `.reduce()` 호출을 금지합니다.
-2. **오브젝트 풀링 필수:** 적군(`EnemyAI.pool`), 투사체(`WeaponSystem.projectiles`), 먹물·혈흔 파티클(`InkParticlePool`), 검기 궤적(`SwordTrail`), 공간 해시 그리드(`SpatialHashGrid`)는 모두 초기화된 고정 배열을 재사용합니다.
-3. **React 리렌더링 격리:** 60FPS 루프와 React HUD 동기화는 `useGameStore.getState().syncCombatHud(...)`를 통해 스로틀링(4프레임 간격 또는 이벤트 발생 시)하여 DOM 병목을 차단합니다.
+### 레이어 의존성 엄수 규칙
+* `src/core/`와 `src/data/`는 어떠한 상위 모듈(`systems`, `effects`, `ui`, `store`)도 import하지 않습니다.
+* `src/systems/`는 React 컴포넌트를 직접 호출하지 않으며, 상태 동기화가 필요할 때만 `useGameStore.getState()`를 통해 데이터를 읽거나 액션을 트리거합니다.
+* 인게임 전투 루프(PixiJS Ticker) 내부에서는 React 리렌더링을 유발하는 `setState`를 매 프레임 호출하지 않습니다.
 
 ---
 
-## 5. 게임플레이 메커니즘 요약 (Core Combat & Progression)
-* **흘리기 (Just Dodge / 心眼開眼):** 경공(대시) 발동 직후 **0.15초** 이내에 적의 공격 판정에 닿으면 피해를 무시하고 심안 슬로우모션(`0.25x`), 내공 100% 회복, 경공 쿨타임 초기화 및 다음 평타를 **강화 발도술**로 전환합니다.
-* **오행 상생 연쇄 폭발 (Synergy Resolver):**
-  * **화(火) + 풍(風) = 화풍폭(火風爆):** 화염과 바람 속성이 충돌하면 범위 폭발 피해를 입힙니다.
-  * **빙(氷) + 뇌(雷) = 빙뇌쇄(氷雷碎):** 빙결 둔화된 적에게 뇌전이 적중하면 쇄빙 연쇄 폭발이 일어납니다.
-* **객잔 3성 자동 합성:** 동일한 보조 무공 비급을 객잔에서 반복 습득하면 2권째에 **2성(★★)**, 4권째에 **3성(★★★)** 진결로 자동 합성되어 투사체 수·관통력·공격력이 대폭 상승합니다.
+## 4. 핵심 게임플레이 메커니즘 명세 (Core Mechanics)
+
+### A. 전투 조작 및 '흘리기(Just Dodge)'
+* **이동:** WASD 8방향 정규화 벡터 이동.
+* **주무기 공격:** 마우스 좌클릭(또는 홀드) 시 커서 방향으로 초식 발동.
+* **경공 (Dash):** `Shift` 또는 **마우스 우클릭**. 발동 직후 **0.15초**간 무적 및 '흘리기' 판정 윈도우 부여.
+  * **흘리기 성공 시:** 피격 무효화 + 진기(Overdrive) 게이지 **30% 즉시 회복** + 캐릭터 주변 **120px 반격 검기 방출** + **0.04초 히트스톱**.
+* **심법 개방 (Overdrive):** 진기 게이지 100% 도달 시 `Space` 또는 `E` 키로 발동. **5초간 적 투사체 시간 감속(50%)** 및 캐릭터 주위에 **회전 검강 생성**.
+
+### B. 무공 슬롯 및 자동 3성 합성 규칙
+* 플레이어는 **주무기 1종**과 **보조 무공 최대 3슬롯**을 장착합니다.
+* 객잔 상점(`TavernOverlay`)에서 보유 중인 무공과 동일한 무공을 구매하면 자동 합성됩니다.
+  * `★1 + ★1 → ★2` (기본 피해량 및 범위 증가)
+  * `★2 + ★2 → ★3` (초식 진화(Evolution) 해금 — 특수 기믹 활성화)
+* 보조 무공 슬롯 3개가 가득 찼더라도, 기존 보유 무공을 합성할 수 있는 경우 상점 구매를 허용합니다.
+
+### C. 오행 상생 연쇄 시너지 (Elemental Chain Reactions)
+상태이상(`BURN`: 내상, `CHILL`: 결빙)이 적용된 적에게 상생 속성이 적중하면 상태이상을 소모하며 즉시 연쇄 폭발을 일으킵니다.
+* **화풍연환 (`BURN + WIND`):** 반경 150px 폭발 피해 + 범위 내 모든 적에게 `BURN` 전이.
+* **빙뢰파쇄 (`CHILL + THUNDER`):** 대상 현재 체력 비례 추가 고정 피해 + 1.2초 기절.
+* **뇌화폭렬 (`BURN + THUNDER`):** 단일 대상 2.5배 치명타 폭발 + 주변 적 강한 넉백.
+* **빙풍한파 (`CHILL + WIND`):** 전방 부채꼴 냉기 돌풍 방출 및 `CHILL` 지속시간 초기화.
 
 ---
 
-## 6. 빌드 및 검증 명령어 (Commands)
-* 개발 서버 실행: `npm run dev`
-* 타입 검사: `npm run typecheck`
-* 프로덕션 빌드: `npm run build`
-* 프리뷰 서버: `npm run preview`
+## 5. 사파 적군 및 12웨이브 진행 구조
+
+### A. 적군 아키타입 (6종 + 보스 2종)
+모든 적의 공격은 `CHASE`(추적) → `TELEGRAPH`(0.4~0.6초 붉은 예고선) → `EXECUTE`(판정 실행) → `RECOVER`(후딜레이) 상태 머신을 따릅니다.
+* `ENM_THUG` (**혈교 졸개**): 기본 근접 추적병.
+* `ENM_ASSASSIN` (**흑풍 살수**): 중거리 선회 후 직선 예고선을 긋고 고속 돌진.
+* `ENM_ARCHER` (**만독궁수**): 안전거리 유지 후 부채꼴 3발 독침 발사.
+* `ENM_SHIELD` (**철갑 역졸**): 정면 120° 투사체 피해 70% 감소 방패 보유.
+* `ENM_BOMBER` (**혈시충**): 근접 시 0.7초 차징 후 자폭 (피아 구분 없이 주변 적에게도 폭발 피해).
+* `ENM_MAGE` (**혈마 주술사**): 외곽에서 플레이어 발밑에 1.2초 지연 폭발 혈진 생성.
+* `BOSS_LEFT_GUARD` (**6웨이브 중간 보스: 사파 좌호법**): 3연속 초승달 검기(혈월참), 돌진 후 붉은 장판 잔류(흑풍쇄도), HP 50% 이하 회전 탄막.
+* `BOSS_BLOOD_LORD` (**12웨이브 최종 보스: 천마혈존**): 보스 초근접 안전지대 외곽 탄막(만천혈우), 끌어당김 후 폭파, 2페이즈 십자 회전 레이저(혈해검진).
+
+---
+
+## 6. AI 에이전트 코딩 컨벤션 & 성능 제약 (Strict Rules)
+> **주의:** Claude Code와 Antigravity는 코드 생성 시 아래 4가지 성능/구현 규칙을 반드시 지켜야 합니다.
+
+1. **Zero-GC in Update Loop:**
+   * Ticker 기반 매 프레임 업데이트 루프 내부에서 `new Array()`, `new Set()`, 객체 리터럴(`{}`), 클로저 함수 생성을 금지합니다.
+   * 모든 투사체, 적군, 먹물 파티클은 사전 할당된 Object Pool에서 `active` 플래그 토글 방식으로 재사용합니다.
+   * `SpatialHashGrid`의 쿼리 결과는 재사용 버퍼(`queryResult`)를 반환하므로 호출 측에서 배열 참조를 장기 보관하지 않습니다.
+2. **외부 바이너리 에셋 금지:**
+   * `.png`, `.jpg`, `.mp3`, `.wav` 파일을 import하거나 경로를 하드코딩하지 않습니다.
+   * 모든 텍스처는 `TextureFactory.ts`에서 HTML5 Canvas API로 프로시저럴 생성하고, 효과음은 `zzfx` 파라미터 배열로 합성합니다.
+3. **데이터 주도 밸런싱 (Data-Driven):**
+   * 데미지, 쿨다운, 스폰 주기, 웨이브 지속 시간 등의 매직 넘버를 시스템 로직에 하드코딩하지 않고 `src/data/*.ts` 상수 테이블에서 참조합니다.
+4. **단계별 검증 명령어:**
+   * 기능 구현 완료 후 반드시 `npm run typecheck` (`tsc --noEmit`)를 실행해 타입 에러가 0건인지 확인한 뒤 작업을 마칩니다.
+
+---
+
+## 7. 현재 개발 마일스톤 및 작업 순서 (Implementation Roadmap)
+에이전트에게 작업을 지시할 때는 아래 순서대로 모듈 단위 구현을 요청하세요.
+* [x] **Step 1 (초기화):** `package.json`, `vite.config.ts`, `tsconfig.json` 구성 및 `TextureFactory.ts` 한지 배경 렌더링 확인
+* [x] **Step 2 (코어 조작):** `PlayerController.ts` (WASD, 경공, 0.15초 흘리기, 심법 개방 Overdrive) + `SwordTrail.ts` + `InkParticlePool.ts` 연동
+* [x] **Step 3 (전투 데이터 & 무기):** `martialArts.ts` 데이터 테이블 작성 및 `WeaponSystem.ts`, `SynergyResolver.ts` (4대 오행 상생) 구현
+* [x] **Step 4 (군집 & 웨이브):** `SpatialHashGrid.ts` + `EnemyAI.ts` (적 6종 + 보스 2종) + `WaveSpawner.ts` (1~12웨이브) 연결
+* [x] **Step 5 (상점 & UI):** `useGameStore.ts` (3슬롯 보조 무공 & 자동 3성 합성) + `TavernOverlay.tsx` + `CombatHUD.tsx` 통합
+* [x] **Step 6 (주스 & 마감):** `SoundSynth.ts` (`zzfx` 사운드), 히트스톱, 카메라 셰이크 적용 및 150마리 동시 교전 60FPS 프로파일링

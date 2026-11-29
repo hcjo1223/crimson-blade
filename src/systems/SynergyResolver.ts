@@ -1,90 +1,197 @@
 import { ElementType, SYNERGY_RULES, SynergyRule } from '@/data/martialArts';
+import { Collision } from '@/core/Collision';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
 import { EnemyAI, EnemyInstance } from './EnemyAI';
-import { InkParticlePool } from '@/effects/InkParticlePool';
-import { SoundSynth } from '@/effects/SoundSynth';
+
+export interface SynergyBurstEvent {
+  rule: SynergyRule;
+  x: number;
+  y: number;
+  angle: number;
+}
 
 /**
- * Resolves Five-Element (오행) status combinations on enemies:
- * - FIRE + WIND -> 화풍폭 (Fire-Wind Blast AoE)
- * - ICE + LIGHTNING -> 빙뇌쇄 (Ice-Lightning Shatter AoE)
+ * Pure TypeScript Elemental Chain Reaction Resolver (오행 상생 연쇄 시너지).
+ * Zero PixiJS/React imports.
+ *
+ * When a target with an active status (BURN: 내상 or CHILL: 결빙) is hit by a catalytic element
+ * (WIND or THUNDER), it consumes the status and triggers one of the 4 chain reactions:
+ * 1. 화풍연환 (BURN + WIND): 150px explosion + spreads BURN to all enemies in radius.
+ * 2. 빙뢰파쇄 (CHILL + THUNDER): Bonus fixed damage proportional to current HP + 1.2s stun.
+ * 3. 뇌화폭렬 (BURN + THUNDER): 2.5x critical explosion on target + strong knockback to surrounding enemies.
+ * 4. 빙풍한파 (CHILL + WIND): Frontal cone frost blast + refreshes CHILL duration on hit enemies.
  */
 export class SynergyResolver {
   public static applyElementAndCheckSynergy(
     target: EnemyInstance,
     incomingElement: ElementType,
+    hitAngle: number,
     baseDamage: number,
     synergyMultiplier: number,
     enemyAI: EnemyAI,
     grid: SpatialHashGrid,
-    particles: InkParticlePool,
-    onSynergyTriggered: (rule: SynergyRule) => void,
+    onSynergyTriggered: (event: SynergyBurstEvent) => void,
     onEnemyKilled: (enemy: EnemyInstance) => void
   ): void {
     if (incomingElement === 'NONE') return;
 
-    if (incomingElement === 'ICE') {
-      target.slowTimer = 2.5;
-    }
-
-    const existing = target.appliedElement;
-    if (existing === 'NONE' || existing === incomingElement) {
-      target.appliedElement = incomingElement;
-      target.elementTimer = 4.0;
+    // Applying base status effects (BURN or CHILL)
+    if (incomingElement === 'BURN' || incomingElement === 'CHILL') {
+      target.statusEffect = incomingElement;
+      target.statusTimer = 4.5;
       return;
     }
 
-    // Check if (existing, incomingElement) matches a synergy rule
+    // Check if target has BURN or CHILL and incoming is WIND or THUNDER
+    const currentStatus = target.statusEffect;
+    if (currentStatus === 'NONE') {
+      return;
+    }
+
     for (let r = 0; r < SYNERGY_RULES.length; r++) {
       const rule = SYNERGY_RULES[r];
-      const matches =
-        (rule.triggerA === existing && rule.triggerB === incomingElement) ||
-        (rule.triggerB === existing && rule.triggerA === incomingElement);
+      if (rule.statusTrigger === currentStatus && rule.incomingTrigger === incomingElement) {
+        // Consume status effect
+        target.statusEffect = 'NONE';
+        target.statusTimer = 0;
 
-      if (matches) {
-        // Consume elemental mark & trigger AoE chain explosion
-        target.appliedElement = 'NONE';
-        target.elementTimer = 0;
+        onSynergyTriggered({
+          rule,
+          x: target.x,
+          y: target.y,
+          angle: hitAngle,
+        });
 
-        const aoeDamage = Math.round(baseDamage * rule.bonusMultiplier * synergyMultiplier);
-        SoundSynth.playSynergy();
-        onSynergyTriggered(rule);
+        const baseSynergyDmg = Math.round(baseDamage * rule.bonusMultiplier * synergyMultiplier);
 
-        particles.spawnBurst(
-          target.x,
-          target.y,
-          rule.color,
-          22,
-          0,
-          Math.PI * 2,
-          120,
-          380,
-          true
-        );
-
-        const count = grid.queryRadius(target.x, target.y, rule.aoeRadius);
-        for (let i = 0; i < count; i++) {
-          const idx = grid.queryResult[i];
-          const neighbor = enemyAI.pool[idx];
-          if (!neighbor.active) continue;
-
-          const dx = neighbor.x - target.x;
-          const dy = neighbor.y - target.y;
-          if (dx * dx + dy * dy <= rule.aoeRadius * rule.aoeRadius) {
-            neighbor.hp -= aoeDamage;
-            neighbor.hitFlashTimer = 0.14;
-            if (neighbor.hp <= 0) {
-              neighbor.active = false;
-              onEnemyKilled(neighbor);
+        switch (rule.id) {
+          case 'fire_wind_chain': {
+            // 1. 화풍연환 (BURN + WIND): 150px AoE explosion + spreads BURN to all enemies in 150px
+            const count = grid.queryRadius(target.x, target.y, rule.aoeRadius);
+            for (let i = 0; i < count; i++) {
+              const neighbor = enemyAI.pool[grid.queryResult[i]];
+              if (!neighbor.active) continue;
+              if (
+                Collision.checkCircleCircle(
+                  target.x,
+                  target.y,
+                  rule.aoeRadius,
+                  neighbor.x,
+                  neighbor.y,
+                  neighbor.def.radius
+                )
+              ) {
+                neighbor.hp -= baseSynergyDmg;
+                neighbor.statusEffect = 'BURN';
+                neighbor.statusTimer = 4.5;
+                neighbor.hitFlashTimer = 0.14;
+                if (neighbor.hp <= 0) {
+                  neighbor.active = false;
+                  onEnemyKilled(neighbor);
+                }
+              }
             }
+            break;
+          }
+
+          case 'ice_thunder_shatter': {
+            // 2. 빙뢰파쇄 (CHILL + THUNDER): Target current HP % bonus damage + 1.2s stun
+            const hpPercentBonus = Math.min(350, Math.round(target.hp * 0.22));
+            const count = grid.queryRadius(target.x, target.y, rule.aoeRadius);
+            for (let i = 0; i < count; i++) {
+              const neighbor = enemyAI.pool[grid.queryResult[i]];
+              if (!neighbor.active) continue;
+              if (
+                Collision.checkCircleCircle(
+                  target.x,
+                  target.y,
+                  rule.aoeRadius,
+                  neighbor.x,
+                  neighbor.y,
+                  neighbor.def.radius
+                )
+              ) {
+                const dmg =
+                  neighbor.index === target.index
+                    ? baseSynergyDmg + hpPercentBonus
+                    : baseSynergyDmg;
+                neighbor.hp -= dmg;
+                neighbor.stunTimer = 1.2;
+                neighbor.hitFlashTimer = 0.16;
+                if (neighbor.hp <= 0) {
+                  neighbor.active = false;
+                  onEnemyKilled(neighbor);
+                }
+              }
+            }
+            break;
+          }
+
+          case 'thunder_fire_burst': {
+            // 3. 뇌화폭렬 (BURN + THUNDER): 2.5x single-target crit burst + strong knockback to surrounding enemies
+            target.hp -= baseSynergyDmg;
+            target.hitFlashTimer = 0.18;
+            if (target.hp <= 0 && target.active) {
+              target.active = false;
+              onEnemyKilled(target);
+            }
+
+            const count = grid.queryRadius(target.x, target.y, rule.aoeRadius);
+            for (let i = 0; i < count; i++) {
+              const neighbor = enemyAI.pool[grid.queryResult[i]];
+              if (!neighbor.active || neighbor.index === target.index) continue;
+              const dx = neighbor.x - target.x;
+              const dy = neighbor.y - target.y;
+              const dist = Math.hypot(dx, dy);
+              if (dist <= rule.aoeRadius && dist > 0.001) {
+                neighbor.hp -= Math.round(baseSynergyDmg * 0.6);
+                neighbor.hitFlashTimer = 0.12;
+                if (!neighbor.def.isBoss) {
+                  neighbor.x += (dx / dist) * 75;
+                  neighbor.y += (dy / dist) * 75;
+                }
+                if (neighbor.hp <= 0) {
+                  neighbor.active = false;
+                  onEnemyKilled(neighbor);
+                }
+              }
+            }
+            break;
+          }
+
+          case 'ice_wind_blizzard': {
+            // 4. 빙풍한파 (CHILL + WIND): Frontal cone frost blast + refreshes CHILL duration
+            const count = grid.queryRadius(target.x, target.y, rule.aoeRadius);
+            for (let i = 0; i < count; i++) {
+              const neighbor = enemyAI.pool[grid.queryResult[i]];
+              if (!neighbor.active) continue;
+              if (
+                Collision.checkSectorCircle(
+                  target.x,
+                  target.y,
+                  rule.aoeRadius,
+                  hitAngle,
+                  Math.PI * 0.75,
+                  neighbor.x,
+                  neighbor.y,
+                  neighbor.def.radius
+                )
+              ) {
+                neighbor.hp -= baseSynergyDmg;
+                neighbor.statusEffect = 'CHILL';
+                neighbor.statusTimer = 5.0;
+                neighbor.hitFlashTimer = 0.14;
+                if (neighbor.hp <= 0) {
+                  neighbor.active = false;
+                  onEnemyKilled(neighbor);
+                }
+              }
+            }
+            break;
           }
         }
         return;
       }
     }
-
-    // Overwrite with latest element if no synergy matched
-    target.appliedElement = incomingElement;
-    target.elementTimer = 4.0;
   }
 }

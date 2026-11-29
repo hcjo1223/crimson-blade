@@ -1,5 +1,5 @@
 import React from 'react';
-import { useGameStore } from '@/store/useGameStore';
+import { MAX_AUX_SLOTS, useGameStore } from '@/store/useGameStore';
 import { AUXILIARY_SKILLS } from '@/data/martialArts';
 
 export const TavernOverlay: React.FC = () => {
@@ -57,7 +57,9 @@ export const TavernOverlay: React.FC = () => {
         <div className="tavern-header">
           <div className="tavern-title-block">
             <h1>잔월객잔 (殘月客棧) · 제{currentWave}장 돌파</h1>
-            <p>같은 비급을 습득하면 자동으로 2성(2권)·3성(4권) 진결로 승급합니다. (최대 5슬롯)</p>
+            <p>
+              보조 무공은 최대 {MAX_AUX_SLOTS}슬롯까지 장착하며, 동일 무공 구매 시 자동 합성(★1+★1→★2, ★2+★2→★3 초식 진화)됩니다.
+            </p>
           </div>
           <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
             <div style={{ fontWeight: 900, fontSize: '1.1rem' }}>
@@ -70,7 +72,7 @@ export const TavernOverlay: React.FC = () => {
         {/* 1. 3택 1 심법 증강 (Martial Heart Augments) */}
         <div className="tavern-section">
           <div className="tavern-section-title">
-            <span>【 심법 깨달음 (3택 1 무료 수련) 】</span>
+            <span>【 운기조식 심법 깨달음 (3택 1 무료 수련) 】</span>
             <span style={{ fontSize: '0.85rem', color: '#b81d13' }}>
               {hasChosenAugment ? '수련 완료' : '하나의 심법을 선택하십시오'}
             </span>
@@ -101,7 +103,7 @@ export const TavernOverlay: React.FC = () => {
         {/* 2. 객잔 무공 비급 상점 */}
         <div className="tavern-section">
           <div className="tavern-section-title">
-            <span>【 무공 비급 상점 (화+풍=화풍폭 / 빙+뇌=빙뇌쇄 상생) 】</span>
+            <span>【 무공 비급 상점 (화풍연환 · 빙뢰파쇄 · 뇌화폭렬 · 빙풍한파 4대 상생) 】</span>
             <button
               type="button"
               className="ink-btn"
@@ -116,7 +118,8 @@ export const TavernOverlay: React.FC = () => {
             {shopSkills.map((skill) => {
               const existing = equippedSkills.find((s) => s.skillId === skill.id);
               const isMaxStar = existing?.star === 3;
-              const slotsFull = !existing && equippedSkills.length >= 5;
+              // Allow purchase if merging with an owned skill even when 3 slots are full
+              const slotsFull = !existing && equippedSkills.length >= MAX_AUX_SLOTS;
               const canBuy = coins >= skill.cost && !isMaxStar && !slotsFull;
 
               return (
@@ -124,13 +127,16 @@ export const TavernOverlay: React.FC = () => {
                   <div>
                     <div className="card-top">
                       <span className="card-name">
-                        {skill.name} {existing ? `(${existing.star}★ → 합산)` : ''}
+                        {skill.name} {existing ? `(보유 ★${existing.star} · ${existing.count}/4)` : ''}
                       </span>
                       <span className="card-hanja">
                         {skill.hanja} · {skill.element}
                       </span>
                     </div>
                     <p className="card-desc">{skill.description}</p>
+                    <p className="card-desc" style={{ color: '#8f160e', fontWeight: 700, fontSize: '0.78rem' }}>
+                      {skill.evolutionDesc}
+                    </p>
                   </div>
                   <button
                     type="button"
@@ -139,9 +145,11 @@ export const TavernOverlay: React.FC = () => {
                     onClick={() => buySkill(skill)}
                   >
                     {isMaxStar
-                      ? '3성 극의 달성'
+                      ? '★3 초식 진화 달성'
                       : slotsFull
-                      ? '무공 슬롯 가득 참'
+                      ? `보조 슬롯(${MAX_AUX_SLOTS}개) 가득 참`
+                      : existing
+                      ? `합성 수련 (${skill.cost}냥)`
                       : `비급 전수 (${skill.cost}냥)`}
                   </button>
                 </div>
@@ -162,11 +170,11 @@ export const TavernOverlay: React.FC = () => {
               운기조식 체력 40% 회복 (20냥)
             </button>
             <span style={{ fontSize: '0.85rem', color: '#524c46' }}>
-              보유 무공:{' '}
+              장착 슬롯 ({equippedSkills.length}/{MAX_AUX_SLOTS}):{' '}
               {equippedSkills
                 .map((eq) => {
                   const def = AUXILIARY_SKILLS.find((a) => a.id === eq.skillId);
-                  return `${def?.name || eq.skillId}(${eq.star}★)`;
+                  return `${def?.name || eq.skillId}(★${eq.star})`;
                 })
                 .join(', ')}
             </span>
