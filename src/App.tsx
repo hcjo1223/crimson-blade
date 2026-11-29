@@ -12,6 +12,7 @@ import { InkParticlePool } from '@/effects/InkParticlePool';
 import { SwordTrail } from '@/effects/SwordTrail';
 import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
 import { BossAnimator } from '@/effects/BossAnimator';
+import { EnemyAnimator } from '@/effects/EnemyAnimator';
 import { SoundSynth } from '@/effects/SoundSynth';
 import { useGameStore } from '@/store/useGameStore';
 import { CombatHUD } from '@/ui/CombatHUD';
@@ -113,6 +114,7 @@ export const App: React.FC = () => {
 
       // Procedural concept-art bosses (흑혈도 좌호법 · 천마혈존), depth-sorted against the hero by y
       const bossAnimator = new BossAnimator(entityLayer);
+      const enemyAnimator = new EnemyAnimator(entityLayer, enemyAI.maxEnemies);
 
       const inkPool = new InkParticlePool(decalLayer, particleLayer, 260, 200);
       const swordTrail = new SwordTrail(slashLayer, 32);
@@ -385,6 +387,7 @@ export const App: React.FC = () => {
         } else {
           bossAnimator.update(dt, false, null, 0, 0, 0, 'CHASE', 1, false);
         }
+        enemyAnimator.update(dt, enemyAI.pool);
 
         inkPool.update(dt);
         swordTrail.update(dt);
@@ -512,12 +515,12 @@ export const App: React.FC = () => {
             dynamicGfx.stroke({ width: 1.5, color: 0xd97724, alpha: 0.4 });
           }
 
-          // Bosses are drawn by BossAnimator as full ink-wash illustrations
+          // Bosses are drawn by BossAnimator, regular enemies by EnemyAnimator (ink-wash sprites).
+          // Here we only paint the ground shadow under each regular enemy's feet.
+          const feetY = e.def.isBoss ? e.y : EnemyAnimator.feetY(e.y, e.def.radius);
           if (!e.def.isBoss) {
-            const fillColor = e.hitFlashTimer > 0 ? 0xffffff : e.def.color;
-            dynamicGfx.circle(e.x, e.y, e.def.radius);
-            dynamicGfx.fill({ color: fillColor, alpha: 0.95 });
-            dynamicGfx.stroke({ width: 2, color: 0x000000 });
+            dynamicGfx.ellipse(e.x, feetY, e.def.radius * 1.15, e.def.radius * 0.42);
+            dynamicGfx.fill({ color: 0x1a1817, alpha: 0.32 });
           }
 
           if (e.def.frontShieldReduction) {
@@ -534,20 +537,21 @@ export const App: React.FC = () => {
 
           if (e.statusEffect !== 'NONE') {
             const elemColor = e.statusEffect === 'BURN' ? 0xd94814 : 0x2b5b84;
-            dynamicGfx.circle(e.x, e.y, e.def.radius + 5);
+            dynamicGfx.ellipse(e.x, feetY, e.def.radius + 7, (e.def.radius + 7) * 0.45);
             dynamicGfx.stroke({ width: 2.5, color: elemColor, alpha: 0.85 });
           }
           if (e.stunTimer > 0) {
-            dynamicGfx.circle(e.x, e.y, e.def.radius + 8);
+            dynamicGfx.ellipse(e.x, feetY, e.def.radius + 10, (e.def.radius + 10) * 0.45);
             dynamicGfx.stroke({ width: 2.5, color: 0xffca3a, alpha: 0.95 });
           }
 
           if (e.hp < e.maxHp && !e.def.isBoss) {
             const barW = e.def.radius * 2;
             const ratio = Math.max(0, e.hp / e.maxHp);
-            dynamicGfx.rect(e.x - barW * 0.5, e.y - e.def.radius - 10, barW, 4);
+            const barY = feetY - EnemyAnimator.headOffset(e.def.id);
+            dynamicGfx.rect(e.x - barW * 0.5, barY, barW, 4);
             dynamicGfx.fill({ color: 0x1a1817, alpha: 0.7 });
-            dynamicGfx.rect(e.x - barW * 0.5, e.y - e.def.radius - 10, barW * ratio, 4);
+            dynamicGfx.rect(e.x - barW * 0.5, barY, barW * ratio, 4);
             dynamicGfx.fill({ color: 0xb81d13, alpha: 0.95 });
           }
         }
