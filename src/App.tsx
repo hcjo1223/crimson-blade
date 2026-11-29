@@ -11,6 +11,7 @@ import { SynergyBurstEvent } from '@/systems/SynergyResolver';
 import { InkParticlePool } from '@/effects/InkParticlePool';
 import { SwordTrail } from '@/effects/SwordTrail';
 import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
+import { BossAnimator } from '@/effects/BossAnimator';
 import { SoundSynth } from '@/effects/SoundSynth';
 import { useGameStore } from '@/store/useGameStore';
 import { CombatHUD } from '@/ui/CombatHUD';
@@ -103,10 +104,15 @@ export const App: React.FC = () => {
       pixiApp.stage.addChild(worldContainer);
 
       const dynamicGfx = new Graphics();
+      dynamicGfx.zIndex = -100000;
+      entityLayer.sortableChildren = true;
       entityLayer.addChild(dynamicGfx);
 
       // Multi-State 2.5D Nameless Swordsman Character Animator (걷기 · 회피 · 3단 공격 · 무공)
       const swordsmanAnimator = new SwordsmanAnimator(entityLayer, afterimageLayer);
+
+      // Procedural concept-art bosses (흑혈도 좌호법 · 천마혈존), depth-sorted against the hero by y
+      const bossAnimator = new BossAnimator(entityLayer);
 
       const inkPool = new InkParticlePool(decalLayer, particleLayer, 260, 200);
       const swordTrail = new SwordTrail(slashLayer, 32);
@@ -361,6 +367,24 @@ export const App: React.FC = () => {
           player.justDodgeWindowRemaining > 0,
           player.facingAngle
         );
+        swordsmanAnimator.root.zIndex = player.y;
+
+        const animBoss = waveSpawner.activeBoss;
+        if (animBoss && animBoss.active) {
+          bossAnimator.update(
+            dt,
+            true,
+            animBoss.def.id,
+            animBoss.x,
+            animBoss.y,
+            animBoss.facingAngle,
+            animBoss.state,
+            animBoss.hp / animBoss.maxHp,
+            animBoss.hitFlashTimer > 0
+          );
+        } else {
+          bossAnimator.update(dt, false, null, 0, 0, 0, 'CHASE', 1, false);
+        }
 
         inkPool.update(dt);
         swordTrail.update(dt);
@@ -488,13 +512,13 @@ export const App: React.FC = () => {
             dynamicGfx.stroke({ width: 1.5, color: 0xd97724, alpha: 0.4 });
           }
 
-          const fillColor = e.hitFlashTimer > 0 ? 0xffffff : e.def.color;
-          dynamicGfx.circle(e.x, e.y, e.def.radius);
-          dynamicGfx.fill({ color: fillColor, alpha: 0.95 });
-          dynamicGfx.stroke({
-            width: e.def.isBoss ? 4 : 2,
-            color: e.def.isBoss ? 0xb81d13 : 0x000000,
-          });
+          // Bosses are drawn by BossAnimator as full ink-wash illustrations
+          if (!e.def.isBoss) {
+            const fillColor = e.hitFlashTimer > 0 ? 0xffffff : e.def.color;
+            dynamicGfx.circle(e.x, e.y, e.def.radius);
+            dynamicGfx.fill({ color: fillColor, alpha: 0.95 });
+            dynamicGfx.stroke({ width: 2, color: 0x000000 });
+          }
 
           if (e.def.frontShieldReduction) {
             const shieldR = e.def.radius + 4;
