@@ -1,0 +1,148 @@
+export interface EnemyDef {
+  id: string;
+  name: string;
+  hanja: string;
+  maxHp: number;
+  speed: number;
+  radius: number;
+  damage: number;
+  attackRange: number;
+  telegraphTime: number;
+  executeTime: number;
+  recoverTime: number;
+  coinDrop: number;
+  color: number;
+  isBoss?: boolean;
+  dashSpeed?: number;
+}
+
+export const ENEMY_DEFS: Record<string, EnemyDef> = {
+  thug: {
+    id: 'thug',
+    name: '흑도 무사',
+    hanja: '黑道武士',
+    maxHp: 75,
+    speed: 105,
+    radius: 16,
+    damage: 12,
+    attackRange: 44,
+    telegraphTime: 0.45,
+    executeTime: 0.15,
+    recoverTime: 0.4,
+    coinDrop: 4,
+    color: 0x262322,
+  },
+  spearman: {
+    id: 'spearman',
+    name: '혈랑 창병',
+    hanja: '血狼槍兵',
+    maxHp: 95,
+    speed: 118,
+    radius: 17,
+    damage: 16,
+    attackRange: 85,
+    telegraphTime: 0.55,
+    executeTime: 0.2,
+    recoverTime: 0.5,
+    coinDrop: 6,
+    color: 0x3a2321,
+    dashSpeed: 380,
+  },
+  assassin: {
+    id: 'assassin',
+    name: '그림자 살수',
+    hanja: '影殺手',
+    maxHp: 60,
+    speed: 165,
+    radius: 14,
+    damage: 18,
+    attackRange: 55,
+    telegraphTime: 0.35,
+    executeTime: 0.15,
+    recoverTime: 0.35,
+    coinDrop: 7,
+    color: 0x141414,
+    dashSpeed: 460,
+  },
+  brute: {
+    id: 'brute',
+    name: '철갑 역사',
+    hanja: '鐵甲力士',
+    maxHp: 210,
+    speed: 75,
+    radius: 24,
+    damage: 26,
+    attackRange: 65,
+    telegraphTime: 0.75,
+    executeTime: 0.25,
+    recoverTime: 0.7,
+    coinDrop: 12,
+    color: 0x2e2b29,
+  },
+  fanatic: {
+    id: 'fanatic',
+    name: '마교 혈승',
+    hanja: '魔敎血僧',
+    maxHp: 135,
+    speed: 125,
+    radius: 18,
+    damage: 22,
+    attackRange: 70,
+    telegraphTime: 0.5,
+    executeTime: 0.2,
+    recoverTime: 0.45,
+    coinDrop: 10,
+    color: 0x6b1d18,
+    dashSpeed: 340,
+  },
+  elder: {
+    id: 'elder',
+    name: '사파 호법',
+    hanja: '邪派護法',
+    maxHp: 280,
+    speed: 110,
+    radius: 22,
+    damage: 28,
+    attackRange: 95,
+    telegraphTime: 0.55,
+    executeTime: 0.25,
+    recoverTime: 0.5,
+    coinDrop: 18,
+    color: 0x471714,
+    dashSpeed: 420,
+  },
+  boss_left_guardian: {
+    id: 'boss_left_guardian',
+    name: '사파 좌호법 · 혈무광',
+    hanja: '邪派左護法 血武狂',
+    maxHp: 1800,
+    speed: 125,
+    radius: 34,
+    damage: 35,
+    attackRange: 130,
+    telegraphTime: 0.7,
+    executeTime: 0.3,
+    recoverTime: 0.65,
+    coinDrop: 120,
+    color: 0x8f160e,
+    isBoss: true,
+    dashSpeed: 540,
+  },
+  boss_heavenly_demon: {
+    id: 'boss_heavenly_demon',
+    name: '천마혈존 · 묵혼마제',
+    hanja: '天魔血尊 墨魂魔帝',
+    maxHp: 4200,
+    speed: 140,
+    radius: 40,
+    damage: 45,
+    attackRange: 160,
+    telegraphTime: 0.65,
+    executeTime: 0.35,
+    recoverTime: 0.55,
+    coinDrop: 300,
+    color: 0xb81d13,
+    isBoss: true,
+    dashSpeed: 620,
+  },
+};

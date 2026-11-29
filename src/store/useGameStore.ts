@@ -1,0 +1,302 @@
+import { create } from 'zustand';
+import { AUXILIARY_SKILLS, AuxiliarySkillDef, PRIMARY_WEAPONS } from '@/data/martialArts';
+import { AUGMENT_POOL, AugmentDef } from '@/data/augments';
+import { WAVE_DEFS } from '@/data/waves';
+import { SoundSynth } from '@/effects/SoundSynth';
+
+export interface EquippedSkill {
+  skillId: string;
+  star: 1 | 2 | 3;
+  count: number; // number of 1-star copies accumulated toward 3-star synthesis
+}
+
+export interface PlayerStats {
+  attackMultiplier: number;
+  attackSpeedMultiplier: number;
+  moveSpeedMultiplier: number;
+  maxHpBonus: number;
+  dashCooldownMultiplier: number;
+  synergyDamageMultiplier: number;
+  critChance: number;
+  vampirism: number;
+}
+
+export type GamePhase = 'COMBAT' | 'TAVERN' | 'VICTORY' | 'DEFEAT';
+
+interface GameStoreState {
+  phase: GamePhase;
+  currentWave: number;
+  waveTimeRemaining: number;
+  hp: number;
+  maxHp: number;
+  qi: number;
+  maxQi: number;
+  coins: number;
+  kills: number;
+
+  primaryWeaponId: string;
+  equippedSkills: EquippedSkill[];
+  activeAugments: string[];
+  stats: PlayerStats;
+
+  // Boss HUD tracking
+  bossName: string | null;
+  bossHp: number;
+  bossMaxHp: number;
+
+  // Tavern Shop Offerings
+  shopSkills: AuxiliarySkillDef[];
+  augmentChoices: AugmentDef[];
+  hasChosenAugment: boolean;
+  justDodgeBannerTimer: number;
+  synergyBannerText: string | null;
+
+  // Actions
+  setPrimaryWeapon: (weaponId: string) => void;
+  syncCombatHud: (
+    hp: number,
+    maxHp: number,
+    qi: number,
+    waveTimeRemaining: number,
+    coins: number,
+    kills: number,
+    bossName: string | null,
+    bossHp: number,
+    bossMaxHp: number
+  ) => void;
+  triggerJustDodgeBanner: () => void;
+  triggerSynergyBanner: (text: string) => void;
+  completeWave: () => void;
+  triggerDefeat: () => void;
+  buySkill: (skill: AuxiliarySkillDef) => void;
+  rerollShop: () => void;
+  selectAugment: (aug: AugmentDef) => void;
+  meditateHeal: () => void;
+  startNextWave: () => void;
+  restartGame: () => void;
+}
+
+const INITIAL_STATS: PlayerStats = {
+  attackMultiplier: 1.0,
+  attackSpeedMultiplier: 1.0,
+  moveSpeedMultiplier: 1.0,
+  maxHpBonus: 0,
+  dashCooldownMultiplier: 1.0,
+  synergyDamageMultiplier: 1.0,
+  critChance: 0.1,
+  vampirism: 0,
+};
+
+function rollShopSkills(): AuxiliarySkillDef[] {
+  const pool = [...AUXILIARY_SKILLS];
+  const result: AuxiliarySkillDef[] = [];
+  for (let i = 0; i < 3 && pool.length > 0; i++) {
+    const idx = Math.floor(Math.random() * pool.length);
+    result.push(pool[idx]);
+    pool.splice(idx, 1);
+  }
+  return result;
+}
+
+function rollAugmentChoices(): AugmentDef[] {
+  const pool = [...AUGMENT_POOL];
+  const result: AugmentDef[] = [];
+  for (let i = 0; i < 3 && pool.length > 0; i++) {
+    const idx = Math.floor(Math.random() * pool.length);
+    result.push(pool[idx]);
+    pool.splice(idx, 1);
+  }
+  return result;
+}
+
+export const useGameStore = create<GameStoreState>((set, get) => ({
+  phase: 'COMBAT',
+  currentWave: 1,
+  waveTimeRemaining: WAVE_DEFS[0].duration,
+  hp: 150,
+  maxHp: 150,
+  qi: 100,
+  maxQi: 100,
+  coins: 45,
+  kills: 0,
+
+  primaryWeaponId: 'crimson_sword',
+  equippedSkills: [
+    { skillId: 'fire_palm', star: 1, count: 1 },
+    { skillId: 'wind_blade', star: 1, count: 1 },
+  ],
+  activeAugments: [],
+  stats: { ...INITIAL_STATS },
+
+  bossName: null,
+  bossHp: 0,
+  bossMaxHp: 1,
+
+  shopSkills: rollShopSkills(),
+  augmentChoices: rollAugmentChoices(),
+  hasChosenAugment: false,
+  justDodgeBannerTimer: 0,
+  synergyBannerText: null,
+
+  setPrimaryWeapon: (weaponId: string) => {
+    if (PRIMARY_WEAPONS[weaponId]) {
+      set({ primaryWeaponId: weaponId });
+    }
+  },
+
+  syncCombatHud: (hp, maxHp, qi, waveTimeRemaining, coins, kills, bossName, bossHp, bossMaxHp) => {
+    set({
+      hp: Math.max(0, Math.round(hp)),
+      maxHp: Math.round(maxHp),
+      qi: Math.round(qi),
+      waveTimeRemaining: Math.max(0, waveTimeRemaining),
+      coins,
+      kills,
+      bossName,
+      bossHp: Math.max(0, Math.round(bossHp)),
+      bossMaxHp: Math.max(1, Math.round(bossMaxHp)),
+    });
+  },
+
+  triggerJustDodgeBanner: () => {
+    set({ justDodgeBannerTimer: Date.now() });
+  },
+
+  triggerSynergyBanner: (text: string) => {
+    set({ synergyBannerText: text });
+  },
+
+  completeWave: () => {
+    const { currentWave } = get();
+    if (currentWave >= WAVE_DEFS.length) {
+      set({ phase: 'VICTORY', bossName: null });
+      return;
+    }
+    set({
+      phase: 'TAVERN',
+      bossName: null,
+      shopSkills: rollShopSkills(),
+      augmentChoices: rollAugmentChoices(),
+      hasChosenAugment: false,
+    });
+  },
+
+  triggerDefeat: () => {
+    set({ phase: 'DEFEAT' });
+  },
+
+  buySkill: (skill: AuxiliarySkillDef) => {
+    const state = get();
+    if (state.coins < skill.cost) return;
+
+    const existingIdx = state.equippedSkills.findIndex((s) => s.skillId === skill.id);
+    if (existingIdx === -1 && state.equippedSkills.length >= 5) {
+      return; // Max 5 auxiliary slots
+    }
+
+    const updated = [...state.equippedSkills];
+    if (existingIdx >= 0) {
+      const item = { ...updated[existingIdx] };
+      if (item.star >= 3) return; // Already maxed at 3-star
+      item.count += 1;
+      // Auto 3-star synthesis system: 2 copies -> 2-star, 4 copies -> 3-star
+      if (item.count >= 4) {
+        item.star = 3;
+      } else if (item.count >= 2) {
+        item.star = 2;
+      }
+      updated[existingIdx] = item;
+    } else {
+      updated.push({ skillId: skill.id, star: 1, count: 1 });
+    }
+
+    SoundSynth.playCoin();
+    set({
+      coins: state.coins - skill.cost,
+      equippedSkills: updated,
+      shopSkills: state.shopSkills.filter((s) => s.id !== skill.id),
+    });
+  },
+
+  rerollShop: () => {
+    const state = get();
+    const rerollCost = 15;
+    if (state.coins < rerollCost) return;
+    SoundSynth.playCoin();
+    set({
+      coins: state.coins - rerollCost,
+      shopSkills: rollShopSkills(),
+    });
+  },
+
+  selectAugment: (aug: AugmentDef) => {
+    const state = get();
+    if (state.hasChosenAugment) return;
+
+    const newStats = { ...state.stats };
+    newStats[aug.statKey] += aug.value;
+
+    let newMaxHp = state.maxHp;
+    let newHp = state.hp;
+    if (aug.statKey === 'maxHpBonus') {
+      newMaxHp += aug.value;
+      newHp = Math.min(newMaxHp, newHp + aug.value);
+    }
+
+    SoundSynth.playCoin();
+    set({
+      stats: newStats,
+      maxHp: newMaxHp,
+      hp: newHp,
+      activeAugments: [...state.activeAugments, aug.name],
+      hasChosenAugment: true,
+    });
+  },
+
+  meditateHeal: () => {
+    const state = get();
+    const cost = 20;
+    if (state.coins < cost || state.hp >= state.maxHp) return;
+    SoundSynth.playCoin();
+    set({
+      coins: state.coins - cost,
+      hp: Math.min(state.maxHp, state.hp + Math.round(state.maxHp * 0.4)),
+    });
+  },
+
+  startNextWave: () => {
+    const state = get();
+    const nextWave = Math.min(WAVE_DEFS.length, state.currentWave + 1);
+    const waveDef = WAVE_DEFS[nextWave - 1];
+    set({
+      phase: 'COMBAT',
+      currentWave: nextWave,
+      waveTimeRemaining: waveDef.duration,
+      bossName: null,
+    });
+  },
+
+  restartGame: () => {
+    set({
+      phase: 'COMBAT',
+      currentWave: 1,
+      waveTimeRemaining: WAVE_DEFS[0].duration,
+      hp: 150,
+      maxHp: 150,
+      qi: 100,
+      maxQi: 100,
+      coins: 45,
+      kills: 0,
+      equippedSkills: [
+        { skillId: 'fire_palm', star: 1, count: 1 },
+        { skillId: 'wind_blade', star: 1, count: 1 },
+      ],
+      activeAugments: [],
+      stats: { ...INITIAL_STATS },
+      bossName: null,
+      bossHp: 0,
+      bossMaxHp: 1,
+      hasChosenAugment: false,
+    });
+  },
+}));

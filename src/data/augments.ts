@@ -1,0 +1,99 @@
+export interface AugmentDef {
+  id: string;
+  name: string;
+  hanja: string;
+  description: string;
+  statKey:
+    | 'attackMultiplier'
+    | 'attackSpeedMultiplier'
+    | 'moveSpeedMultiplier'
+    | 'maxHpBonus'
+    | 'dashCooldownMultiplier'
+    | 'synergyDamageMultiplier'
+    | 'critChance'
+    | 'vampirism';
+  value: number;
+}
+
+export const AUGMENT_POOL: AugmentDef[] = [
+  {
+    id: 'aug_blood_qi',
+    name: '혈기폭주',
+    hanja: '血氣暴走',
+    description: '모든 무공의 피해량이 +25% 증가합니다.',
+    statKey: 'attackMultiplier',
+    value: 0.25,
+  },
+  {
+    id: 'aug_swift_blade',
+    name: '질풍쾌검',
+    hanja: '疾風快劍',
+    description: '공격 및 무공 시전 속도가 +20% 빨라집니다.',
+    statKey: 'attackSpeedMultiplier',
+    value: 0.2,
+  },
+  {
+    id: 'aug_feather_step',
+    name: '등평도수',
+    hanja: '登萍渡水',
+    description: '이동 속도가 +18% 증가하고 경공 재사용 대기시간이 감소합니다.',
+    statKey: 'moveSpeedMultiplier',
+    value: 0.18,
+  },
+  {
+    id: 'aug_iron_body',
+    name: '금강불괴',
+    hanja: '金剛不壞',
+    description: '최대 체력이 +45 증가하고 즉시 체력을 회복합니다.',
+    statKey: 'maxHpBonus',
+    value: 45,
+  },
+  {
+    id: 'aug_shadow_dash',
+    name: '허공답보',
+    hanja: '虛空踏步',
+    description: '경공(대시) 쿨타임이 25% 감소합니다.',
+    statKey: 'dashCooldownMultiplier',
+    value: 0.25,
+  },
+  {
+    id: 'aug_five_elements',
+    name: '오행상생결',
+    hanja: '五行相生訣',
+    description: '화풍폭·빙뇌쇄 등 오행 상생 연쇄 폭발 피해가 +45% 증가합니다.',
+    statKey: 'synergyDamageMultiplier',
+    value: 0.45,
+  },
+  {
+    id: 'aug_mind_eye',
+    name: '심안개안',
+    hanja: '心眼開眼',
+    description: '치명타 확률이 +15% 증가합니다 (치명타 시 1.8배 피해).',
+    statKey: 'critChance',
+    value: 0.15,
+  },
+  {
+    id: 'aug_blood_drain',
+    name: '흡성대법',
+    hanja: '吸星大法',
+    description: '적을 처치할 때마다 체력을 2씩 흡수합니다.',
+    statKey: 'vampirism',
+    value: 2,
+  },
+  {
+    id: 'aug_heavenly_demon_qi',
+    name: '천마신공',
+    hanja: '天魔神功',
+    description: '모든 공격력이 +35% 대폭 상승합니다.',
+    statKey: 'attackMultiplier',
+    value: 0.35,
+  },
+  {
+    id: 'aug_flowing_water',
+    name: '유수행운',
+    hanja: '流水行雲',
+    description: '공격 속도가 +25% 증가합니다.',
+    statKey: 'attackSpeedMultiplier',
+    value: 0.25,
+  },
+];
