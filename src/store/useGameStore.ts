@@ -21,7 +21,7 @@ export interface PlayerStats {
   vampirism: number;
 }
 
-export type GamePhase = 'COMBAT' | 'TAVERN' | 'VICTORY' | 'DEFEAT';
+export type GamePhase = 'TITLE' | 'COMBAT' | 'TAVERN' | 'VICTORY' | 'DEFEAT';
 
 export const MAX_AUX_SLOTS = 3;
 
@@ -61,6 +61,7 @@ interface GameStoreState {
   synergyBannerText: string | null;
 
   // Actions
+  startGameFromTitle: () => void;
   setPrimaryWeapon: (weaponId: string) => void;
   toggleAutoAttack: () => void;
   triggerMobileDash: () => void;
@@ -125,7 +126,7 @@ function rollAugmentChoices(): AugmentDef[] {
 }
 
 export const useGameStore = create<GameStoreState>((set, get) => ({
-  phase: 'COMBAT',
+  phase: 'TITLE',
   currentWave: 1,
   waveTimeRemaining: WAVE_DEFS[0].duration,
   hp: 150,
@@ -158,6 +159,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   hasChosenAugment: false,
   justDodgeBannerTimer: 0,
   synergyBannerText: null,
+
+  startGameFromTitle: () => {
+    SoundSynth.playSlash();
+    set({
+      phase: 'COMBAT',
+      currentWave: 1,
+      waveTimeRemaining: WAVE_DEFS[0].duration,
+    });
+  },
 
   setPrimaryWeapon: (weaponId: string) => {
     if (PRIMARY_WEAPONS[weaponId]) {

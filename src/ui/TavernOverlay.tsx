@@ -22,7 +22,7 @@ export const TavernOverlay: React.FC = () => {
     restartGame,
   } = useGameStore();
 
-  if (phase === 'COMBAT') return null;
+  if (phase === 'COMBAT' || phase === 'TITLE') return null;
 
   if (phase === 'VICTORY' || phase === 'DEFEAT') {
     const isVictory = phase === 'VICTORY';

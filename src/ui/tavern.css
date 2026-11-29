@@ -637,3 +637,232 @@ html,
     text-align: center;
   }
 }
+
+/* =========================================================================
+   Main Title Screen Overlay (혈검행 / 血劍行: Path of the Blood Blade)
+   ========================================================================= */
+.title-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  pointer-events: auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  background: radial-gradient(
+    circle at 50% 35%,
+    rgba(242, 234, 219, 0.72) 0%,
+    rgba(224, 212, 192, 0.88) 70%,
+    rgba(195, 179, 155, 0.94) 100%
+  );
+  padding: max(22px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+
+.title-art-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.title-content-wrapper {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 520px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.title-calligraphy-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2vh;
+  width: 100%;
+}
+
+/* Vertical Korean Brush Calligraphy: 혈 검 행 */
+.title-kor-vertical {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-family: 'East Sea Dokdo', 'Nanum Brush Script', 'Noto Serif KR', serif;
+  color: #12100f;
+  line-height: 0.78;
+  filter: drop-shadow(0 6px 14px rgba(26, 24, 23, 0.25));
+  user-select: none;
+}
+
+.calli-char {
+  font-size: clamp(6.4rem, 19vh, 9.8rem);
+  font-weight: 900;
+  display: block;
+  transform-origin: center;
+}
+
+.char-hyeol {
+  transform: rotate(-3deg) translateX(-4px);
+}
+
+.char-geom {
+  transform: rotate(2deg) translateX(4px);
+}
+
+.char-haeng {
+  transform: rotate(-2deg) translateX(-2px);
+}
+
+/* Vertical Crimson Seal Stamp: 血劍行 */
+.title-crimson-seal {
+  position: absolute;
+  right: clamp(18%, 22vw, 24%);
+  top: 14%;
+  background: linear-gradient(180deg, #c62318 0%, #9e160d 100%);
+  color: #f6efe4;
+  border: 2.5px solid #8a1109;
+  border-radius: 18px;
+  padding: 10px 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-family: 'Noto Serif KR', serif;
+  font-weight: 900;
+  font-size: clamp(1.2rem, 2.8vh, 1.55rem);
+  line-height: 1.08;
+  box-shadow:
+    inset 0 0 0 1.5px rgba(246, 239, 228, 0.55),
+    0 4px 14px rgba(138, 17, 9, 0.42);
+  transform: rotate(1.5deg);
+}
+
+/* English Subtitle: PATH OF THE BLOOD BLADE */
+.title-eng-subtitle {
+  position: absolute;
+  left: clamp(6%, 8vw, 14%);
+  top: 52%;
+  text-align: right;
+  font-family: 'Cinzel', 'Noto Serif KR', serif;
+  font-weight: 800;
+  font-size: clamp(0.78rem, 1.85vh, 1.05rem);
+  letter-spacing: 0.08em;
+  line-height: 1.35;
+  color: #1f1c1a;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+/* Bottom Weapon Selector & Start Action Panel */
+.title-action-panel {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: max(12px, 3vh);
+}
+
+.title-weapon-picker {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.title-weapon-chip {
+  background: rgba(242, 236, 225, 0.92);
+  border: 2px solid #1a1817;
+  padding: 7px 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+  font-family: 'Noto Serif KR', serif;
+  box-shadow: 3px 3px 0 #1a1817;
+  transition: transform 0.12s, background 0.15s;
+}
+
+.title-weapon-chip.selected {
+  background: #1a1817;
+  color: #f2ece1;
+  border-color: #b81d13;
+  box-shadow: 3px 3px 0 #b81d13;
+}
+
+.chip-hanja {
+  font-size: 0.7rem;
+  color: #b81d13;
+  font-weight: 900;
+}
+
+.title-weapon-chip.selected .chip-hanja {
+  color: #ff6b61;
+}
+
+.chip-name {
+  font-size: 0.86rem;
+  font-weight: 900;
+  margin-top: 1px;
+}
+
+.title-start-btn {
+  width: min(340px, 88vw);
+  background: linear-gradient(90deg, #8f140c 0%, #c82217 50%, #8f140c 100%);
+  color: #fff6ea;
+  border: 2.5px solid #fff3e0;
+  padding: 13px 22px;
+  font-family: 'Noto Serif KR', serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  cursor: pointer;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.75),
+    0 0 20px rgba(184, 29, 19, 0.65);
+  animation: startPulse 1.5s infinite alternate ease-in-out;
+}
+
+.title-start-btn:active {
+  transform: scale(0.96);
+}
+
+.start-seal-mark {
+  background: #1a1817;
+  color: #ffca3a;
+  border: 1.5px solid #ffca3a;
+  padding: 3px 8px;
+  font-size: 0.82rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.start-main-text {
+  font-size: 1.08rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+@keyframes startPulse {
+  from {
+    transform: translateY(0);
+    box-shadow:
+      0 8px 24px rgba(0, 0, 0, 0.75),
+      0 0 14px rgba(184, 29, 19, 0.55);
+  }
+  to {
+    transform: translateY(-2px);
+    box-shadow:
+      0 10px 28px rgba(0, 0, 0, 0.85),
+      0 0 26px rgba(224, 50, 38, 0.9);
+  }
+}

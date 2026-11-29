@@ -14,6 +14,7 @@ import { SoundSynth } from '@/effects/SoundSynth';
 import { useGameStore } from '@/store/useGameStore';
 import { CombatHUD } from '@/ui/CombatHUD';
 import { TavernOverlay } from '@/ui/TavernOverlay';
+import { TitleOverlay } from '@/ui/TitleOverlay';
 
 const ARENA_WIDTH = 2200;
 const ARENA_HEIGHT = 2200;
@@ -711,6 +712,7 @@ export const App: React.FC = () => {
   return (
     <div className="app-root">
       <div ref={containerRef} className="game-canvas-container" />
+      <TitleOverlay />
       <CombatHUD onJoystickChange={handleJoystickChange} />
       <TavernOverlay />
     </div>

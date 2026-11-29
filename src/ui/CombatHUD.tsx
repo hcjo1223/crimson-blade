@@ -13,6 +13,7 @@ interface CombatHUDProps {
 
 export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
   const {
+    phase,
     currentWave,
     waveTimeRemaining,
     hp,
@@ -42,6 +43,8 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
   const [joyOrigin, setJoyOrigin] = useState<{ x: number; y: number } | null>(null);
   const [joyKnob, setJoyKnob] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const MAX_JOY_RADIUS = 54;
+
+  if (phase === 'TITLE') return null;
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (joyTouchIdRef.current !== null) return;
