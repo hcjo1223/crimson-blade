@@ -128,8 +128,8 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
   },
   BOSS_LEFT_GUARD: {
     id: 'BOSS_LEFT_GUARD',
-    name: '사파 좌호법 · 혈무광',
-    hanja: '邪派左護法 血武狂',
+    name: '사파 좌호법 · 흑혈도',
+    hanja: '邪派左護法 黑血刀',
     maxHp: 1900,
     speed: 125,
     radius: 34,
@@ -145,8 +145,8 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
   },
   BOSS_BLOOD_LORD: {
     id: 'BOSS_BLOOD_LORD',
-    name: '천마혈존 · 묵혼마제',
-    hanja: '天魔血尊 墨魂魔帝',
+    name: '혈교 교주 · 천마혈존',
+    hanja: '血敎敎主 天魔血尊',
     maxHp: 4500,
     speed: 138,
     radius: 40,
