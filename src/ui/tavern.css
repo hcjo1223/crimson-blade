@@ -678,6 +678,16 @@ html,
     max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 
+.title-cinematic-stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
 .title-bg-gif {
   position: absolute;
   inset: 0;
@@ -686,12 +696,156 @@ html,
   object-fit: cover;
   object-position: center center;
   pointer-events: none;
-  z-index: 1;
+}
+
+.title-anim-poster {
+  animation:
+    posterIntroReveal 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards,
+    posterIdleBreath 6s 2.2s ease-in-out infinite alternate;
+}
+
+@keyframes posterIntroReveal {
+  0% {
+    opacity: 0;
+    transform: scale(1.16);
+    filter: brightness(0.35) contrast(1.35);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.04);
+    filter: brightness(0.95) contrast(1.08);
+  }
+  68% {
+    transform: scale(1.015) translate(-3px, 2px);
+    filter: brightness(1.18) contrast(1.12);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: brightness(1) contrast(1);
+  }
+}
+
+@keyframes posterIdleBreath {
+  0% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(1.025);
+  }
+}
+
+/* Diagonal Crimson Sword Flash during Intro */
+.title-slash-vfx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.slash-beam-path {
+  stroke-dasharray: 520;
+  stroke-dashoffset: 520;
+  opacity: 0;
+}
+
+.title-slash-vfx.active .slash-beam-path {
+  animation: slashStrikeAnim 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes slashStrikeAnim {
+  0% {
+    stroke-dashoffset: 520;
+    opacity: 1;
+  }
+  45% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -120;
+    opacity: 0;
+  }
+}
+
+/* Floating Ink & Blood Embers */
+.title-ink-embers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+  z-index: 3;
+}
+
+.title-ink-embers.visible {
+  opacity: 1;
+}
+
+.ember {
+  position: absolute;
+  border-radius: 50%;
+  animation: floatEmber 3.4s infinite ease-in-out;
+}
+
+.ember.e1 {
+  width: 7px;
+  height: 7px;
+  background: #b81d13;
+  left: 24%;
+  top: 66%;
+  animation-delay: 0s;
+}
+.ember.e2 {
+  width: 5px;
+  height: 5px;
+  background: #1a1817;
+  left: 48%;
+  top: 56%;
+  animation-delay: 0.6s;
+}
+.ember.e3 {
+  width: 8px;
+  height: 8px;
+  background: #d4261a;
+  left: 68%;
+  top: 44%;
+  animation-delay: 1.1s;
+}
+.ember.e4 {
+  width: 6px;
+  height: 6px;
+  background: #1a1817;
+  left: 34%;
+  top: 72%;
+  animation-delay: 1.7s;
+}
+.ember.e5 {
+  width: 5px;
+  height: 5px;
+  background: #b81d13;
+  left: 76%;
+  top: 38%;
+  animation-delay: 2.2s;
+}
+
+@keyframes floatEmber {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(0.9);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translate(8px, -14px) scale(1.2);
+    opacity: 0.9;
+  }
 }
 
 .title-content-wrapper {
   position: relative;
-  z-index: 2;
+  z-index: 4;
   width: 100%;
   max-width: 520px;
   height: 100%;
@@ -701,86 +855,7 @@ html,
   align-items: center;
 }
 
-.title-calligraphy-group {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-top: 2vh;
-  width: 100%;
-}
-
-/* Vertical Korean Brush Calligraphy: 혈 검 행 */
-.title-kor-vertical {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  font-family: 'East Sea Dokdo', 'Nanum Brush Script', 'Noto Serif KR', serif;
-  color: #12100f;
-  line-height: 0.78;
-  filter: drop-shadow(0 6px 14px rgba(26, 24, 23, 0.25));
-  user-select: none;
-}
-
-.calli-char {
-  font-size: clamp(6.4rem, 19vh, 9.8rem);
-  font-weight: 900;
-  display: block;
-  transform-origin: center;
-}
-
-.char-hyeol {
-  transform: rotate(-3deg) translateX(-4px);
-}
-
-.char-geom {
-  transform: rotate(2deg) translateX(4px);
-}
-
-.char-haeng {
-  transform: rotate(-2deg) translateX(-2px);
-}
-
-/* Vertical Crimson Seal Stamp: 血劍行 */
-.title-crimson-seal {
-  position: absolute;
-  right: clamp(18%, 22vw, 24%);
-  top: 14%;
-  background: linear-gradient(180deg, #c62318 0%, #9e160d 100%);
-  color: #f6efe4;
-  border: 2.5px solid #8a1109;
-  border-radius: 18px;
-  padding: 10px 9px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  font-family: 'Noto Serif KR', serif;
-  font-weight: 900;
-  font-size: clamp(1.2rem, 2.8vh, 1.55rem);
-  line-height: 1.08;
-  box-shadow:
-    inset 0 0 0 1.5px rgba(246, 239, 228, 0.55),
-    0 4px 14px rgba(138, 17, 9, 0.42);
-  transform: rotate(1.5deg);
-}
-
-/* English Subtitle: PATH OF THE BLOOD BLADE */
-.title-eng-subtitle {
-  position: absolute;
-  left: clamp(6%, 8vw, 14%);
-  top: 52%;
-  text-align: right;
-  font-family: 'Cinzel', 'Noto Serif KR', serif;
-  font-weight: 800;
-  font-size: clamp(0.78rem, 1.85vh, 1.05rem);
-  letter-spacing: 0.08em;
-  line-height: 1.35;
-  color: #1f1c1a;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.5);
-}
-
-/* Bottom Weapon Selector & Start Action Panel */
+/* Bottom Weapon Selector & Start Action Panel (Revealed after intro completes) */
 .title-action-panel {
   width: 100%;
   display: flex;
@@ -788,6 +863,21 @@ html,
   align-items: center;
   gap: 12px;
   margin-bottom: max(12px, 3vh);
+  transition:
+    opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.title-action-panel.menu-hidden {
+  opacity: 0;
+  transform: translateY(28px);
+  pointer-events: none;
+}
+
+.title-action-panel.menu-visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
 }
 
 .title-weapon-picker {
