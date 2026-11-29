@@ -2,6 +2,7 @@ import {
   AUXILIARY_SKILLS,
   AuxiliarySkillDef,
   ElementType,
+  MartialFxKind,
   PRIMARY_WEAPONS,
 } from '@/data/martialArts';
 import { Collision } from '@/core/Collision';
@@ -9,6 +10,12 @@ import { SpatialHashGrid } from '@/core/SpatialHashGrid';
 import { PlayerController } from './PlayerController';
 import { EnemyAI, EnemyInstance } from './EnemyAI';
 import { SynergyBurstEvent, SynergyResolver } from './SynergyResolver';
+
+/** id → def lookup built once at module load (avoids a per-frame `.find()` closure) */
+const AUX_SKILL_BY_ID: Record<string, AuxiliarySkillDef> = {};
+for (let i = 0; i < AUXILIARY_SKILLS.length; i++) {
+  AUX_SKILL_BY_ID[AUXILIARY_SKILLS[i].id] = AUXILIARY_SKILLS[i];
+}
 
 export interface EquippedSkillSlot {
   skillId: string;
@@ -37,6 +44,13 @@ export interface ProjectileInstance {
   damage: number;
   element: ElementType;
   color: number;
+  accentColor: number;
+  fx: MartialFxKind;
+  star: 1 | 2 | 3;
+  /** Seconds since spawn (drives spin / flicker in MartialArtFX) */
+  age: number;
+  /** Random 0..1 per projectile so identical bolts don't flicker in lockstep */
+  seed: number;
   life: number;
   pierce: number;
 }
@@ -57,6 +71,21 @@ export interface HitVisualEvent {
   angle: number;
   isCrit: boolean;
   isKill: boolean;
+  element: ElementType;
+}
+
+/** Fired once per auxiliary martial art cast (AoE bloom or projectile muzzle flash). */
+export interface SkillCastVisualEvent {
+  fx: MartialFxKind;
+  x: number;
+  y: number;
+  angle: number;
+  radius: number;
+  star: 1 | 2 | 3;
+  color: number;
+  accentColor: number;
+  /** true when the skill is a self-centred AoE burst (projectileSpeed === 0) */
+  isBurst: boolean;
 }
 
 /**
@@ -76,6 +105,27 @@ export class WeaponSystem {
   public readonly projectiles: ProjectileInstance[] = [];
   public readonly maxProjectiles = 180;
 
+  // Reused visual event payloads (Zero-GC: handlers must not retain these references)
+  private readonly hitEvent: HitVisualEvent = {
+    x: 0,
+    y: 0,
+    angle: 0,
+    isCrit: false,
+    isKill: false,
+    element: 'NONE',
+  };
+  private readonly castEvent: SkillCastVisualEvent = {
+    fx: 'FIREBALL',
+    x: 0,
+    y: 0,
+    angle: 0,
+    radius: 0,
+    star: 1,
+    color: 0,
+    accentColor: 0,
+    isBurst: false,
+  };
+
   constructor() {
     for (let i = 0; i < this.maxProjectiles; i++) {
       this.projectiles.push({
@@ -88,6 +138,11 @@ export class WeaponSystem {
         damage: 25,
         element: 'NONE',
         color: 0xb81d13,
+        accentColor: 0xfff5e4,
+        fx: 'FIREBALL',
+        star: 1,
+        age: 0,
+        seed: 0,
         life: 0,
         pierce: 1,
       });
@@ -112,7 +167,8 @@ export class WeaponSystem {
     onHitVisual: (ev: HitVisualEvent) => void,
     onEnemyKilled: (enemy: EnemyInstance) => void,
     onHeavyHitStop: (duration: number) => void,
-    onSynergyTriggered: (ev: SynergyBurstEvent) => void
+    onSynergyTriggered: (ev: SynergyBurstEvent) => void,
+    onSkillCast: (ev: SkillCastVisualEvent) => void
   ): void {
     if (this.primaryCooldown > 0) {
       this.primaryCooldown -= dt;
@@ -301,7 +357,7 @@ export class WeaponSystem {
     // 2. Automatic Auxiliary Martial Arts (Max 3 slots, ★1 / ★2 / ★3 Evolution)
     for (let s = 0; s < equippedSkills.length; s++) {
       const eq = equippedSkills[s];
-      const def = AUXILIARY_SKILLS.find((a) => a.id === eq.skillId);
+      const def = AUX_SKILL_BY_ID[eq.skillId];
       if (!def) continue;
 
       const remaining = (this.auxCooldowns.get(def.id) ?? 0) - dt;
@@ -317,7 +373,7 @@ export class WeaponSystem {
           stats,
           enemyAI,
           grid,
-          onSlashVisual,
+          onSkillCast,
           onHitVisual,
           onEnemyKilled,
           onSynergyTriggered
@@ -338,6 +394,7 @@ export class WeaponSystem {
         continue;
       }
 
+      p.age += dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
 
@@ -380,7 +437,7 @@ export class WeaponSystem {
     stats: CombatStatModifiers,
     enemyAI: EnemyAI,
     grid: SpatialHashGrid,
-    onSlashVisual: (ev: SlashVisualEvent) => void,
+    onSkillCast: (ev: SkillCastVisualEvent) => void,
     onHitVisual: (ev: HitVisualEvent) => void,
     onEnemyKilled: (enemy: EnemyInstance) => void,
     onSynergyTriggered: (ev: SynergyBurstEvent) => void
@@ -391,16 +448,19 @@ export class WeaponSystem {
     const effectiveRange = def.range * starRangeMult;
 
     // Self-centered AoE burst skills (projectileSpeed === 0)
+    const cast = this.castEvent;
+    cast.fx = def.fx;
+    cast.x = player.x;
+    cast.y = player.y;
+    cast.star = star;
+    cast.color = def.color;
+    cast.accentColor = def.accentColor;
+
     if (def.projectileSpeed === 0) {
-      onSlashVisual({
-        x: player.x,
-        y: player.y,
-        angle: 0,
-        radius: effectiveRange,
-        arcAngle: Math.PI * 2,
-        color: def.color,
-        duration: 0.28,
-      });
+      cast.angle = player.facingAngle;
+      cast.radius = effectiveRange;
+      cast.isBurst = true;
+      onSkillCast(cast);
 
       const count = grid.queryRadius(player.x, player.y, effectiveRange);
       for (let i = 0; i < count; i++) {
@@ -458,6 +518,11 @@ export class WeaponSystem {
     const pierceCount = star === 3 ? 4 : star === 2 ? 2 : 1;
     const radius = star === 3 ? 13 : 10;
 
+    cast.angle = targetAngle;
+    cast.radius = radius;
+    cast.isBurst = false;
+    onSkillCast(cast);
+
     const spreadStep = 0.18;
     for (let c = 0; c < totalCount; c++) {
       const offset = (c - (totalCount - 1) * 0.5) * spreadStep;
@@ -469,8 +534,8 @@ export class WeaponSystem {
         Math.sin(angle) * def.projectileSpeed,
         radius,
         damage,
-        def.element,
-        def.color,
+        def,
+        star,
         effectiveRange / def.projectileSpeed,
         pierceCount
       );
@@ -484,8 +549,8 @@ export class WeaponSystem {
     vy: number,
     radius: number,
     damage: number,
-    element: ElementType,
-    color: number,
+    def: AuxiliarySkillDef,
+    star: 1 | 2 | 3,
     life: number,
     pierce: number
   ): void {
@@ -499,8 +564,13 @@ export class WeaponSystem {
       p.vy = vy;
       p.radius = radius;
       p.damage = damage;
-      p.element = element;
-      p.color = color;
+      p.element = def.element;
+      p.color = def.color;
+      p.accentColor = def.accentColor;
+      p.fx = def.fx;
+      p.star = star;
+      p.age = 0;
+      p.seed = Math.random();
       p.life = life;
       p.pierce = pierce;
       return;
@@ -562,12 +632,13 @@ export class WeaponSystem {
       onEnemyKilled(enemy);
     }
 
-    onHitVisual({
-      x: enemy.x,
-      y: enemy.y,
-      angle: hitAngle,
-      isCrit,
-      isKill: killed,
-    });
+    const hit = this.hitEvent;
+    hit.x = enemy.x;
+    hit.y = enemy.y;
+    hit.angle = hitAngle;
+    hit.isCrit = isCrit;
+    hit.isKill = killed;
+    hit.element = element;
+    onHitVisual(hit);
   }
 }

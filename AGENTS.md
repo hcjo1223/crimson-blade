@@ -53,6 +53,7 @@ blood-blade/
     │   ├── BossAnimator.ts          # 흑혈도 좌호법 · 천마혈존 프로시저럴 보스 일러스트 & 혈구/번개 연출
     │   ├── EnemyAnimator.ts         # 사파 적군 6종 프로시저럴 수묵 스프라이트시트 (걷기 4f · 예고 · 공격, 피격 플래시)
     │   ├── SwordTrail.ts            # MeshRope 기반 동적 베지어 검기 궤적
+    │   ├── MartialArtFX.ts          # 보조 무공 9종 투사체·장판 이펙트, 오행 시너지 폭발, 속성 피격 파편·상태이상 연출
     │   └── SoundSynth.ts            # zzfx 기반 효과음 래퍼
     ├── data/                        # [상수 테이블] 밸런싱 데이터 (로직 포함 금지)
     │   ├── martialArts.ts           # 주무기 3종, 보조 무공 9종, 오행 상생 룰
