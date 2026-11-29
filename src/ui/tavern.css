@@ -673,21 +673,18 @@ html,
   flex-direction: column;
   justify-content: space-between;
   align-items: center;
-  background: radial-gradient(
-    circle at 50% 35%,
-    rgba(242, 234, 219, 0.72) 0%,
-    rgba(224, 212, 192, 0.88) 70%,
-    rgba(195, 179, 155, 0.94) 100%
-  );
+  background-color: #141211;
   padding: max(22px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
     max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 
-.title-art-svg {
+.title-bg-gif {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  object-fit: cover;
+  object-position: center center;
   pointer-events: none;
   z-index: 1;
 }
