@@ -2,7 +2,8 @@
 
 1. **`src/data/martialArts.ts` 데이터 등록**
    - 주무기일 경우 `PRIMARY_WEAPONS`에 `PrimaryWeaponDef` 규격으로 추가합니다.
-   - 보조 무공일 경우 `AUXILIARY_SKILLS` 배열에 `AuxiliarySkillDef` 규격(`id`, `name`, `hanja`, `element`, `cooldown`, `damage`, `range`, `projectileSpeed`, `count`, `color`, `cost`)으로 추가합니다.
+   - 보조 무공일 경우 `AUXILIARY_SKILLS` 배열에 `AuxiliarySkillDef` 규격(`id`, `name`, `hanja`, `element`, `cooldown`, `damage`, `range`, `projectileSpeed`, `count`, `color`, `accentColor`, `fx`, `cost`)으로 추가합니다.
+   - `fx`(`MartialFxKind`)는 `src/effects/MartialArtFX.ts`의 연출 종류를 고릅니다. 새 연출이 필요하면 `MartialFxKind`에 값을 추가하고 `MartialArtFX`의 `spawnCast`/`updateProjectiles`에 분기를 더합니다(텍스처는 `TextureFactory`).
    - 새로운 속성 연쇄 반응일 경우 `SYNERGY_RULES`에 `triggerA`, `triggerB`, `bonusMultiplier`, `aoeRadius`, `color`를 정의합니다.
 
 2. **`src/systems/WeaponSystem.ts` 발사 패턴 확인**

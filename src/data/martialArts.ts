@@ -1,5 +1,20 @@
 export type ElementType = 'NONE' | 'BURN' | 'WIND' | 'CHILL' | 'THUNDER';
 
+/**
+ * Visual archetype of an auxiliary martial art (무공 이펙트 종류).
+ * `effects/MartialArtFX.ts` maps each kind to its own procedural ink-wash rendering.
+ */
+export type MartialFxKind =
+  | 'FIREBALL' // 열화장: 화염 장력 혜성
+  | 'FLAME_LOTUS' // 홍련검화: 피어나는 홍련 꽃잎 폭발
+  | 'WIND_CRESCENT' // 질풍검기: 초승달 바람 칼날
+  | 'WHIRLWIND' // 회풍낙엽: 낙엽이 휘도는 선풍
+  | 'ICE_NEEDLE' // 빙백은침: 은빛 빙침
+  | 'FROST_NOVA' // 현빙진기: 방사형 빙결 가시
+  | 'LIGHTNING_BOLT' // 벽력섬: 지그재그 벼락
+  | 'THUNDER_ORB' // 뇌전연환: 뇌전 구슬과 연쇄 전류
+  | 'INK_SWORD'; // 묵혼검진: 먹물 비검
+
 export interface PrimaryWeaponDef {
   id: string;
   name: string;
@@ -25,6 +40,9 @@ export interface AuxiliarySkillDef {
   projectileSpeed: number;
   count: number;
   color: number;
+  /** Secondary highlight color for the effect (불꽃 심지, 서리 광택 등) */
+  accentColor: number;
+  fx: MartialFxKind;
   cost: number;
 }
 
@@ -78,6 +96,8 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     projectileSpeed: 480,
     count: 1,
     color: 0xd94814,
+    accentColor: 0xffb347,
+    fx: 'FIREBALL',
     cost: 30,
   },
   {
@@ -93,6 +113,8 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     projectileSpeed: 0,
     count: 1,
     color: 0xb81d13,
+    accentColor: 0xff7b3a,
+    fx: 'FLAME_LOTUS',
     cost: 40,
   },
   {
@@ -108,6 +130,8 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     projectileSpeed: 560,
     count: 2,
     color: 0x3b7a57,
+    accentColor: 0xcfe8d4,
+    fx: 'WIND_CRESCENT',
     cost: 30,
   },
   {
@@ -123,6 +147,8 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     projectileSpeed: 0,
     count: 2,
     color: 0x2e5a44,
+    accentColor: 0x9cc79f,
+    fx: 'WHIRLWIND',
     cost: 35,
   },
   {
@@ -138,6 +164,8 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     projectileSpeed: 530,
     count: 3,
     color: 0x2b5b84,
+    accentColor: 0xdff1ff,
+    fx: 'ICE_NEEDLE',
     cost: 30,
   },
   {
@@ -153,6 +181,8 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     projectileSpeed: 0,
     count: 1,
     color: 0x4a89bc,
+    accentColor: 0xc9e6ff,
+    fx: 'FROST_NOVA',
     cost: 40,
   },
   {
@@ -168,6 +198,8 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     projectileSpeed: 760,
     count: 1,
     color: 0x7b4b94,
+    accentColor: 0xf1e4ff,
+    fx: 'LIGHTNING_BOLT',
     cost: 35,
   },
   {
@@ -183,6 +215,8 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     projectileSpeed: 650,
     count: 2,
     color: 0x9b5de5,
+    accentColor: 0xe7d4ff,
+    fx: 'THUNDER_ORB',
     cost: 40,
   },
   {
@@ -198,6 +232,8 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     projectileSpeed: 560,
     count: 3,
     color: 0x1a1817,
+    accentColor: 0xb81d13,
+    fx: 'INK_SWORD',
     cost: 45,
   },
 ];

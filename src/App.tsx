@@ -5,11 +5,17 @@ import { SpatialHashGrid } from '@/core/SpatialHashGrid';
 import { TextureFactory } from '@/core/TextureFactory';
 import { PlayerController } from '@/systems/PlayerController';
 import { EnemyAI } from '@/systems/EnemyAI';
-import { HitVisualEvent, SlashVisualEvent, WeaponSystem } from '@/systems/WeaponSystem';
+import {
+  HitVisualEvent,
+  SkillCastVisualEvent,
+  SlashVisualEvent,
+  WeaponSystem,
+} from '@/systems/WeaponSystem';
 import { WaveSpawner } from '@/systems/WaveSpawner';
 import { SynergyBurstEvent } from '@/systems/SynergyResolver';
 import { InkParticlePool } from '@/effects/InkParticlePool';
 import { SwordTrail } from '@/effects/SwordTrail';
+import { MartialArtFX } from '@/effects/MartialArtFX';
 import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
 import { BossAnimator } from '@/effects/BossAnimator';
 import { EnemyAnimator } from '@/effects/EnemyAnimator';
@@ -77,8 +83,10 @@ export const App: React.FC = () => {
       const worldContainer = new Container();
       const decalLayer = new Container();
       const afterimageLayer = new Container();
+      const skillGroundLayer = new Container();
       const entityLayer = new Container();
       const slashLayer = new Container();
+      const skillFxLayer = new Container();
       const particleLayer = new Container();
 
       // Rice-paper background + arena border
@@ -99,8 +107,10 @@ export const App: React.FC = () => {
       worldContainer.addChild(borderGfx);
       worldContainer.addChild(decalLayer);
       worldContainer.addChild(afterimageLayer);
+      worldContainer.addChild(skillGroundLayer);
       worldContainer.addChild(entityLayer);
       worldContainer.addChild(slashLayer);
+      worldContainer.addChild(skillFxLayer);
       worldContainer.addChild(particleLayer);
       pixiApp.stage.addChild(worldContainer);
 
@@ -118,6 +128,12 @@ export const App: React.FC = () => {
 
       const inkPool = new InkParticlePool(decalLayer, particleLayer, 260, 200);
       const swordTrail = new SwordTrail(slashLayer, 32);
+      // 무공 이펙트: per-skill projectiles, AoE blooms, synergy explosions, elemental hit sparks
+      const martialFx = new MartialArtFX(
+        skillGroundLayer,
+        skillFxLayer,
+        weaponSystem.maxProjectiles
+      );
 
       // Start Wave 1
       const initialStore = useGameStore.getState();
@@ -156,6 +172,7 @@ export const App: React.FC = () => {
           }
           player.reset(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5, store.maxHp, store.hp);
           weaponSystem.clearProjectiles();
+          martialFx.clear();
           waveSpawner.startWave(store.currentWave, enemyAI, player, ARENA_WIDTH, ARENA_HEIGHT);
         }
 
@@ -251,8 +268,26 @@ export const App: React.FC = () => {
           );
         };
 
+        const handleSkillCast = (ev: SkillCastVisualEvent) => {
+          if (ev.isBurst) {
+            SoundSynth.playSlash();
+            swordsmanAnimator.triggerSkillCast();
+          }
+          martialFx.spawnCast(
+            ev.fx,
+            ev.x,
+            ev.y,
+            ev.angle,
+            ev.radius,
+            ev.star,
+            ev.color,
+            ev.accentColor
+          );
+        };
+
         const handleHitVisual = (ev: HitVisualEvent) => {
           SoundSynth.playHit(ev.isCrit);
+          martialFx.spawnHit(ev.x, ev.y, ev.angle, ev.element, ev.isCrit);
           inkPool.spawnBurst(ev.x, ev.y, 0xb81d13, 6, ev.angle, Math.PI * 0.55, 80, 260, true);
           inkPool.spawnBurst(ev.x, ev.y, 0x1a1817, 4, ev.angle, Math.PI * 0.7, 60, 200, true);
           if (ev.isKill) {
@@ -280,27 +315,14 @@ export const App: React.FC = () => {
             380,
             true
           );
-          if (ev.rule.id === 'ice_wind_blizzard') {
-            swordTrail.spawnSlash(
-              ev.x,
-              ev.y,
-              ev.angle,
-              ev.rule.aoeRadius,
-              Math.PI * 0.75,
-              ev.rule.color,
-              0.28
-            );
-          } else {
-            swordTrail.spawnSlash(
-              ev.x,
-              ev.y,
-              0,
-              ev.rule.aoeRadius,
-              Math.PI * 2,
-              ev.rule.color,
-              0.25
-            );
-          }
+          martialFx.spawnSynergy(
+            ev.rule.id,
+            ev.x,
+            ev.y,
+            ev.angle,
+            ev.rule.aoeRadius,
+            ev.rule.color
+          );
 
           useGameStore
             .getState()
@@ -325,7 +347,8 @@ export const App: React.FC = () => {
           handleHitVisual,
           handleEnemyKilled,
           handleHeavyHitStop,
-          handleSynergyTriggered
+          handleSynergyTriggered,
+          handleSkillCast
         );
 
         enemyAI.update(
@@ -391,6 +414,7 @@ export const App: React.FC = () => {
 
         inkPool.update(dt);
         swordTrail.update(dt);
+        martialFx.update(dt, player.x, player.y, weaponSystem.projectiles, enemyAI.pool);
 
         const waveCleared = waveSpawner.update(dt, enemyAI, player, ARENA_WIDTH, ARENA_HEIGHT);
         const dashRatio = player.dashCooldownRemaining / player.dashCooldownTotal;
@@ -566,16 +590,7 @@ export const App: React.FC = () => {
           dynamicGfx.stroke({ width: 1.5, color: 0x1a1817 });
         }
 
-        // 2. Draw Player Projectiles
-        for (let i = 0; i < weaponSystem.maxProjectiles; i++) {
-          const p = weaponSystem.projectiles[i];
-          if (!p.active) continue;
-
-          dynamicGfx.circle(p.x, p.y, p.radius);
-          dynamicGfx.fill({ color: p.color, alpha: 0.9 });
-          dynamicGfx.circle(p.x, p.y, p.radius * 0.5);
-          dynamicGfx.fill({ color: 0xfff5e4, alpha: 0.95 });
-        }
+        // 2. Player projectiles are rendered by MartialArtFX (per-skill sprites & trails)
 
         // 3. Draw Player Overdrive Aura Ring
         if (player.overdriveRemaining > 0) {
