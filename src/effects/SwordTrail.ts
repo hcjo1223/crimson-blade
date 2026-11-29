@@ -14,13 +14,14 @@ interface SlashEffect {
 }
 
 /**
- * Dynamic Bezier / calligraphic brush sword slash trail pool (검기 궤적).
+ * Dynamic Calligraphic Brush Sword Slash Trail & Circular Shockwave Pool (검기 궤적 & 진기 파동).
+ * Safely draws full circles (`arcAngle >= Math.PI * 1.99`) and sector crescent arcs without PixiJS v8 path artifacts.
  */
 export class SwordTrail {
   private readonly pool: SlashEffect[] = [];
   private readonly maxSlashes: number;
 
-  constructor(layer: Container, maxSlashes = 24) {
+  constructor(layer: Container, maxSlashes = 28) {
     this.maxSlashes = maxSlashes;
     for (let i = 0; i < maxSlashes; i++) {
       const gfx = new Graphics();
@@ -67,6 +68,8 @@ export class SwordTrail {
       this.drawCalligraphicArc(s, 1.0);
       s.gfx.position.set(x, y);
       s.gfx.rotation = angle;
+      s.gfx.scale.set(0.92);
+      s.gfx.alpha = 1.0;
       s.gfx.visible = true;
       return;
     }
@@ -86,7 +89,7 @@ export class SwordTrail {
 
       const progress = s.life / s.maxLife;
       s.gfx.alpha = progress;
-      const scaleExpand = 1 + (1 - progress) * 0.14;
+      const scaleExpand = 0.92 + (1 - progress) * 0.16;
       s.gfx.scale.set(scaleExpand);
     }
   }
@@ -95,18 +98,39 @@ export class SwordTrail {
     const g = s.gfx;
     g.clear();
 
+    // Case 1: Full 360-degree circular wave (AoE burst, synergy explosion, counter shockwave)
+    if (s.arcAngle >= Math.PI * 1.95) {
+      g.circle(0, 0, s.radius);
+      g.fill({ color: s.color, alpha: 0.22 * alpha });
+      g.circle(0, 0, s.radius);
+      g.stroke({ width: 5, color: s.color, alpha: 0.85 * alpha });
+      g.circle(0, 0, s.radius * 0.82);
+      g.stroke({ width: 2, color: 0xfff5e4, alpha: 0.75 * alpha });
+      return;
+    }
+
+    // Case 2: Directional crescent sword slash (초승달 검기)
     const halfArc = s.arcAngle * 0.5;
     const rOuter = s.radius;
     const rInner = s.radius * 0.72;
 
-    // Outer ink wash aura
+    const startOuterX = Math.cos(-halfArc) * rOuter;
+    const startOuterY = Math.sin(-halfArc) * rOuter;
+    const endInnerX = Math.cos(halfArc) * rInner;
+    const endInnerY = Math.sin(halfArc) * rInner;
+
+    g.moveTo(startOuterX, startOuterY);
     g.arc(0, 0, rOuter, -halfArc, halfArc, false);
+    g.lineTo(endInnerX, endInnerY);
     g.arc(0, 0, rInner, halfArc, -halfArc, true);
     g.closePath();
-    g.fill({ color: s.color, alpha: 0.65 * alpha });
+    g.fill({ color: s.color, alpha: 0.68 * alpha });
 
-    // Sharp core blade edge
-    g.arc(0, 0, rOuter * 0.96, -halfArc * 0.92, halfArc * 0.92, false);
-    g.stroke({ width: 4.5, color: 0xfff5e4, alpha: 0.9 * alpha });
+    // Sharp outer blade highlight without stray connecting lines
+    const edgeRadius = rOuter * 0.96;
+    const edgeHalf = halfArc * 0.92;
+    g.moveTo(Math.cos(-edgeHalf) * edgeRadius, Math.sin(-edgeHalf) * edgeRadius);
+    g.arc(0, 0, edgeRadius, -edgeHalf, edgeHalf, false);
+    g.stroke({ width: 3.5, color: 0xfff5e4, alpha: 0.9 * alpha });
   }
 }

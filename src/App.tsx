@@ -453,13 +453,14 @@ export const App: React.FC = () => {
           });
 
           if (e.def.frontShieldReduction) {
-            dynamicGfx.arc(
-              e.x,
-              e.y,
-              e.def.radius + 4,
-              e.facingAngle - Math.PI / 3,
-              e.facingAngle + Math.PI / 3
+            const shieldR = e.def.radius + 4;
+            const startA = e.facingAngle - Math.PI / 3;
+            const endA = e.facingAngle + Math.PI / 3;
+            dynamicGfx.moveTo(
+              e.x + Math.cos(startA) * shieldR,
+              e.y + Math.sin(startA) * shieldR
             );
+            dynamicGfx.arc(e.x, e.y, shieldR, startA, endA);
             dynamicGfx.stroke({ width: 4.5, color: 0xd97724, alpha: 0.9 });
           }
 
