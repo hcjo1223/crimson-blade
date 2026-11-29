@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { Application, Container, Graphics, Texture, TilingSprite } from 'pixi.js';
 import { GameLoop } from '@/core/GameLoop';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
@@ -20,6 +20,11 @@ const ARENA_HEIGHT = 2200;
 
 export const App: React.FC = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const playerRef = useRef<PlayerController>(new PlayerController());
+
+  const handleJoystickChange = useCallback((nx: number, ny: number, active: boolean) => {
+    playerRef.current.setJoystickVector(nx, ny, active);
+  }, []);
 
   useEffect(() => {
     const mountEl = containerRef.current;
@@ -29,7 +34,7 @@ export const App: React.FC = () => {
     let app: Application | null = null;
     let gameLoop: GameLoop | null = null;
 
-    const player = new PlayerController();
+    const player = playerRef.current;
     const enemyAI = new EnemyAI(256);
     const grid = new SpatialHashGrid(ARENA_WIDTH, ARENA_HEIGHT, 120, 32, 256);
     const weaponSystem = new WeaponSystem();
@@ -53,7 +58,7 @@ export const App: React.FC = () => {
         backgroundColor: 0xe8dfd1,
         antialias: true,
         autoDensity: true,
-        resolution: window.devicePixelRatio || 1,
+        resolution: Math.min(2, window.devicePixelRatio || 1),
       });
 
       if (destroyed) {
@@ -107,12 +112,19 @@ export const App: React.FC = () => {
 
       let cameraOffsetX = 0;
       let cameraOffsetY = 0;
+      let worldScale = 1.0;
 
       const onUpdate = (dt: number) => {
         const store = useGameStore.getState();
         if (store.phase !== 'COMBAT') {
           return;
         }
+
+        // Consume mobile touch action button events
+        const mobileActions = store.consumeMobileActions();
+        if (mobileActions.dash) player.requestDash();
+        if (mobileActions.overdrive) player.requestOverdrive();
+        player.autoAttackEnabled = store.autoAttack;
 
         if (cameraShakeTime > 0) {
           cameraShakeTime = Math.max(0, cameraShakeTime - dt);
@@ -133,14 +145,33 @@ export const App: React.FC = () => {
 
         const screenW = pixiApp.screen.width;
         const screenH = pixiApp.screen.height;
+        // Mobile viewport scaling so narrow portrait phones still see a wide tactical perimeter
+        const minDim = Math.min(screenW, screenH);
+        worldScale = minDim < 620 ? Math.max(0.68, minDim / 680) : 1.0;
+
         let shakeX = 0;
         let shakeY = 0;
         if (cameraShakeTime > 0) {
           shakeX = (Math.random() - 0.5) * 2 * cameraShakeIntensity;
           shakeY = (Math.random() - 0.5) * 2 * cameraShakeIntensity;
         }
-        cameraOffsetX = screenW * 0.5 - player.x + shakeX;
-        cameraOffsetY = screenH * 0.5 - player.y + shakeY;
+        cameraOffsetX = screenW * 0.5 - player.x * worldScale + shakeX;
+        cameraOffsetY = screenH * 0.5 - player.y * worldScale + shakeY;
+
+        // Find nearest enemy angle for mobile Auto-Aim
+        let nearestAngle: number | null = null;
+        let minDistSq = 460 * 460;
+        for (let i = 0; i < enemyAI.maxEnemies; i++) {
+          const e = enemyAI.pool[i];
+          if (!e.active) continue;
+          const dx = e.x - player.x;
+          const dy = e.y - player.y;
+          const dSq = dx * dx + dy * dy;
+          if (dSq < minDistSq) {
+            minDistSq = dSq;
+            nearestAngle = Math.atan2(dy, dx);
+          }
+        }
 
         player.update(
           dt,
@@ -150,6 +181,7 @@ export const App: React.FC = () => {
           ARENA_HEIGHT,
           cameraOffsetX,
           cameraOffsetY,
+          nearestAngle,
           () => {
             SoundSynth.playDash();
           },
@@ -265,7 +297,6 @@ export const App: React.FC = () => {
           player,
           grid,
           () => {
-            // Just Dodge (0.15s 흘리기 성공: +30% 진기, 120px 반격 검기, 0.04s 히트스톱)
             SoundSynth.playJustDodge();
             gameLoop?.triggerHitStop(0.04);
             triggerCameraShake(0.18, 6);
@@ -273,7 +304,6 @@ export const App: React.FC = () => {
             inkPool.spawnBurst(player.x, player.y, 0xd97724, 18, 0, Math.PI * 2, 120, 320, false);
           },
           () => {
-            // Player took damage
             SoundSynth.playHit(false);
             gameLoop?.triggerHitStop(0.04);
             triggerCameraShake(0.2, 8);
@@ -281,7 +311,6 @@ export const App: React.FC = () => {
           },
           handleEnemyKilled,
           (bx, by, bradius) => {
-            // ENM_BOMBER suicide explosion visual
             SoundSynth.playSynergy();
             triggerCameraShake(0.2, 7);
             swordTrail.spawnSlash(bx, by, 0, bradius, Math.PI * 2, 0xb81d13, 0.25);
@@ -293,6 +322,7 @@ export const App: React.FC = () => {
         swordTrail.update(dt);
 
         const waveCleared = waveSpawner.update(dt, enemyAI, player, ARENA_WIDTH, ARENA_HEIGHT);
+        const dashRatio = player.dashCooldownRemaining / player.dashCooldownTotal;
 
         if (player.hp <= 0) {
           useGameStore.getState().syncCombatHud(
@@ -300,6 +330,7 @@ export const App: React.FC = () => {
             player.maxHp,
             player.qi,
             player.overdriveRemaining > 0,
+            dashRatio,
             waveSpawner.timeRemaining,
             store.coins + coinsEarned,
             store.kills + killsEarned,
@@ -317,6 +348,7 @@ export const App: React.FC = () => {
             player.maxHp,
             player.qi,
             player.overdriveRemaining > 0,
+            dashRatio,
             0,
             store.coins + coinsEarned + 25,
             store.kills + killsEarned,
@@ -338,6 +370,7 @@ export const App: React.FC = () => {
             player.maxHp,
             player.qi,
             player.overdriveRemaining > 0,
+            dashRatio,
             waveSpawner.timeRemaining,
             store.coins + coinsEarned,
             store.kills + killsEarned,
@@ -349,10 +382,11 @@ export const App: React.FC = () => {
       };
 
       const onRender = () => {
+        worldContainer.scale.set(worldScale);
         worldContainer.position.set(cameraOffsetX, cameraOffsetY);
         dynamicGfx.clear();
 
-        // 0. Draw Blood Hazard Zones (혈마 주술사 지연 폭발 혈진 & 좌호법 장판)
+        // 0. Draw Blood Hazard Zones
         for (let i = 0; i < enemyAI.maxHazards; i++) {
           const h = enemyAI.hazardZones[i];
           if (!h.active) continue;
@@ -369,7 +403,7 @@ export const App: React.FC = () => {
           }
         }
 
-        // 0.5 Draw BOSS_BLOOD_LORD Phase 2 Rotating Cross Laser (혈해검진)
+        // 0.5 Draw BOSS_BLOOD_LORD Phase 2 Rotating Cross Laser
         if (enemyAI.bossLaserActive) {
           for (let arm = 0; arm < 4; arm++) {
             const armAngle = enemyAI.bossLaserAngle + arm * (Math.PI * 0.5);
@@ -405,13 +439,11 @@ export const App: React.FC = () => {
             }
           }
 
-          // BOSS_BLOOD_LORD close-range 95px safe zone indicator ring
           if (e.def.id === 'BOSS_BLOOD_LORD') {
             dynamicGfx.circle(e.x, e.y, 95);
             dynamicGfx.stroke({ width: 1.5, color: 0xd97724, alpha: 0.4 });
           }
 
-          // Enemy body
           const fillColor = e.hitFlashTimer > 0 ? 0xffffff : e.def.color;
           dynamicGfx.circle(e.x, e.y, e.def.radius);
           dynamicGfx.fill({ color: fillColor, alpha: 0.95 });
@@ -420,7 +452,6 @@ export const App: React.FC = () => {
             color: e.def.isBoss ? 0xb81d13 : 0x000000,
           });
 
-          // ENM_SHIELD frontal 120-degree shield arc
           if (e.def.frontShieldReduction) {
             dynamicGfx.arc(
               e.x,
@@ -432,7 +463,6 @@ export const App: React.FC = () => {
             dynamicGfx.stroke({ width: 4.5, color: 0xd97724, alpha: 0.9 });
           }
 
-          // Elemental status aura ring on enemy (BURN / CHILL / STUN)
           if (e.statusEffect !== 'NONE') {
             const elemColor = e.statusEffect === 'BURN' ? 0xd94814 : 0x2b5b84;
             dynamicGfx.circle(e.x, e.y, e.def.radius + 5);
@@ -443,7 +473,6 @@ export const App: React.FC = () => {
             dynamicGfx.stroke({ width: 2.5, color: 0xffca3a, alpha: 0.95 });
           }
 
-          // Mini HP bar above hurt enemies
           if (e.hp < e.maxHp && !e.def.isBoss) {
             const barW = e.def.radius * 2;
             const ratio = Math.max(0, e.hp / e.maxHp);
@@ -454,7 +483,7 @@ export const App: React.FC = () => {
           }
         }
 
-        // 1.5 Draw Enemy Projectiles (만독궁수 독침 & 보스 탄막)
+        // 1.5 Draw Enemy Projectiles
         for (let i = 0; i < enemyAI.maxEnemyProjectiles; i++) {
           const ep = enemyAI.enemyProjectiles[i];
           if (!ep.active) continue;
@@ -464,7 +493,7 @@ export const App: React.FC = () => {
           dynamicGfx.stroke({ width: 1.5, color: 0x1a1817 });
         }
 
-        // 2. Draw Player Auxiliary Martial Art Projectiles
+        // 2. Draw Player Projectiles
         for (let i = 0; i < weaponSystem.maxProjectiles; i++) {
           const p = weaponSystem.projectiles[i];
           if (!p.active) continue;
@@ -475,7 +504,7 @@ export const App: React.FC = () => {
           dynamicGfx.fill({ color: 0xfff5e4, alpha: 0.95 });
         }
 
-        // 3. Draw Player (Swordsman in Ink & Crimson Cloak)
+        // 3. Draw Player
         if (player.overdriveRemaining > 0) {
           dynamicGfx.circle(player.x, player.y, 135);
           dynamicGfx.stroke({ width: 2, color: 0xd97724, alpha: 0.45 });
@@ -516,6 +545,7 @@ export const App: React.FC = () => {
     const handleMouseMove = (e: MouseEvent) => {
       player.mouseScreenX = e.clientX;
       player.mouseScreenY = e.clientY;
+      player.hasMouseMoved = true;
     };
 
     const handleMouseDown = (e: MouseEvent) => {
@@ -566,7 +596,7 @@ export const App: React.FC = () => {
   return (
     <div className="app-root">
       <div ref={containerRef} className="game-canvas-container" />
-      <CombatHUD />
+      <CombatHUD onJoystickChange={handleJoystickChange} />
       <TavernOverlay />
     </div>
   );

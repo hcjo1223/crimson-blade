@@ -34,8 +34,14 @@ interface GameStoreState {
   qi: number;
   maxQi: number;
   overdriveActive: boolean;
+  dashCooldownRatio: number; // 0 = ready, 1 = on full cooldown
+  autoAttack: boolean;
   coins: number;
   kills: number;
+
+  // Mobile Touch Action triggers bridged to GameLoop
+  pendingMobileDash: boolean;
+  pendingMobileOverdrive: boolean;
 
   primaryWeaponId: string;
   equippedSkills: EquippedSkill[];
@@ -56,11 +62,16 @@ interface GameStoreState {
 
   // Actions
   setPrimaryWeapon: (weaponId: string) => void;
+  toggleAutoAttack: () => void;
+  triggerMobileDash: () => void;
+  triggerMobileOverdrive: () => void;
+  consumeMobileActions: () => { dash: boolean; overdrive: boolean };
   syncCombatHud: (
     hp: number,
     maxHp: number,
     qi: number,
     overdriveActive: boolean,
+    dashCooldownRatio: number,
     waveTimeRemaining: number,
     coins: number,
     kills: number,
@@ -122,8 +133,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   qi: 50,
   maxQi: 100,
   overdriveActive: false,
+  dashCooldownRatio: 0,
+  autoAttack: true,
   coins: 45,
   kills: 0,
+
+  pendingMobileDash: false,
+  pendingMobileOverdrive: false,
 
   primaryWeaponId: 'crimson_sword',
   equippedSkills: [
@@ -149,11 +165,34 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     }
   },
 
+  toggleAutoAttack: () => {
+    set((s) => ({ autoAttack: !s.autoAttack }));
+  },
+
+  triggerMobileDash: () => {
+    set({ pendingMobileDash: true });
+  },
+
+  triggerMobileOverdrive: () => {
+    set({ pendingMobileOverdrive: true });
+  },
+
+  consumeMobileActions: () => {
+    const s = get();
+    if (!s.pendingMobileDash && !s.pendingMobileOverdrive) {
+      return { dash: false, overdrive: false };
+    }
+    const res = { dash: s.pendingMobileDash, overdrive: s.pendingMobileOverdrive };
+    set({ pendingMobileDash: false, pendingMobileOverdrive: false });
+    return res;
+  },
+
   syncCombatHud: (
     hp,
     maxHp,
     qi,
     overdriveActive,
+    dashCooldownRatio,
     waveTimeRemaining,
     coins,
     kills,
@@ -166,6 +205,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       maxHp: Math.round(maxHp),
       qi: Math.round(qi),
       overdriveActive,
+      dashCooldownRatio: Math.max(0, Math.min(1, dashCooldownRatio)),
       waveTimeRemaining: Math.max(0, waveTimeRemaining),
       coins,
       kills,
@@ -207,7 +247,6 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (state.coins < skill.cost) return;
 
     const existingIdx = state.equippedSkills.findIndex((s) => s.skillId === skill.id);
-    // Max 3 auxiliary slots: even if 3 slots are full, allow purchase if merging with an owned skill (< 3 star)
     if (existingIdx === -1 && state.equippedSkills.length >= MAX_AUX_SLOTS) {
       return;
     }
@@ -217,7 +256,6 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const item = { ...updated[existingIdx] };
       if (item.star >= 3) return;
       item.count += 1;
-      // ★1 + ★1 (2 copies) -> ★2, ★2 + ★2 (4 copies) -> ★3 Evolution
       if (item.count >= 4) {
         item.star = 3;
       } else if (item.count >= 2) {
@@ -304,6 +342,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       qi: 50,
       maxQi: 100,
       overdriveActive: false,
+      dashCooldownRatio: 0,
       coins: 45,
       kills: 0,
       equippedSkills: [

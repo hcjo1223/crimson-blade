@@ -222,9 +222,20 @@ export class WeaponSystem {
       }
     }
 
-    // 1. Primary Weapon Slash (Manual Left-Click or Hold)
-    if (player.isMouseDown && this.primaryCooldown <= 0) {
-      const weapon = PRIMARY_WEAPONS[primaryWeaponId] || PRIMARY_WEAPONS.crimson_sword;
+    // 1. Primary Weapon Slash (Mobile Auto-Slash when enemy in range OR Manual Left-Click/Touch Hold)
+    const weapon = PRIMARY_WEAPONS[primaryWeaponId] || PRIMARY_WEAPONS.crimson_sword;
+    let shouldAttack = player.isMouseDown;
+    if (!shouldAttack && player.autoAttackEnabled && this.primaryCooldown <= 0) {
+      const checkCount = grid.queryRadius(player.x, player.y, weapon.range + 35);
+      for (let c = 0; c < checkCount; c++) {
+        if (enemyAI.pool[grid.queryResult[c]].active) {
+          shouldAttack = true;
+          break;
+        }
+      }
+    }
+
+    if (shouldAttack && this.primaryCooldown <= 0) {
       this.primaryCooldown = weapon.cooldown / stats.attackSpeedMultiplier;
 
       onSlashVisual({

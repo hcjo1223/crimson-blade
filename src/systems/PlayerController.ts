@@ -1,11 +1,12 @@
 /**
- * Pure TS Player Controller.
+ * Pure TS Player Controller (Mobile-First + PC Hybrid).
  * Zero PixiJS/React imports.
  * Handles:
- * - WASD 8-direction normalized movement
- * - Lightfoot Dash (경공): Shift or Mouse Right-Click -> 0.15s Just Dodge (흘리기) window
+ * - Mobile Virtual Touch Joystick (analog vector -1..1) + WASD fallback
+ * - Auto-Aim / Manual Aim hybrid targeting
+ * - Lightfoot Dash (경공): Mobile Touch Button / Shift / Right-Click -> 0.15s Just Dodge (흘리기) window
  *   -> On Just Dodge: negate damage + recover +30% Overdrive Qi + 120px counter sword wave + 0.04s hit-stop
- * - Overdrive (심법 개방): Space or E when Qi == 100% -> 5s 50% enemy projectile slow + rotating sword aura (회전 검강)
+ * - Overdrive (심법 개방): Mobile Touch Button / Space / E when Qi == 100% -> 5s 50% enemy projectile slow + rotating sword aura
  */
 export class PlayerController {
   public x = 1100;
@@ -25,6 +26,7 @@ export class PlayerController {
 
   public dashTimeRemaining = 0;
   public dashCooldownRemaining = 0;
+  public readonly dashCooldownTotal = 1.05;
   public justDodgeWindowRemaining = 0; // 0.15s perfect dodge window
   public invulnerableRemaining = 0;
 
@@ -38,11 +40,22 @@ export class PlayerController {
   private dashDirX = 1;
   private dashDirY = 0;
 
+  // Mobile Virtual Joystick analog input (-1..1)
+  public joyX = 0;
+  public joyY = 0;
+  public isTouchActive = false;
+
+  // Mobile action triggers & Auto-Attack toggle (default ON for mobile ergonomics)
+  public autoAttackEnabled = true;
+  public pendingTouchDash = false;
+  public pendingTouchOverdrive = false;
+
   private readonly keys: Set<string> = new Set();
   public mouseScreenX = 0;
   public mouseScreenY = 0;
   public isMouseDown = false;
   public isRightMouseDown = false;
+  public hasMouseMoved = false;
 
   public reset(centerX: number, centerY: number, maxHp: number, currentHp: number): void {
     this.x = centerX;
@@ -55,6 +68,22 @@ export class PlayerController {
     this.invulnerableRemaining = 0;
     this.pendingCounterSlash = false;
     this.overdriveRemaining = 0;
+    this.joyX = 0;
+    this.joyY = 0;
+  }
+
+  public setJoystickVector(nx: number, ny: number, active: boolean): void {
+    this.joyX = nx;
+    this.joyY = ny;
+    this.isTouchActive = active;
+  }
+
+  public requestDash(): void {
+    this.pendingTouchDash = true;
+  }
+
+  public requestOverdrive(): void {
+    this.pendingTouchOverdrive = true;
   }
 
   public onKeyDown(code: string): void {
@@ -71,19 +100,24 @@ export class PlayerController {
   }
 
   /**
-   * Attempts to activate Lightfoot Dash (경공) via Shift or Right-Click.
+   * Attempts to activate Lightfoot Dash (경공).
    */
   public tryDash(dashCooldownMult: number): boolean {
     if (this.dashCooldownRemaining > 0 || this.dashTimeRemaining > 0) {
       return false;
     }
 
-    let dx = 0;
-    let dy = 0;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) dy -= 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) dy += 1;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) dx -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) dx += 1;
+    let dx = this.joyX;
+    let dy = this.joyY;
+
+    if (Math.hypot(dx, dy) < 0.15) {
+      dx = 0;
+      dy = 0;
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) dy -= 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) dy += 1;
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) dx -= 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) dx += 1;
+    }
 
     if (dx === 0 && dy === 0) {
       dx = Math.cos(this.facingAngle);
@@ -96,8 +130,12 @@ export class PlayerController {
 
     this.dashDirX = dx;
     this.dashDirY = dy;
+    this.facingAngle = Math.atan2(dy, dx);
     this.dashTimeRemaining = this.dashDuration;
-    this.dashCooldownRemaining = Math.max(0.35, this.baseDashCooldown * (1 - dashCooldownMult * 0.5));
+    this.dashCooldownRemaining = Math.max(
+      0.35,
+      this.baseDashCooldown * (1 - dashCooldownMult * 0.5)
+    );
     // 0.15 second Just Dodge (흘리기) window
     this.justDodgeWindowRemaining = 0.15;
     this.invulnerableRemaining = 0.2;
@@ -105,7 +143,7 @@ export class PlayerController {
   }
 
   /**
-   * Attempts to activate Overdrive (심법 개방) via Space or E when Qi == 100%.
+   * Attempts to activate Overdrive (심법 개방) when Qi == 100%.
    */
   public tryOverdrive(): boolean {
     if (this.qi < this.maxQi || this.overdriveRemaining > 0) {
@@ -124,6 +162,7 @@ export class PlayerController {
     arenaHeight: number,
     cameraOffsetX: number,
     cameraOffsetY: number,
+    nearestEnemyAngle: number | null,
     onDashStarted: () => void,
     onOverdriveStarted: () => void
   ): void {
@@ -132,7 +171,7 @@ export class PlayerController {
       this.overdriveRemaining = Math.max(0, this.overdriveRemaining - dt);
       this.overdriveBladeAngle += dt * 7.5;
     } else {
-      this.qi = Math.min(this.maxQi, this.qi + 3.5 * dt);
+      this.qi = Math.min(this.maxQi, this.qi + 3.8 * dt);
     }
 
     if (this.dashCooldownRemaining > 0) {
@@ -145,20 +184,27 @@ export class PlayerController {
       this.invulnerableRemaining = Math.max(0, this.invulnerableRemaining - dt);
     }
 
-    // Check Dash input: Shift or Right-Click
+    // Check Dash input: Mobile Touch Button / Shift / Right-Click
     if (
+      this.pendingTouchDash ||
       this.keys.has('ShiftLeft') ||
       this.keys.has('ShiftRight') ||
       this.isRightMouseDown
     ) {
+      this.pendingTouchDash = false;
       this.isRightMouseDown = false;
       if (this.tryDash(dashCooldownMult)) {
         onDashStarted();
       }
     }
 
-    // Check Overdrive input: Space or E
-    if (this.keys.has('Space') || this.keys.has('KeyE')) {
+    // Check Overdrive input: Mobile Touch Button / Space / E
+    if (
+      this.pendingTouchOverdrive ||
+      this.keys.has('Space') ||
+      this.keys.has('KeyE')
+    ) {
+      this.pendingTouchOverdrive = false;
       if (this.tryOverdrive()) {
         onOverdriveStarted();
       }
@@ -169,18 +215,31 @@ export class PlayerController {
       this.x += this.dashDirX * this.dashSpeed * dt;
       this.y += this.dashDirY * this.dashSpeed * dt;
     } else {
-      let vx = 0;
-      let vy = 0;
-      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) vy -= 1;
-      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) vy += 1;
-      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) vx -= 1;
-      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) vx += 1;
+      let vx = this.joyX;
+      let vy = this.joyY;
+      const joyMag = Math.hypot(vx, vy);
 
-      if (vx !== 0 || vy !== 0) {
-        const len = Math.hypot(vx, vy);
-        const speed = this.baseSpeed * moveSpeedMult;
-        this.x += (vx / len) * speed * dt;
-        this.y += (vy / len) * speed * dt;
+      if (joyMag > 0.08) {
+        const clampedMag = Math.min(1.0, joyMag);
+        const speed = this.baseSpeed * moveSpeedMult * clampedMag;
+        this.x += (vx / joyMag) * speed * dt;
+        this.y += (vy / joyMag) * speed * dt;
+      } else {
+        vx = 0;
+        vy = 0;
+        if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) vy -= 1;
+        if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) vy += 1;
+        if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) dxMove: {
+          vx -= 1;
+        }
+        if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) vx += 1;
+
+        if (vx !== 0 || vy !== 0) {
+          const len = Math.hypot(vx, vy);
+          const speed = this.baseSpeed * moveSpeedMult;
+          this.x += (vx / len) * speed * dt;
+          this.y += (vy / len) * speed * dt;
+        }
       }
     }
 
@@ -189,27 +248,32 @@ export class PlayerController {
     this.x = Math.max(margin, Math.min(arenaWidth - margin, this.x));
     this.y = Math.max(margin, Math.min(arenaHeight - margin, this.y));
 
-    // Aim toward mouse cursor in world space
-    const worldMouseX = this.mouseScreenX - cameraOffsetX;
-    const worldMouseY = this.mouseScreenY - cameraOffsetY;
-    this.facingAngle = Math.atan2(worldMouseY - this.y, worldMouseX - this.x);
+    // Aiming logic:
+    // 1. On PC when holding left mouse button or actively aiming with mouse
+    if (this.isMouseDown && this.hasMouseMoved) {
+      const worldMouseX = this.mouseScreenX - cameraOffsetX;
+      const worldMouseY = this.mouseScreenY - cameraOffsetY;
+      this.facingAngle = Math.atan2(worldMouseY - this.y, worldMouseX - this.x);
+    } else if (nearestEnemyAngle !== null) {
+      // 2. Mobile-First Auto-Aim: automatically face nearest enemy in combat range
+      this.facingAngle = nearestEnemyAngle;
+    } else if (Math.hypot(this.joyX, this.joyY) > 0.15) {
+      // 3. Otherwise face virtual joystick movement direction
+      this.facingAngle = Math.atan2(this.joyY, this.joyX);
+    } else if (this.hasMouseMoved) {
+      const worldMouseX = this.mouseScreenX - cameraOffsetX;
+      const worldMouseY = this.mouseScreenY - cameraOffsetY;
+      this.facingAngle = Math.atan2(worldMouseY - this.y, worldMouseX - this.x);
+    }
   }
 
-  /**
-   * Processes incoming enemy attack or projectile.
-   * On Just Dodge (within 0.15s window):
-   * - Negates damage
-   * - Immediately restores +30% Overdrive Qi
-   * - Emits 120px counter sword wave (`pendingCounterSlash = true`)
-   * - Triggers 0.04s hit-stop via caller callback
-   */
   public receiveAttack(damage: number): 'JUST_DODGE' | 'INVULNERABLE' | 'HIT' {
     if (this.justDodgeWindowRemaining > 0) {
       this.justDodgeWindowRemaining = 0;
       this.invulnerableRemaining = 0.55;
-      this.qi = Math.min(this.maxQi, this.qi + 30); // +30% Overdrive Qi immediately
+      this.qi = Math.min(this.maxQi, this.qi + 30);
       this.dashCooldownRemaining = 0;
-      this.pendingCounterSlash = true; // 120px counter sword wave
+      this.pendingCounterSlash = true;
       return 'JUST_DODGE';
     }
 

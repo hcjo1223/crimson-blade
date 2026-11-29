@@ -1,9 +1,17 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { MAX_AUX_SLOTS, useGameStore } from '@/store/useGameStore';
 import { AUXILIARY_SKILLS, PRIMARY_WEAPONS } from '@/data/martialArts';
 import { WAVE_DEFS } from '@/data/waves';
 
-export const CombatHUD: React.FC = () => {
+export interface JoystickVectorCallback {
+  (nx: number, ny: number, active: boolean): void;
+}
+
+interface CombatHUDProps {
+  onJoystickChange: JoystickVectorCallback;
+}
+
+export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
   const {
     currentWave,
     waveTimeRemaining,
@@ -12,6 +20,8 @@ export const CombatHUD: React.FC = () => {
     qi,
     maxQi,
     overdriveActive,
+    dashCooldownRatio,
+    autoAttack,
     coins,
     kills,
     primaryWeaponId,
@@ -22,16 +32,104 @@ export const CombatHUD: React.FC = () => {
     justDodgeBannerTimer,
     synergyBannerText,
     setPrimaryWeapon,
+    toggleAutoAttack,
+    triggerMobileDash,
+    triggerMobileOverdrive,
   } = useGameStore();
+
+  // Dynamic virtual joystick state for visual thumb knob feedback
+  const joyTouchIdRef = useRef<number | null>(null);
+  const [joyOrigin, setJoyOrigin] = useState<{ x: number; y: number } | null>(null);
+  const [joyKnob, setJoyKnob] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
+  const MAX_JOY_RADIUS = 54;
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (joyTouchIdRef.current !== null) return;
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+    joyTouchIdRef.current = touch.identifier;
+    setJoyOrigin({ x: touch.clientX, y: touch.clientY });
+    setJoyKnob({ dx: 0, dy: 0 });
+    onJoystickChange(0, 0, true);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (joyTouchIdRef.current === null || !joyOrigin) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier === joyTouchIdRef.current) {
+        const rawDx = t.clientX - joyOrigin.x;
+        const rawDy = t.clientY - joyOrigin.y;
+        const dist = Math.hypot(rawDx, rawDy);
+        const clamped = Math.min(MAX_JOY_RADIUS, dist);
+        const angle = Math.atan2(rawDy, rawDx);
+        const dx = Math.cos(angle) * clamped;
+        const dy = Math.sin(angle) * clamped;
+        setJoyKnob({ dx, dy });
+        onJoystickChange(dx / MAX_JOY_RADIUS, dy / MAX_JOY_RADIUS, true);
+        break;
+      }
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (joyTouchIdRef.current === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === joyTouchIdRef.current) {
+        joyTouchIdRef.current = null;
+        setJoyOrigin(null);
+        setJoyKnob({ dx: 0, dy: 0 });
+        onJoystickChange(0, 0, false);
+        break;
+      }
+    }
+  };
 
   const waveDef = WAVE_DEFS[Math.min(WAVE_DEFS.length - 1, currentWave - 1)];
   const hpPercent = Math.max(0, Math.min(100, (hp / Math.max(1, maxHp)) * 100));
   const qiPercent = Math.max(0, Math.min(100, (qi / Math.max(1, maxQi)) * 100));
   const showJustDodge = Date.now() - justDodgeBannerTimer < 1100;
+  const overdriveReady = qi >= maxQi && !overdriveActive;
 
   return (
     <div className="combat-hud">
-      <div>
+      {/* Left-half invisible touch zone for floating Virtual Joystick */}
+      <div
+        className="mobile-joystick-zone"
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+      >
+        {/* Default resting joystick hint when not touching */}
+        {!joyOrigin && (
+          <div className="joystick-hint-ring">
+            <div className="joystick-hint-knob" />
+            <span className="joystick-hint-text">이동 (드래그)</span>
+          </div>
+        )}
+
+        {/* Active floating joystick ring at user's thumb */}
+        {joyOrigin && (
+          <div
+            className="joystick-base-ring"
+            style={{
+              left: `${joyOrigin.x}px`,
+              top: `${joyOrigin.y}px`,
+            }}
+          >
+            <div
+              className="joystick-thumb-knob"
+              style={{
+                transform: `translate(${joyKnob.dx}px, ${joyKnob.dy}px)`,
+              }}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Top Mobile Compact Bar */}
+      <div className="hud-top-wrapper">
         <div className="hud-top-bar">
           {/* Player Vitals (체력 & 진기 Overdrive) */}
           <div className="hud-vitals">
@@ -39,7 +137,7 @@ export const CombatHUD: React.FC = () => {
               <div className="vital-label">
                 <span>혈기 (體力)</span>
                 <span>
-                  {hp} / {maxHp}
+                  {hp}/{maxHp}
                 </span>
               </div>
               <div className="bar-track">
@@ -50,11 +148,10 @@ export const CombatHUD: React.FC = () => {
             <div className="vital-row">
               <div className="vital-label">
                 <span>
-                  진기 (心法開放){' '}
-                  {overdriveActive ? '· [심법 개방 발동 중!]' : qi >= maxQi ? '· [Space/E 발동 가능!]' : ''}
+                  진기 {overdriveActive ? '· 개방 중!' : overdriveReady ? '· 개방 가능!' : ''}
                 </span>
                 <span>
-                  {qi} / {maxQi}
+                  {qi}/{maxQi}
                 </span>
               </div>
               <div className="bar-track">
@@ -63,7 +160,7 @@ export const CombatHUD: React.FC = () => {
                   style={{
                     width: `${overdriveActive ? 100 : qiPercent}%`,
                     background:
-                      overdriveActive || qi >= maxQi
+                      overdriveActive || overdriveReady
                         ? 'linear-gradient(90deg, #d97724, #ffca3a)'
                         : undefined,
                   }}
@@ -78,32 +175,61 @@ export const CombatHUD: React.FC = () => {
             <div className="wave-timer">{waveTimeRemaining.toFixed(1)}초</div>
           </div>
 
-          {/* Coins, Kills & Primary Weapon Switcher */}
+          {/* Coins, Kills & Weapon Pills */}
           <div className="hud-resources">
             <div className="resource-box">
-              <span className="coin-text">엽전: {coins}냥</span>
-              <span>참살: {kills}명</span>
+              <span className="coin-text">엽전 {coins}냥</span>
+              <span>참살 {kills}</span>
             </div>
             <div className="weapon-switcher">
-              {Object.values(PRIMARY_WEAPONS).map((w, idx) => (
+              {Object.values(PRIMARY_WEAPONS).map((w) => (
                 <button
                   key={w.id}
                   type="button"
                   className={`weapon-btn ${primaryWeaponId === w.id ? 'active' : ''}`}
                   onClick={() => setPrimaryWeapon(w.id)}
                 >
-                  [{idx + 1}] {w.name}
+                  {w.name}
                 </button>
               ))}
+              <button
+                type="button"
+                className={`weapon-btn ${autoAttack ? 'active' : ''}`}
+                onClick={toggleAutoAttack}
+                title="모바일 자동 초식 발도 토글"
+              >
+                {autoAttack ? '자동베기 ON' : '수동베기'}
+              </button>
             </div>
           </div>
+        </div>
+
+        {/* Equipped 3-Slot Auxiliary Martial Arts Pill Strip */}
+        <div className="mobile-skill-strip">
+          {Array.from({ length: MAX_AUX_SLOTS }).map((_, slotIdx) => {
+            const eq = equippedSkills[slotIdx];
+            const def = eq ? AUXILIARY_SKILLS.find((s) => s.id === eq.skillId) : null;
+            if (!eq || !def) {
+              return (
+                <div key={`empty-${slotIdx}`} className="skill-pill empty">
+                  <span>비급 {slotIdx + 1}: 미장착</span>
+                </div>
+              );
+            }
+            return (
+              <div key={eq.skillId} className="skill-pill">
+                <span className="skill-pill-stars">{'★'.repeat(eq.star)}</span>
+                <span className="skill-pill-name">{def.name}</span>
+              </div>
+            );
+          })}
         </div>
 
         {/* Boss HP Bar */}
         {bossName && (
           <div className="boss-bar-container">
             <div className="boss-bar-header">
-              <span>【 강적 출현 】 {bossName}</span>
+              <span>【 강적 】 {bossName}</span>
               <span>
                 {bossHp} / {bossMaxHp}
               </span>
@@ -124,47 +250,42 @@ export const CombatHUD: React.FC = () => {
         {synergyBannerText && <div className="synergy-stamp">{synergyBannerText}</div>}
       </div>
 
-      {/* Bottom Equipped Martial Arts (Max 3 Slots) & Controls */}
-      <div className="hud-bottom-bar">
-        <div className="equipped-skills-row">
-          {Array.from({ length: MAX_AUX_SLOTS }).map((_, slotIdx) => {
-            const eq = equippedSkills[slotIdx];
-            const def = eq ? AUXILIARY_SKILLS.find((s) => s.id === eq.skillId) : null;
-            if (!eq || !def) {
-              return (
-                <div key={`empty-${slotIdx}`} className="skill-slot" style={{ opacity: 0.55 }}>
-                  <div className="skill-slot-header">
-                    <span>비급 슬롯 {slotIdx + 1}</span>
-                    <span>-</span>
-                  </div>
-                  <div className="skill-slot-name">미장착</div>
-                </div>
-              );
-            }
-            return (
-              <div key={eq.skillId} className="skill-slot">
-                <div className="skill-slot-header">
-                  <span>{def.hanja}</span>
-                  <span>{'★'.repeat(eq.star)}</span>
-                </div>
-                <div className="skill-slot-name">
-                  {def.name} {eq.star === 3 ? '(極)' : `(${eq.count}/4)`}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+      {/* Right-Thumb Mobile Action Seal Buttons (경공 흘리기 & 심법 개방) */}
+      <div className="mobile-action-cluster">
+        {/* Overdrive Button (심법 개방) */}
+        <button
+          type="button"
+          className={`mobile-seal-btn overdrive-btn ${
+            overdriveReady ? 'ready-pulse' : ''
+          } ${overdriveActive ? 'active-glow' : ''}`}
+          disabled={!overdriveReady && !overdriveActive}
+          onTouchStart={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            triggerMobileOverdrive();
+          }}
+          onClick={() => triggerMobileOverdrive()}
+        >
+          <span className="seal-hanja">心法</span>
+          <span className="seal-kor">{overdriveActive ? '개방중' : '심법개방'}</span>
+          <span className="seal-sub">{qi}%</span>
+        </button>
 
-        <div className="controls-guide">
-          <div>
-            <strong>[WASD]</strong> 이동 &nbsp;|&nbsp; <strong>[좌클릭]</strong> 주무기 초식 &nbsp;|&nbsp;{' '}
-            <strong>[우클릭 / Shift]</strong> 경공 &amp; 0.15초 흘리기(120px 반격)
-          </div>
-          <div>
-            <strong>[Space / E]</strong> 심법 개방 (진기 100% 시 5초 적 투사체 감속 &amp; 회전 검강) &nbsp;|&nbsp;{' '}
-            <strong>[1/2/3]</strong> 주무기 교체
-          </div>
-        </div>
+        {/* Primary Lightfoot Dash & 0.15s Just Dodge Button (경공 / 흘리기) */}
+        <button
+          type="button"
+          className={`mobile-seal-btn dash-btn ${dashCooldownRatio > 0 ? 'on-cooldown' : ''}`}
+          onTouchStart={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            triggerMobileDash();
+          }}
+          onClick={() => triggerMobileDash()}
+        >
+          <span className="seal-hanja">輕功</span>
+          <span className="seal-kor">경공·흘리기</span>
+          <span className="seal-sub">0.15초 반격</span>
+        </button>
       </div>
     </div>
   );
