@@ -4,6 +4,13 @@ import { AUGMENT_POOL, AugmentDef } from '@/data/augments';
 import { WAVE_DEFS } from '@/data/waves';
 import { SoundSynth } from '@/effects/SoundSynth';
 
+export interface MobileActions {
+  readonly dash: boolean;
+  readonly overdrive: boolean;
+}
+
+const NO_MOBILE_ACTIONS: MobileActions = Object.freeze({ dash: false, overdrive: false });
+
 export interface EquippedSkill {
   skillId: string;
   star: 1 | 2 | 3;
@@ -45,7 +52,6 @@ interface GameStoreState {
 
   primaryWeaponId: string;
   equippedSkills: EquippedSkill[];
-  activeAugments: string[];
   stats: PlayerStats;
 
   // Boss HUD tracking
@@ -66,7 +72,7 @@ interface GameStoreState {
   toggleAutoAttack: () => void;
   triggerMobileDash: () => void;
   triggerMobileOverdrive: () => void;
-  consumeMobileActions: () => { dash: boolean; overdrive: boolean };
+  consumeMobileActions: () => MobileActions;
   syncCombatHud: (
     hp: number,
     maxHp: number,
@@ -147,7 +153,6 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     { skillId: 'fire_palm', star: 1, count: 1 },
     { skillId: 'wind_blade', star: 1, count: 1 },
   ],
-  activeAugments: [],
   stats: { ...INITIAL_STATS },
 
   bossName: null,
@@ -189,8 +194,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   consumeMobileActions: () => {
     const s = get();
+    // Called every frame from the game loop: return a shared object when idle (Zero-GC)
     if (!s.pendingMobileDash && !s.pendingMobileOverdrive) {
-      return { dash: false, overdrive: false };
+      return NO_MOBILE_ACTIONS;
     }
     const res = { dash: s.pendingMobileDash, overdrive: s.pendingMobileOverdrive };
     set({ pendingMobileDash: false, pendingMobileOverdrive: false });
@@ -314,7 +320,6 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       stats: newStats,
       maxHp: newMaxHp,
       hp: newHp,
-      activeAugments: [...state.activeAugments, aug.name],
       hasChosenAugment: true,
     });
   },
@@ -359,7 +364,6 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         { skillId: 'fire_palm', star: 1, count: 1 },
         { skillId: 'wind_blade', star: 1, count: 1 },
       ],
-      activeAugments: [],
       stats: { ...INITIAL_STATS },
       bossName: null,
       bossHp: 0,

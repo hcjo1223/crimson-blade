@@ -65,16 +65,15 @@ interface Pose {
  * textures/transforms on a pre-allocated sprite pool, so it allocates nothing (Zero-GC).
  */
 export class EnemyAnimator {
-  public readonly sheetCanvas: HTMLCanvasElement;
   private readonly frames: Texture[] = []; // [type * FRAMES_PER_TYPE + frame]
   private readonly flashFrames: Texture[] = [];
   private readonly sprites: Sprite[] = [];
   private animTime = 0;
 
   constructor(parentLayer: Container, maxEnemies: number) {
-    this.sheetCanvas = EnemyAnimator.buildSheet();
-    EnemyAnimator.slice(Texture.from(this.sheetCanvas).source, this.frames);
-    const flash = EnemyAnimator.makeSilhouette(this.sheetCanvas, '#fff4ea');
+    const sheet = EnemyAnimator.buildSheet();
+    EnemyAnimator.slice(Texture.from(sheet).source, this.frames);
+    const flash = EnemyAnimator.makeSilhouette(sheet, '#fff4ea');
     EnemyAnimator.slice(Texture.from(flash).source, this.flashFrames);
 
     for (let i = 0; i < maxEnemies; i++) {

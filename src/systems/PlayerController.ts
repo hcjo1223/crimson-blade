@@ -43,7 +43,6 @@ export class PlayerController {
   // Mobile Virtual Joystick analog input (-1..1)
   public joyX = 0;
   public joyY = 0;
-  public isTouchActive = false;
 
   // Mobile action triggers & Auto-Attack toggle (default ON for mobile ergonomics)
   public autoAttackEnabled = true;
@@ -72,10 +71,9 @@ export class PlayerController {
     this.joyY = 0;
   }
 
-  public setJoystickVector(nx: number, ny: number, active: boolean): void {
+  public setJoystickVector(nx: number, ny: number): void {
     this.joyX = nx;
     this.joyY = ny;
-    this.isTouchActive = active;
   }
 
   public requestDash(): void {
