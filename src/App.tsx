@@ -23,6 +23,7 @@ import { SoundSynth } from '@/effects/SoundSynth';
 import { useGameStore } from '@/store/useGameStore';
 import { CombatHUD } from '@/ui/CombatHUD';
 import { TavernOverlay } from '@/ui/TavernOverlay';
+import { PauseOverlay } from '@/ui/PauseOverlay';
 import { TitleOverlay } from '@/ui/TitleOverlay';
 
 const ARENA_WIDTH = 2200;
@@ -147,7 +148,7 @@ export const App: React.FC = () => {
 
       const onUpdate = (dt: number) => {
         const store = useGameStore.getState();
-        if (store.phase !== 'COMBAT') {
+        if (store.phase !== 'COMBAT' || store.paused) {
           return;
         }
 
@@ -192,21 +193,6 @@ export const App: React.FC = () => {
         cameraOffsetX = screenW * 0.5 - player.x * worldScale + shakeX;
         cameraOffsetY = screenH * 0.5 - player.y * worldScale + shakeY;
 
-        // Find nearest enemy angle for mobile Auto-Aim
-        let nearestAngle: number | null = null;
-        let minDistSq = 460 * 460;
-        for (let i = 0; i < enemyAI.maxEnemies; i++) {
-          const e = enemyAI.pool[i];
-          if (!e.active) continue;
-          const dx = e.x - player.x;
-          const dy = e.y - player.y;
-          const dSq = dx * dx + dy * dy;
-          if (dSq < minDistSq) {
-            minDistSq = dSq;
-            nearestAngle = Math.atan2(dy, dx);
-          }
-        }
-
         player.update(
           dt,
           store.stats.moveSpeedMultiplier,
@@ -215,7 +201,6 @@ export const App: React.FC = () => {
           ARENA_HEIGHT,
           cameraOffsetX,
           cameraOffsetY,
-          nearestAngle,
           () => {
             SoundSynth.playDash();
             swordsmanAnimator.triggerDash(player.facingAngle);
@@ -431,7 +416,8 @@ export const App: React.FC = () => {
             store.kills + killsEarned,
             null,
             0,
-            1
+            1,
+            enemyAI.activeCount
           );
           useGameStore.getState().triggerDefeat();
           return;
@@ -449,7 +435,8 @@ export const App: React.FC = () => {
             store.kills + killsEarned,
             null,
             0,
-            1
+            1,
+            enemyAI.activeCount
           );
           useGameStore.getState().completeWave();
           return;
@@ -471,7 +458,8 @@ export const App: React.FC = () => {
             store.kills + killsEarned,
             bossActive ? boss.def.name : null,
             bossActive ? boss.hp : 0,
-            bossActive ? boss.maxHp : 1
+            bossActive ? boss.maxHp : 1,
+            enemyAI.activeCount
           );
         }
       };
@@ -605,7 +593,25 @@ export const App: React.FC = () => {
 
     initPixi();
 
+    // Pause whenever the player can't be looking at the game (app switch, call, notification shade)
+    const pauseForInterruption = () => {
+      player.clearInput();
+      useGameStore.getState().pauseGame();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') pauseForInterruption();
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        const s = useGameStore.getState();
+        if (s.phase === 'COMBAT') {
+          if (s.paused) s.resumeGame();
+          else pauseForInterruption();
+        }
+        return;
+      }
+      if (useGameStore.getState().paused) return;
       player.onKeyDown(e.code);
       if (e.code === 'Digit1') useGameStore.getState().setPrimaryWeapon('crimson_sword');
       if (e.code === 'Digit2') useGameStore.getState().setPrimaryWeapon('heavy_saber');
@@ -616,13 +622,24 @@ export const App: React.FC = () => {
       player.onKeyUp(e.code);
     };
 
+    // Phones fire emulated mouse events after a tap; ignore them so a tap on a button
+    // doesn't turn the swordsman toward the button.
+    let lastTouchTime = -Infinity;
+    const handleTouchStart = () => {
+      lastTouchTime = performance.now();
+    };
+    const isTouchEmulatedMouse = () => performance.now() - lastTouchTime < 1000;
+
     const handleMouseMove = (e: MouseEvent) => {
+      if (isTouchEmulatedMouse()) return;
+      player.mouseAimDirty = true;
       player.mouseScreenX = e.clientX;
       player.mouseScreenY = e.clientY;
       player.hasMouseMoved = true;
     };
 
     const handleMouseDown = (e: MouseEvent) => {
+      if (isTouchEmulatedMouse()) return;
       if (e.button === 0) {
         player.isMouseDown = true;
       } else if (e.button === 2) {
@@ -648,6 +665,10 @@ export const App: React.FC = () => {
     window.addEventListener('mousedown', handleMouseDown);
     window.addEventListener('mouseup', handleMouseUp);
     window.addEventListener('contextmenu', handleContextMenu);
+    window.addEventListener('touchstart', handleTouchStart, { capture: true, passive: true });
+    window.addEventListener('blur', pauseForInterruption);
+    window.addEventListener('pagehide', pauseForInterruption);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       destroyed = true;
@@ -660,6 +681,10 @@ export const App: React.FC = () => {
       window.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('mouseup', handleMouseUp);
       window.removeEventListener('contextmenu', handleContextMenu);
+      window.removeEventListener('touchstart', handleTouchStart, { capture: true });
+      window.removeEventListener('blur', pauseForInterruption);
+      window.removeEventListener('pagehide', pauseForInterruption);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       gameLoop?.stop();
       if (app) {
         app.destroy(true);
@@ -672,6 +697,7 @@ export const App: React.FC = () => {
       <div ref={containerRef} className="game-canvas-container" />
       <TitleOverlay />
       <CombatHUD onJoystickChange={handleJoystickChange} />
+      <PauseOverlay />
       <TavernOverlay />
     </div>
   );

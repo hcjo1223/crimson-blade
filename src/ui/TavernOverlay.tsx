@@ -1,6 +1,7 @@
-import React from 'react';
-import { MAX_AUX_SLOTS, useGameStore } from '@/store/useGameStore';
-import { AUXILIARY_SKILLS } from '@/data/martialArts';
+import React, { useEffect, useState } from 'react';
+import { MAX_AUX_SLOTS, shopPrice, useGameStore } from '@/store/useGameStore';
+import { AUXILIARY_SKILLS, ELEMENT_LABELS } from '@/data/martialArts';
+import { SHOP_ECONOMY } from '@/data/augments';
 
 export const TavernOverlay: React.FC = () => {
   const {
@@ -22,28 +23,45 @@ export const TavernOverlay: React.FC = () => {
     restartGame,
   } = useGameStore();
 
+  // Departing without taking the free augment needs a second tap, so it can't be skipped by accident
+  const [confirmSkip, setConfirmSkip] = useState(false);
+  useEffect(() => {
+    setConfirmSkip(false);
+  }, [phase, currentWave, hasChosenAugment]);
+
   if (phase === 'COMBAT' || phase === 'TITLE') return null;
 
   if (phase === 'VICTORY' || phase === 'DEFEAT') {
     const isVictory = phase === 'VICTORY';
     return (
-      <div className="tavern-overlay">
-        <div className="tavern-paper" style={{ maxWidth: 560, textAlign: 'center' }}>
-          <div className="seal-badge" style={{ display: 'inline-block', marginBottom: 16 }}>
+      <div className="tavern-overlay result-overlay">
+        <div className="tavern-paper result-paper">
+          <div className="seal-badge" style={{ display: 'inline-block' }}>
             {isVictory ? '天魔討伐 · 천하태평' : '血染江湖 · 주화입마'}
           </div>
-          <h1 style={{ fontSize: '2.1rem', marginBottom: 12 }}>
+          <h1>
             {isVictory ? '혈검행(血劍行) 완수!' : '강호에 쓰러지다'}
           </h1>
-          <p style={{ color: '#524c46', marginBottom: 22, lineHeight: 1.6 }}>
+          <p className="result-desc">
             {isVictory
               ? '천마혈존을 베어내고 사파의 포위망을 돌파했습니다. 그대의 검흔은 강호의 전설로 남을 것입니다.'
               : `제${currentWave}장에서 사파의 포위망에 쓰러졌습니다. 운기조식 후 다시 검을 잡으십시오.`}
           </p>
-          <div style={{ marginBottom: 24, fontWeight: 700 }}>
-            도달 장수: 제{currentWave}장 &nbsp;|&nbsp; 총 참살: {kills}명 &nbsp;|&nbsp; 보유 엽전: {coins}냥
-          </div>
-          <button type="button" className="ink-btn crimson" onClick={restartGame}>
+          <dl className="result-stats">
+            <div>
+              <dt>도달 장수</dt>
+              <dd>제{currentWave}장</dd>
+            </div>
+            <div>
+              <dt>총 참살</dt>
+              <dd>{kills}명</dd>
+            </div>
+            <div>
+              <dt>보유 엽전</dt>
+              <dd>{coins}냥</dd>
+            </div>
+          </dl>
+          <button type="button" className="ink-btn crimson result-restart" onClick={restartGame}>
             다시 강호로 출진 (재시작)
           </button>
         </div>
@@ -70,7 +88,7 @@ export const TavernOverlay: React.FC = () => {
         </div>
 
         {/* 1. 3택 1 심법 증강 (Martial Heart Augments) */}
-        <div className="tavern-section">
+        <div className={`tavern-section ${confirmSkip ? 'needs-choice' : ''}`}>
           <div className="tavern-section-title">
             <span>【 운기조식 심법 깨달음 (3택 1 무료 수련) 】</span>
             <span style={{ fontSize: '0.85rem', color: '#b81d13' }}>
@@ -107,11 +125,11 @@ export const TavernOverlay: React.FC = () => {
             <button
               type="button"
               className="ink-btn"
-              disabled={coins < 15}
+              disabled={coins < shopPrice(SHOP_ECONOMY.rerollCost, currentWave)}
               onClick={rerollShop}
               style={{ fontSize: '0.8rem', padding: '5px 12px' }}
             >
-              비급 새로고침 (15냥)
+              비급 새로고침 ({shopPrice(SHOP_ECONOMY.rerollCost, currentWave)}냥)
             </button>
           </div>
           <div className="card-grid">
@@ -120,7 +138,8 @@ export const TavernOverlay: React.FC = () => {
               const isMaxStar = existing?.star === 3;
               // Allow purchase if merging with an owned skill even when 3 slots are full
               const slotsFull = !existing && equippedSkills.length >= MAX_AUX_SLOTS;
-              const canBuy = coins >= skill.cost && !isMaxStar && !slotsFull;
+              const price = shopPrice(skill.cost, currentWave);
+              const canBuy = coins >= price && !isMaxStar && !slotsFull;
 
               return (
                 <div key={skill.id} className="martial-card">
@@ -130,7 +149,7 @@ export const TavernOverlay: React.FC = () => {
                         {skill.name} {existing ? `(보유 ★${existing.star} · ${existing.count}/4)` : ''}
                       </span>
                       <span className="card-hanja">
-                        {skill.hanja} · {skill.element}
+                        {skill.hanja} · {ELEMENT_LABELS[skill.element]}
                       </span>
                     </div>
                     <p className="card-desc">{skill.description}</p>
@@ -149,8 +168,8 @@ export const TavernOverlay: React.FC = () => {
                       : slotsFull
                       ? `보조 슬롯(${MAX_AUX_SLOTS}개) 가득 참`
                       : existing
-                      ? `합성 수련 (${skill.cost}냥)`
-                      : `비급 전수 (${skill.cost}냥)`}
+                      ? `합성 수련 (${price}냥)`
+                      : `비급 전수 (${price}냥)`}
                   </button>
                 </div>
               );
@@ -164,10 +183,11 @@ export const TavernOverlay: React.FC = () => {
             <button
               type="button"
               className="ink-btn"
-              disabled={coins < 20 || hp >= maxHp}
+              disabled={coins < shopPrice(SHOP_ECONOMY.meditateCost, currentWave) || hp >= maxHp}
               onClick={meditateHeal}
             >
-              운기조식 체력 40% 회복 (20냥)
+              운기조식 체력 {Math.round(SHOP_ECONOMY.meditateHealRatio * 100)}% 회복 (
+              {shopPrice(SHOP_ECONOMY.meditateCost, currentWave)}냥)
             </button>
             <span className="tavern-slot-summary">
               장착 슬롯 ({equippedSkills.length}/{MAX_AUX_SLOTS}):{' '}
@@ -180,8 +200,20 @@ export const TavernOverlay: React.FC = () => {
             </span>
           </div>
 
-          <button type="button" className="ink-btn crimson" onClick={startNextWave}>
-            제{currentWave + 1}장 출진 (出陣) →
+          <button
+            type="button"
+            className={`ink-btn crimson ${confirmSkip ? 'confirm-skip' : ''}`}
+            onClick={() => {
+              if (!hasChosenAugment && !confirmSkip) {
+                setConfirmSkip(true);
+                return;
+              }
+              startNextWave();
+            }}
+          >
+            {confirmSkip
+              ? '심법 미선택 · 그래도 출진 →'
+              : `제${currentWave + 1}장 출진 (出陣) →`}
           </button>
         </div>
       </div>

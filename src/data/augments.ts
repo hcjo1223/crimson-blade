@@ -13,7 +13,17 @@ export interface AugmentDef {
     | 'critChance'
     | 'vampirism';
   value: number;
+  /** How many times this augment can be taken in one run. */
+  maxStacks: number;
 }
+
+/** Tavern prices. Everything scales by (1 + priceGrowthPerWave × (wave − 1)) so coins stay meaningful late. */
+export const SHOP_ECONOMY = {
+  rerollCost: 15,
+  meditateCost: 20,
+  meditateHealRatio: 0.4,
+  priceGrowthPerWave: 0.12,
+};
 
 export const AUGMENT_POOL: AugmentDef[] = [
   {
@@ -23,6 +33,7 @@ export const AUGMENT_POOL: AugmentDef[] = [
     description: '모든 무공의 피해량이 +25% 증가합니다.',
     statKey: 'attackMultiplier',
     value: 0.25,
+    maxStacks: 2,
   },
   {
     id: 'aug_swift_blade',
@@ -31,6 +42,7 @@ export const AUGMENT_POOL: AugmentDef[] = [
     description: '공격 및 무공 시전 속도가 +20% 빨라집니다.',
     statKey: 'attackSpeedMultiplier',
     value: 0.2,
+    maxStacks: 2,
   },
   {
     id: 'aug_feather_step',
@@ -39,6 +51,7 @@ export const AUGMENT_POOL: AugmentDef[] = [
     description: '이동 속도가 +18% 증가하고 경공 재사용 대기시간이 감소합니다.',
     statKey: 'moveSpeedMultiplier',
     value: 0.18,
+    maxStacks: 2,
   },
   {
     id: 'aug_iron_body',
@@ -47,6 +60,7 @@ export const AUGMENT_POOL: AugmentDef[] = [
     description: '최대 체력이 +45 증가하고 즉시 체력을 회복합니다.',
     statKey: 'maxHpBonus',
     value: 45,
+    maxStacks: 2,
   },
   {
     id: 'aug_shadow_dash',
@@ -55,6 +69,7 @@ export const AUGMENT_POOL: AugmentDef[] = [
     description: '경공(대시) 쿨타임이 25% 감소합니다.',
     statKey: 'dashCooldownMultiplier',
     value: 0.25,
+    maxStacks: 2,
   },
   {
     id: 'aug_five_elements',
@@ -63,6 +78,7 @@ export const AUGMENT_POOL: AugmentDef[] = [
     description: '화풍폭·빙뇌쇄 등 오행 상생 연쇄 폭발 피해가 +45% 증가합니다.',
     statKey: 'synergyDamageMultiplier',
     value: 0.45,
+    maxStacks: 2,
   },
   {
     id: 'aug_mind_eye',
@@ -71,14 +87,16 @@ export const AUGMENT_POOL: AugmentDef[] = [
     description: '치명타 확률이 +15% 증가합니다 (치명타 시 1.8배 피해).',
     statKey: 'critChance',
     value: 0.15,
+    maxStacks: 2,
   },
   {
     id: 'aug_blood_drain',
     name: '흡성대법',
     hanja: '吸星大法',
-    description: '적을 처치할 때마다 체력을 2씩 흡수합니다.',
+    description: '적을 처치할 때마다 체력을 1씩 흡수합니다.',
     statKey: 'vampirism',
-    value: 2,
+    value: 1,
+    maxStacks: 1,
   },
   {
     id: 'aug_heavenly_demon_qi',
@@ -87,6 +105,7 @@ export const AUGMENT_POOL: AugmentDef[] = [
     description: '모든 공격력이 +35% 대폭 상승합니다.',
     statKey: 'attackMultiplier',
     value: 0.35,
+    maxStacks: 1,
   },
   {
     id: 'aug_flowing_water',
@@ -95,5 +114,6 @@ export const AUGMENT_POOL: AugmentDef[] = [
     description: '공격 속도가 +25% 증가합니다.',
     statKey: 'attackSpeedMultiplier',
     value: 0.25,
+    maxStacks: 2,
   },
 ];

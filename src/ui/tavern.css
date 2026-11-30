@@ -168,6 +168,21 @@ html,
   color: var(--crimson-seal);
 }
 
+/* Timer ran out: every remaining enemy must fall before the tavern opens */
+.wave-timer.mopup {
+  animation: mopupPulse 0.9s ease-in-out infinite alternate;
+  white-space: nowrap;
+}
+
+@keyframes mopupPulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.55;
+  }
+}
+
 .hud-resources {
   pointer-events: auto;
   display: flex;
@@ -191,39 +206,47 @@ html,
   color: #f4b942;
 }
 
-/* Second HUD row: equipped martial arts (left) + weapon / auto toggle (right) */
+/* Second HUD row: equipped martial arts */
 .hud-sub-row {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: flex-start;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.weapon-switcher {
+/* Pause button sits left of the wave banner */
+.hud-wave-row {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.hud-pause-btn {
+  flex: 0 0 auto;
+  width: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(26, 24, 23, 0.88);
+  border: 2px solid var(--ink-black);
+  box-shadow: 2px 2px 0 var(--ink-black);
+  cursor: pointer;
+  touch-action: manipulation;
   pointer-events: auto;
 }
 
-.weapon-btn {
-  background: rgba(242, 236, 225, 0.92);
-  border: 1.5px solid var(--ink-black);
-  color: var(--ink-black);
-  padding: 6px 10px;
-  font-family: inherit;
-  font-weight: 900;
-  font-size: 0.74rem;
-  cursor: pointer;
-  border-radius: 2px;
+/* Two vertical bars drawn with borders, no icon asset */
+.hud-pause-btn > span {
+  width: 12px;
+  height: 16px;
+  border-left: 4px solid var(--hanji-bg);
+  border-right: 4px solid var(--hanji-bg);
 }
 
-.weapon-btn.active {
+.hud-pause-btn:active {
   background: var(--crimson-seal);
-  color: #fff;
-  border-color: #fff;
 }
 
 /* Compact 3-Slot Auxiliary Skill Strip */
@@ -343,7 +366,7 @@ html,
   position: absolute;
   left: 0;
   bottom: 0;
-  width: 55vw;
+  width: min(55vw, calc(100vw - 210px));
   height: 68dvh;
   pointer-events: auto;
   touch-action: none;
@@ -418,6 +441,8 @@ html,
 }
 
 .mobile-seal-btn {
+  position: relative;
+  overflow: hidden;
   border-radius: 50%;
   font-family: inherit;
   display: flex;
@@ -443,8 +468,37 @@ html,
 }
 
 .dash-btn.on-cooldown {
-  opacity: 0.55;
-  filter: grayscale(0.5);
+  filter: grayscale(0.35);
+}
+
+/* Remaining dash cooldown: dark wedge from 12 o'clock that shrinks clockwise as --cd goes 1 -> 0 */
+.seal-cooldown {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(rgba(10, 8, 8, 0.62) calc(var(--cd, 0) * 360deg), transparent 0);
+  pointer-events: none;
+}
+
+.seal-hanja,
+.seal-kor,
+.seal-sub,
+.seal-key {
+  position: relative;
+  z-index: 1;
+}
+
+/* Keyboard hint, only shown with a mouse (see the pointer: fine block) */
+.seal-key {
+  display: none;
+  order: 4;
+  margin-top: 2px;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.4;
 }
 
 .overdrive-btn {
@@ -485,13 +539,13 @@ html,
 }
 
 .seal-kor {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 900;
   margin-top: 2px;
 }
 
 .seal-sub {
-  font-size: 0.62rem;
+  font-size: 0.75rem;
   opacity: 0.88;
   margin-top: 1px;
 }
@@ -707,6 +761,9 @@ html,
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .vital-hanja {
+    display: none;
+  }
   .hud-resources {
     flex: 0 1 auto;
     min-width: 0;
@@ -734,13 +791,12 @@ html,
     padding: 4px 8px;
     font-size: 0.72rem;
   }
-  /* Sub row stacks into two full-width, evenly split rows */
+  /* Skill pills split the full width evenly */
   .hud-sub-row {
     flex-direction: column;
     align-items: stretch;
   }
-  .mobile-skill-strip,
-  .weapon-switcher {
+  .mobile-skill-strip {
     flex-wrap: nowrap;
     gap: 4px;
   }
@@ -757,13 +813,13 @@ html,
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .weapon-btn {
-    flex: 1 1 0;
+  .hud-pause-btn {
+    width: 40px;
+    min-height: 40px;
+  }
+  .hud-wave-banner {
+    flex: 1 1 auto;
     min-width: 0;
-    padding: 6px 2px;
-    font-size: 0.68rem;
-    white-space: nowrap;
-    text-align: center;
   }
   .just-dodge-stamp {
     font-size: 0.88rem;
@@ -1149,6 +1205,40 @@ html,
   margin-top: 1px;
 }
 
+.title-weapon-desc {
+  width: min(340px, 88vw);
+  min-height: 2.9em;
+  margin: 0;
+  padding: 6px 10px;
+  background: rgba(242, 236, 225, 0.9);
+  border: 1.5px solid #1a1817;
+  color: #2a2523;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  text-align: center;
+  word-break: keep-all;
+}
+
+.title-mute-btn {
+  align-self: flex-end;
+  margin-right: max(16px, env(safe-area-inset-right));
+  min-height: 36px;
+  padding: 6px 12px;
+  background: rgba(26, 24, 23, 0.82);
+  border: 1.5px solid #f2ece1;
+  color: #f2ece1;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.title-mute-btn[aria-pressed='false'] {
+  color: #ffb3ab;
+  border-color: #ffb3ab;
+}
+
 .title-start-btn {
   width: min(340px, 88vw);
   background: linear-gradient(90deg, #8f140c 0%, #c82217 50%, #8f140c 100%);
@@ -1199,5 +1289,400 @@ html,
     box-shadow:
       0 10px 28px rgba(0, 0, 0, 0.85),
       0 0 26px rgba(224, 50, 38, 0.9);
+  }
+}
+
+/* =========================================================================
+   Pause menu (運氣調息) & run result card: centered cards, also on phones
+   ========================================================================= */
+.tavern-overlay.pause-overlay,
+.tavern-overlay.result-overlay {
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  align-items: center;
+}
+
+.tavern-paper.pause-paper,
+.tavern-paper.result-paper {
+  height: auto;
+  max-height: calc(100dvh - 32px);
+  border: 3px solid var(--ink-black);
+  box-shadow: 6px 6px 0 rgba(0, 0, 0, 0.75);
+  word-break: keep-all;
+}
+
+.tavern-paper.pause-paper {
+  max-width: 420px;
+  padding: 18px 16px;
+}
+
+.pause-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.pause-header h1 {
+  font-size: 1.4rem;
+  font-weight: 900;
+}
+
+.ink-btn.crimson.pause-resume {
+  width: 100%;
+  min-height: 52px;
+  margin-bottom: 18px;
+  font-size: 1.05rem;
+}
+
+.pause-section-title {
+  font-size: 0.86rem;
+  font-weight: 900;
+  margin-bottom: 8px;
+}
+
+.pause-weapons {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.pause-weapon {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-height: 56px;
+  padding: 9px 12px;
+  text-align: left;
+  background: var(--hanji-card);
+  border: 2px solid var(--ink-black);
+  box-shadow: 2px 2px 0 var(--ink-black);
+  font-family: inherit;
+  color: var(--ink-black);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pause-weapon.active {
+  background: var(--crimson-seal);
+  color: #fff;
+}
+
+.pause-weapon-name {
+  font-size: 0.98rem;
+  font-weight: 900;
+}
+
+.pause-weapon-hanja {
+  font-size: 0.78rem;
+  font-weight: 700;
+  opacity: 0.8;
+}
+
+.pause-weapon-desc {
+  font-size: 0.8rem;
+  line-height: 1.4;
+  opacity: 0.85;
+}
+
+.pause-toggle {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--hanji-card);
+  border: 2px solid var(--ink-black);
+  font-family: inherit;
+  font-weight: 900;
+  font-size: 0.95rem;
+  color: var(--ink-black);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pause-toggle-state {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  text-align: right;
+}
+
+.pause-toggle.on .pause-toggle-state {
+  color: var(--crimson-seal);
+}
+
+.pause-toggle + .pause-toggle {
+  margin-top: 8px;
+}
+
+/* Run result (victory / defeat) */
+.tavern-paper.result-paper {
+  max-width: 560px;
+  padding: 24px 20px;
+  text-align: center;
+}
+
+.result-paper h1 {
+  font-size: 2.1rem;
+  margin: 14px 0 12px;
+}
+
+.result-desc {
+  color: #524c46;
+  margin-bottom: 18px;
+  line-height: 1.6;
+}
+
+.result-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0 0 22px;
+}
+
+.result-stats > div {
+  background: var(--hanji-card);
+  border: 2px solid var(--ink-black);
+  padding: 8px 4px;
+}
+
+.result-stats dt {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.result-stats dd {
+  font-size: 1.15rem;
+  font-weight: 900;
+  margin: 2px 0 0;
+}
+
+.ink-btn.crimson.result-restart {
+  width: 100%;
+  min-height: 52px;
+}
+
+@media (max-width: 680px) {
+  .result-paper h1 {
+    font-size: 1.6rem;
+  }
+}
+
+/* Tavern: free augment not chosen yet, so the depart button asks once before skipping it */
+.ink-btn.crimson.confirm-skip {
+  background: #7a110a;
+  outline: 3px solid #ffca3a;
+  outline-offset: -6px;
+}
+
+.tavern-section.needs-choice {
+  outline: 2px dashed var(--crimson-seal);
+  outline-offset: 4px;
+}
+
+/* =========================================================================
+   Phone landscape: one compact top row so the arena keeps most of the height
+   ========================================================================= */
+@media (orientation: landscape) and (max-height: 520px) {
+  .combat-hud {
+    padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+  .hud-top-wrapper {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 6px 10px;
+  }
+  /* Hero, skills and resources share one row */
+  .hud-top-bar {
+    display: contents;
+  }
+  .hud-hero-left {
+    order: 0;
+    flex: 0 1 auto;
+    gap: 6px;
+  }
+  .hud-sub-row {
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-direction: row;
+    justify-content: center;
+    align-items: flex-start;
+  }
+  .hud-resources {
+    order: 2;
+    flex: 0 0 auto;
+    max-width: none;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .boss-bar-container {
+    order: 3;
+    margin: 0 auto;
+  }
+  .hero-portrait-medallion {
+    width: 40px;
+    height: 40px;
+  }
+  .hud-vitals {
+    min-width: 140px;
+    max-width: 180px;
+    padding: 4px 8px;
+  }
+  .vital-row {
+    margin-bottom: 3px;
+  }
+  .vital-label {
+    font-size: 0.68rem;
+    margin-bottom: 2px;
+    white-space: nowrap;
+  }
+  .bar-track {
+    height: 6px;
+  }
+  .hud-pause-btn {
+    width: 38px;
+    min-height: 38px;
+  }
+  .hud-wave-banner {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 3px 8px;
+    box-shadow: 2px 2px 0 var(--ink-black);
+  }
+  .wave-title {
+    font-size: 0.7rem;
+  }
+  .wave-timer {
+    font-size: 0.95rem;
+  }
+  .resource-box {
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    padding: 3px 8px;
+    font-size: 0.7rem;
+  }
+  .mobile-skill-strip {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .skill-pill {
+    flex: 0 1 auto;
+    padding: 3px 8px;
+    font-size: 0.7rem;
+    white-space: nowrap;
+  }
+  .center-banner {
+    top: 24%;
+  }
+  .joystick-hint-ring {
+    width: 88px;
+    height: 88px;
+    left: max(18px, env(safe-area-inset-left));
+    bottom: max(14px, env(safe-area-inset-bottom));
+  }
+  .joystick-hint-knob {
+    width: 34px;
+    height: 34px;
+  }
+  .mobile-action-cluster {
+    bottom: max(12px, env(safe-area-inset-bottom));
+    gap: 10px;
+  }
+  .dash-btn {
+    width: 74px;
+    height: 74px;
+  }
+  .overdrive-btn {
+    width: 58px;
+    height: 58px;
+  }
+  .tavern-paper.pause-paper {
+    max-width: 640px;
+    padding: 12px 14px;
+  }
+  .pause-header {
+    margin-bottom: 8px;
+  }
+  .ink-btn.crimson.pause-resume {
+    min-height: 46px;
+    margin-bottom: 10px;
+  }
+  .pause-weapons {
+    flex-direction: row;
+    margin-bottom: 10px;
+  }
+  .pause-weapon {
+    flex: 1 1 0;
+    min-height: 48px;
+    justify-content: center;
+  }
+  .pause-weapon-desc {
+    display: none;
+  }
+  .pause-toggle {
+    min-height: 44px;
+    display: inline-flex;
+    width: calc(50% - 4px);
+    vertical-align: top;
+  }
+  .pause-toggle + .pause-toggle {
+    margin-top: 0;
+    margin-left: 8px;
+  }
+  .pause-toggle-state {
+    font-size: 0.75rem;
+  }
+  .result-paper h1 {
+    font-size: 1.5rem;
+    margin: 8px 0;
+  }
+  .result-desc {
+    margin-bottom: 10px;
+  }
+  .result-stats {
+    margin-bottom: 12px;
+  }
+}
+
+/* =========================================================================
+   Minimum readable text on phones (12px) for HUD and tavern labels
+   ========================================================================= */
+@media (max-width: 680px), (orientation: landscape) and (max-height: 520px) {
+  .vital-label,
+  .wave-title,
+  .resource-box,
+  .skill-pill,
+  .joystick-hint-text,
+  .card-hanja,
+  .tavern-title-block p,
+  .tavern-slot-summary {
+    font-size: 0.75rem;
+  }
+}
+
+/* =========================================================================
+   Mouse & keyboard: no touch joystick hint; seal buttons show their keys
+   ========================================================================= */
+@media (hover: hover) and (pointer: fine) {
+  .joystick-hint-ring {
+    display: none;
+  }
+  .seal-sub {
+    display: none;
+  }
+  .seal-key {
+    display: block;
   }
 }

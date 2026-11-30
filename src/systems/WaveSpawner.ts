@@ -45,7 +45,8 @@ export class WaveSpawner {
 
   /**
    * Updates wave timer and spawns enemy clusters around the player's viewport perimeter.
-   * Returns true when the wave is cleared.
+   * Returns true when the wave is cleared: the timer has run out (or the boss is down) AND
+   * every remaining enemy has been defeated (잔당 소탕). Spawning stops near the end of the timer.
    */
   public update(
     dt: number,
@@ -63,18 +64,14 @@ export class WaveSpawner {
       this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, clusterSize);
     }
 
-    // If this is a boss wave, clear when boss dies or timer ends with boss dead
+    // Boss wave: once the boss falls, stop reinforcements and move to the mop-up phase
     if (this.currentWaveDef.bossId) {
-      if (this.activeBoss && !this.activeBoss.active) {
-        return true;
-      }
-      if (this.timeRemaining <= 0 && (!this.activeBoss || !this.activeBoss.active)) {
-        return true;
-      }
-      return false;
+      const bossDown = !this.activeBoss || !this.activeBoss.active;
+      if (!bossDown) return false;
+      if (this.timeRemaining > 0) this.timeRemaining = 0;
     }
 
-    return this.timeRemaining <= 0;
+    return this.timeRemaining <= 0 && enemyAI.activeCount === 0;
   }
 
   private spawnCluster(
