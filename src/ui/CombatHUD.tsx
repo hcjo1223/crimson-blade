@@ -1,6 +1,6 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { MAX_AUX_SLOTS, useGameStore } from '@/store/useGameStore';
-import { AUXILIARY_SKILLS, PRIMARY_WEAPONS } from '@/data/martialArts';
+import { AUXILIARY_SKILLS } from '@/data/martialArts';
 import { WAVE_DEFS } from '@/data/waves';
 
 export interface JoystickVectorCallback {
@@ -14,6 +14,7 @@ interface CombatHUDProps {
 export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
   const {
     phase,
+    paused,
     currentWave,
     waveTimeRemaining,
     hp,
@@ -22,18 +23,15 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
     maxQi,
     overdriveActive,
     dashCooldownRatio,
-    autoAttack,
     coins,
     kills,
-    primaryWeaponId,
     equippedSkills,
     bossName,
     bossHp,
     bossMaxHp,
     justDodgeBannerTimer,
     synergyBannerText,
-    setPrimaryWeapon,
-    toggleAutoAttack,
+    pauseGame,
     triggerMobileDash,
     triggerMobileOverdrive,
   } = useGameStore();
@@ -42,6 +40,15 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
   const [joyOrigin, setJoyOrigin] = useState<{ x: number; y: number } | null>(null);
   const [joyKnob, setJoyKnob] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const MAX_JOY_RADIUS = 54;
+
+  // Drop an in-progress joystick drag when the game pauses, so movement doesn't resume on its own
+  useEffect(() => {
+    if (!paused || joyTouchIdRef.current === null) return;
+    joyTouchIdRef.current = null;
+    setJoyOrigin(null);
+    setJoyKnob({ dx: 0, dy: 0 });
+    onJoystickChange(0, 0);
+  }, [paused, onJoystickChange]);
 
   if (phase === 'TITLE') return null;
 
@@ -144,7 +151,9 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
             <div className="hud-vitals">
               <div className="vital-row">
                 <div className="vital-label">
-                  <span>혈기(體力)</span>
+                  <span>
+                    혈기<span className="vital-hanja">(體力)</span>
+                  </span>
                   <span>
                     {hp}/{maxHp}
                   </span>
@@ -179,11 +188,21 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
             </div>
           </div>
 
-          {/* Right: Wave Box + Resources */}
+          {/* Right: Pause + Wave Box + Resources */}
           <div className="hud-resources">
-            <div className="hud-wave-banner">
-              <div className="wave-title">{waveDef.title}</div>
-              <div className="wave-timer">{waveTimeRemaining.toFixed(1)}초</div>
+            <div className="hud-wave-row">
+              <button
+                type="button"
+                className="hud-pause-btn"
+                aria-label="일시정지"
+                onClick={() => pauseGame()}
+              >
+                <span aria-hidden="true" />
+              </button>
+              <div className="hud-wave-banner">
+                <div className="wave-title">{waveDef.title}</div>
+                <div className="wave-timer">{waveTimeRemaining.toFixed(1)}초</div>
+              </div>
             </div>
 
             <div className="resource-box">
@@ -193,7 +212,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
           </div>
         </div>
 
-        {/* Second row: equipped martial arts (left) + weapon / auto-attack switch (right) */}
+        {/* Second row: equipped martial arts */}
         <div className="hud-sub-row">
           {/* Equipped 3-Slot Auxiliary Martial Arts Pill Strip */}
           <div className="mobile-skill-strip">
@@ -214,27 +233,6 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
                 </div>
               );
             })}
-          </div>
-
-          {/* Primary weapon & auto-attack toggle */}
-          <div className="weapon-switcher">
-            {Object.values(PRIMARY_WEAPONS).map((w) => (
-              <button
-                key={w.id}
-                type="button"
-                className={`weapon-btn ${primaryWeaponId === w.id ? 'active' : ''}`}
-                onClick={() => setPrimaryWeapon(w.id)}
-              >
-                {w.name}
-              </button>
-            ))}
-            <button
-              type="button"
-              className={`weapon-btn ${autoAttack ? 'active' : ''}`}
-              onClick={toggleAutoAttack}
-            >
-              {autoAttack ? '자동베기 ON' : '수동베기'}
-            </button>
           </div>
         </div>
 

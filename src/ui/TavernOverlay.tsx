@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { MAX_AUX_SLOTS, useGameStore } from '@/store/useGameStore';
-import { AUXILIARY_SKILLS } from '@/data/martialArts';
+import { AUXILIARY_SKILLS, ELEMENT_LABELS } from '@/data/martialArts';
 
 export const TavernOverlay: React.FC = () => {
   const {
@@ -22,28 +22,45 @@ export const TavernOverlay: React.FC = () => {
     restartGame,
   } = useGameStore();
 
+  // Departing without taking the free augment needs a second tap, so it can't be skipped by accident
+  const [confirmSkip, setConfirmSkip] = useState(false);
+  useEffect(() => {
+    setConfirmSkip(false);
+  }, [phase, currentWave, hasChosenAugment]);
+
   if (phase === 'COMBAT' || phase === 'TITLE') return null;
 
   if (phase === 'VICTORY' || phase === 'DEFEAT') {
     const isVictory = phase === 'VICTORY';
     return (
-      <div className="tavern-overlay">
-        <div className="tavern-paper" style={{ maxWidth: 560, textAlign: 'center' }}>
-          <div className="seal-badge" style={{ display: 'inline-block', marginBottom: 16 }}>
+      <div className="tavern-overlay result-overlay">
+        <div className="tavern-paper result-paper">
+          <div className="seal-badge" style={{ display: 'inline-block' }}>
             {isVictory ? '天魔討伐 · 천하태평' : '血染江湖 · 주화입마'}
           </div>
-          <h1 style={{ fontSize: '2.1rem', marginBottom: 12 }}>
+          <h1>
             {isVictory ? '혈검행(血劍行) 완수!' : '강호에 쓰러지다'}
           </h1>
-          <p style={{ color: '#524c46', marginBottom: 22, lineHeight: 1.6 }}>
+          <p className="result-desc">
             {isVictory
               ? '천마혈존을 베어내고 사파의 포위망을 돌파했습니다. 그대의 검흔은 강호의 전설로 남을 것입니다.'
               : `제${currentWave}장에서 사파의 포위망에 쓰러졌습니다. 운기조식 후 다시 검을 잡으십시오.`}
           </p>
-          <div style={{ marginBottom: 24, fontWeight: 700 }}>
-            도달 장수: 제{currentWave}장 &nbsp;|&nbsp; 총 참살: {kills}명 &nbsp;|&nbsp; 보유 엽전: {coins}냥
-          </div>
-          <button type="button" className="ink-btn crimson" onClick={restartGame}>
+          <dl className="result-stats">
+            <div>
+              <dt>도달 장수</dt>
+              <dd>제{currentWave}장</dd>
+            </div>
+            <div>
+              <dt>총 참살</dt>
+              <dd>{kills}명</dd>
+            </div>
+            <div>
+              <dt>보유 엽전</dt>
+              <dd>{coins}냥</dd>
+            </div>
+          </dl>
+          <button type="button" className="ink-btn crimson result-restart" onClick={restartGame}>
             다시 강호로 출진 (재시작)
           </button>
         </div>
@@ -70,7 +87,7 @@ export const TavernOverlay: React.FC = () => {
         </div>
 
         {/* 1. 3택 1 심법 증강 (Martial Heart Augments) */}
-        <div className="tavern-section">
+        <div className={`tavern-section ${confirmSkip ? 'needs-choice' : ''}`}>
           <div className="tavern-section-title">
             <span>【 운기조식 심법 깨달음 (3택 1 무료 수련) 】</span>
             <span style={{ fontSize: '0.85rem', color: '#b81d13' }}>
@@ -130,7 +147,7 @@ export const TavernOverlay: React.FC = () => {
                         {skill.name} {existing ? `(보유 ★${existing.star} · ${existing.count}/4)` : ''}
                       </span>
                       <span className="card-hanja">
-                        {skill.hanja} · {skill.element}
+                        {skill.hanja} · {ELEMENT_LABELS[skill.element]}
                       </span>
                     </div>
                     <p className="card-desc">{skill.description}</p>
@@ -180,8 +197,20 @@ export const TavernOverlay: React.FC = () => {
             </span>
           </div>
 
-          <button type="button" className="ink-btn crimson" onClick={startNextWave}>
-            제{currentWave + 1}장 출진 (出陣) →
+          <button
+            type="button"
+            className={`ink-btn crimson ${confirmSkip ? 'confirm-skip' : ''}`}
+            onClick={() => {
+              if (!hasChosenAugment && !confirmSkip) {
+                setConfirmSkip(true);
+                return;
+              }
+              startNextWave();
+            }}
+          >
+            {confirmSkip
+              ? '심법 미선택 · 그래도 출진 →'
+              : `제${currentWave + 1}장 출진 (出陣) →`}
           </button>
         </div>
       </div>

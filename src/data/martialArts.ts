@@ -1,5 +1,14 @@
 export type ElementType = 'NONE' | 'BURN' | 'WIND' | 'CHILL' | 'THUNDER';
 
+/** Player-facing element names (UI shows these instead of the raw enum). */
+export const ELEMENT_LABELS: Record<ElementType, string> = {
+  NONE: '무속성',
+  BURN: '화(火)',
+  WIND: '풍(風)',
+  CHILL: '빙(氷)',
+  THUNDER: '뇌(雷)',
+};
+
 /**
  * Visual archetype of an auxiliary martial art (무공 이펙트 종류).
  * `effects/MartialArtFX.ts` maps each kind to its own procedural ink-wash rendering.
@@ -88,7 +97,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     name: '열화장',
     hanja: '烈火掌',
     element: 'BURN',
-    description: '적에게 화염 장력을 날려 내상(BURN)을 입힙니다.',
+    description: '적에게 화염 장력을 날려 내상(內傷)을 입힙니다.',
     evolutionDesc: '★3 초식 진화: 거대한 삼매진화 화염구를 3연발로 방출하며 관통합니다.',
     cooldown: 1.35,
     damage: 45,
@@ -105,7 +114,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     name: '홍련검화',
     hanja: '紅蓮劍花',
     element: 'BURN',
-    description: '주변에 폭발하는 붉은 연꽃 화염을 피워 내상(BURN)을 부여합니다.',
+    description: '주변에 폭발하는 붉은 연꽃 화염을 피워 내상(內傷)을 부여합니다.',
     evolutionDesc: '★3 초식 진화: 반경이 40% 확대되고 이중 홍련 화염진이 연속 폭발합니다.',
     cooldown: 2.5,
     damage: 75,
@@ -156,7 +165,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     name: '빙백은침',
     hanja: '氷魄銀針',
     element: 'CHILL',
-    description: '차갑게 얼어붙는 은침을 흩뿌려 결빙(CHILL) 둔화를 부여합니다.',
+    description: '차갑게 얼어붙는 은침을 흩뿌려 결빙(結氷) 둔화를 부여합니다.',
     evolutionDesc: '★3 초식 진화: 6발의 만년한빙 침이 적들을 꿰뚫으며 즉시 동결시킵니다.',
     cooldown: 1.45,
     damage: 30,
@@ -173,7 +182,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     name: '현빙진기',
     hanja: '玄氷眞氣',
     element: 'CHILL',
-    description: '한기를 폭발시켜 주변 적들을 결빙(CHILL) 상태로 만듭니다.',
+    description: '한기를 폭발시켜 주변 적들을 결빙(結氷) 상태로 만듭니다.',
     evolutionDesc: '★3 초식 진화: 극한의 한빙 영역이 넓게 퍼지며 적의 발을 묶습니다.',
     cooldown: 2.8,
     damage: 58,
@@ -190,7 +199,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     name: '벽력섬',
     hanja: '霹靂閃',
     element: 'THUNDER',
-    description: '적에게 뇌전(THUNDER)을 날려 빙뢰파쇄·뇌화폭렬을 일으킵니다.',
+    description: '적에게 뇌전(雷電)을 날려 빙뢰파쇄·뇌화폭렬을 일으킵니다.',
     evolutionDesc: '★3 초식 진화: 천둥 벼락이 다수의 적을 연쇄 관통하며 감전시킵니다.',
     cooldown: 1.7,
     damage: 54,
@@ -266,7 +275,7 @@ export const SYNERGY_RULES: SynergyRule[] = [
     bonusMultiplier: 2.1,
     aoeRadius: 150,
     color: 0xd94814,
-    description: 'BURN + WIND: 반경 150px 화염 폭발 피해 및 범위 내 모든 적에게 내상(BURN) 전이!',
+    description: 'BURN + WIND: 반경 150px 화염 폭발 피해 및 범위 내 모든 적에게 내상(內傷) 전이!',
   },
   {
     id: 'ice_thunder_shatter',
@@ -299,6 +308,6 @@ export const SYNERGY_RULES: SynergyRule[] = [
     bonusMultiplier: 1.85,
     aoeRadius: 170,
     color: 0x3a86ff,
-    description: 'CHILL + WIND: 전방 부채꼴 냉기 돌풍 방출 및 결빙(CHILL) 지속시간 초기화!',
+    description: 'CHILL + WIND: 전방 부채꼴 냉기 돌풍 방출 및 결빙(結氷) 지속시간 초기화!',
   },
 ];

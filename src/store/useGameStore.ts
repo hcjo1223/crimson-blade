@@ -34,6 +34,8 @@ export const MAX_AUX_SLOTS = 3;
 
 interface GameStoreState {
   phase: GamePhase;
+  /** Combat is frozen (pause menu open, or the app lost focus). Only meaningful during COMBAT. */
+  paused: boolean;
   currentWave: number;
   waveTimeRemaining: number;
   hp: number;
@@ -68,6 +70,8 @@ interface GameStoreState {
 
   // Actions
   startGameFromTitle: () => void;
+  pauseGame: () => void;
+  resumeGame: () => void;
   setPrimaryWeapon: (weaponId: string) => void;
   toggleAutoAttack: () => void;
   triggerMobileDash: () => void;
@@ -133,6 +137,7 @@ function rollAugmentChoices(): AugmentDef[] {
 
 export const useGameStore = create<GameStoreState>((set, get) => ({
   phase: 'TITLE',
+  paused: false,
   currentWave: 1,
   waveTimeRemaining: WAVE_DEFS[0].duration,
   hp: 150,
@@ -169,6 +174,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     SoundSynth.playSlash();
     set({
       phase: 'COMBAT',
+      paused: false,
       currentWave: 1,
       waveTimeRemaining: WAVE_DEFS[0].duration,
     });
@@ -255,7 +261,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   triggerDefeat: () => {
-    set({ phase: 'DEFEAT' });
+    set({ phase: 'DEFEAT', paused: false });
+  },
+
+  pauseGame: () => {
+    if (get().phase === 'COMBAT' && !get().paused) set({ paused: true });
+  },
+
+  resumeGame: () => {
+    if (get().paused) set({ paused: false });
   },
 
   buySkill: (skill: AuxiliarySkillDef) => {
@@ -341,6 +355,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const waveDef = WAVE_DEFS[nextWave - 1];
     set({
       phase: 'COMBAT',
+      paused: false,
       currentWave: nextWave,
       waveTimeRemaining: waveDef.duration,
       bossName: null,
@@ -350,6 +365,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   restartGame: () => {
     set({
       phase: 'COMBAT',
+      paused: false,
       currentWave: 1,
       waveTimeRemaining: WAVE_DEFS[0].duration,
       hp: 150,

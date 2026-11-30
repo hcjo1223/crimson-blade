@@ -23,6 +23,7 @@ import { SoundSynth } from '@/effects/SoundSynth';
 import { useGameStore } from '@/store/useGameStore';
 import { CombatHUD } from '@/ui/CombatHUD';
 import { TavernOverlay } from '@/ui/TavernOverlay';
+import { PauseOverlay } from '@/ui/PauseOverlay';
 import { TitleOverlay } from '@/ui/TitleOverlay';
 
 const ARENA_WIDTH = 2200;
@@ -147,7 +148,7 @@ export const App: React.FC = () => {
 
       const onUpdate = (dt: number) => {
         const store = useGameStore.getState();
-        if (store.phase !== 'COMBAT') {
+        if (store.phase !== 'COMBAT' || store.paused) {
           return;
         }
 
@@ -605,7 +606,25 @@ export const App: React.FC = () => {
 
     initPixi();
 
+    // Pause whenever the player can't be looking at the game (app switch, call, notification shade)
+    const pauseForInterruption = () => {
+      player.clearInput();
+      useGameStore.getState().pauseGame();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') pauseForInterruption();
+    };
+
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        const s = useGameStore.getState();
+        if (s.phase === 'COMBAT') {
+          if (s.paused) s.resumeGame();
+          else pauseForInterruption();
+        }
+        return;
+      }
+      if (useGameStore.getState().paused) return;
       player.onKeyDown(e.code);
       if (e.code === 'Digit1') useGameStore.getState().setPrimaryWeapon('crimson_sword');
       if (e.code === 'Digit2') useGameStore.getState().setPrimaryWeapon('heavy_saber');
@@ -648,6 +667,9 @@ export const App: React.FC = () => {
     window.addEventListener('mousedown', handleMouseDown);
     window.addEventListener('mouseup', handleMouseUp);
     window.addEventListener('contextmenu', handleContextMenu);
+    window.addEventListener('blur', pauseForInterruption);
+    window.addEventListener('pagehide', pauseForInterruption);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       destroyed = true;
@@ -660,6 +682,9 @@ export const App: React.FC = () => {
       window.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('mouseup', handleMouseUp);
       window.removeEventListener('contextmenu', handleContextMenu);
+      window.removeEventListener('blur', pauseForInterruption);
+      window.removeEventListener('pagehide', pauseForInterruption);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       gameLoop?.stop();
       if (app) {
         app.destroy(true);
@@ -672,6 +697,7 @@ export const App: React.FC = () => {
       <div ref={containerRef} className="game-canvas-container" />
       <TitleOverlay />
       <CombatHUD onJoystickChange={handleJoystickChange} />
+      <PauseOverlay />
       <TavernOverlay />
     </div>
   );

@@ -92,6 +92,15 @@ export class PlayerController {
     this.keys.delete(code);
   }
 
+  /** Drops all held input (keys, mouse buttons, joystick) so nothing stays "stuck" after a pause. */
+  public clearInput(): void {
+    this.keys.clear();
+    this.isMouseDown = false;
+    this.isRightMouseDown = false;
+    this.joyX = 0;
+    this.joyY = 0;
+  }
+
   public addQi(amount: number): void {
     if (this.overdriveRemaining > 0) return;
     this.qi = Math.min(this.maxQi, this.qi + amount);
