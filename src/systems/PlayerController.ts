@@ -46,6 +46,11 @@ export class PlayerController {
 
   // Mobile action triggers & Auto-Attack toggle (default ON for mobile ergonomics)
   public autoAttackEnabled = true;
+  /** Set by the host when the mouse actually moved, so a resting cursor doesn't override movement facing. */
+  public mouseAimDirty = false;
+  // Last movement direction from the joystick or keyboard (0,0 when standing still)
+  private moveDirX = 0;
+  private moveDirY = 0;
   public pendingTouchDash = false;
   public pendingTouchOverdrive = false;
 
@@ -95,6 +100,8 @@ export class PlayerController {
   /** Drops all held input (keys, mouse buttons, joystick) so nothing stays "stuck" after a pause. */
   public clearInput(): void {
     this.keys.clear();
+    this.moveDirX = 0;
+    this.moveDirY = 0;
     this.isMouseDown = false;
     this.isRightMouseDown = false;
     this.joyX = 0;
@@ -169,7 +176,6 @@ export class PlayerController {
     arenaHeight: number,
     cameraOffsetX: number,
     cameraOffsetY: number,
-    nearestEnemyAngle: number | null,
     onDashStarted: () => void,
     onOverdriveStarted: () => void
   ): void {
@@ -226,11 +232,15 @@ export class PlayerController {
       let vy = this.joyY;
       const joyMag = Math.hypot(vx, vy);
 
+      this.moveDirX = 0;
+      this.moveDirY = 0;
       if (joyMag > 0.08) {
         const clampedMag = Math.min(1.0, joyMag);
         const speed = this.baseSpeed * moveSpeedMult * clampedMag;
         this.x += (vx / joyMag) * speed * dt;
         this.y += (vy / joyMag) * speed * dt;
+        this.moveDirX = vx / joyMag;
+        this.moveDirY = vy / joyMag;
       } else {
         vx = 0;
         vy = 0;
@@ -246,6 +256,8 @@ export class PlayerController {
           const speed = this.baseSpeed * moveSpeedMult;
           this.x += (vx / len) * speed * dt;
           this.y += (vy / len) * speed * dt;
+          this.moveDirX = vx / len;
+          this.moveDirY = vy / len;
         }
       }
     }
@@ -255,23 +267,22 @@ export class PlayerController {
     this.x = Math.max(margin, Math.min(arenaWidth - margin, this.x));
     this.y = Math.max(margin, Math.min(arenaHeight - margin, this.y));
 
-    // Aiming logic:
-    // 1. On PC when holding left mouse button or actively aiming with mouse
+    // Facing (attacks go where the swordsman faces; there is no auto-aim at enemies):
+    // 1. PC: holding the left mouse button aims at the cursor
+    // 2. Otherwise face the movement direction (joystick or WASD)
+    // 3. PC: a freshly moved cursor aims at it; standing still keeps the last facing
     if (this.isMouseDown && this.hasMouseMoved) {
       const worldMouseX = this.mouseScreenX - cameraOffsetX;
       const worldMouseY = this.mouseScreenY - cameraOffsetY;
       this.facingAngle = Math.atan2(worldMouseY - this.y, worldMouseX - this.x);
-    } else if (nearestEnemyAngle !== null) {
-      // 2. Mobile-First Auto-Aim: automatically face nearest enemy in combat range
-      this.facingAngle = nearestEnemyAngle;
-    } else if (Math.hypot(this.joyX, this.joyY) > 0.15) {
-      // 3. Otherwise face virtual joystick movement direction
-      this.facingAngle = Math.atan2(this.joyY, this.joyX);
-    } else if (this.hasMouseMoved) {
+    } else if (this.moveDirX !== 0 || this.moveDirY !== 0) {
+      this.facingAngle = Math.atan2(this.moveDirY, this.moveDirX);
+    } else if (this.mouseAimDirty && this.hasMouseMoved) {
       const worldMouseX = this.mouseScreenX - cameraOffsetX;
       const worldMouseY = this.mouseScreenY - cameraOffsetY;
       this.facingAngle = Math.atan2(worldMouseY - this.y, worldMouseX - this.x);
     }
+    this.mouseAimDirty = false;
   }
 
   public receiveAttack(damage: number): 'JUST_DODGE' | 'INVULNERABLE' | 'HIT' {

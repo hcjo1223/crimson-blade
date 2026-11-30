@@ -278,13 +278,24 @@ export class WeaponSystem {
       }
     }
 
-    // 1. Primary Weapon Slash (Mobile Auto-Slash when enemy in range OR Manual Left-Click/Touch Hold)
+    // 1. Primary Weapon Slash (Auto-Slash toward the facing direction OR Manual Left-Click)
+    // Auto-slash never turns the swordsman: it only fires when an enemy is in range inside the
+    // forward cone (at least ±45°, wider for wide-arc weapons), so you aim by facing/moving.
     const weapon = PRIMARY_WEAPONS[primaryWeaponId] || PRIMARY_WEAPONS.crimson_sword;
     let shouldAttack = player.isMouseDown;
     if (!shouldAttack && player.autoAttackEnabled && this.primaryCooldown <= 0) {
-      const checkCount = grid.queryRadius(player.x, player.y, weapon.range + 35);
+      const reach = weapon.range + 35;
+      const cosHalfCone = Math.cos(Math.max(weapon.arcAngle * 0.5, Math.PI / 4));
+      const fx = Math.cos(player.facingAngle);
+      const fy = Math.sin(player.facingAngle);
+      const checkCount = grid.queryRadius(player.x, player.y, reach);
       for (let c = 0; c < checkCount; c++) {
-        if (enemyAI.pool[grid.queryResult[c]].active) {
+        const e = enemyAI.pool[grid.queryResult[c]];
+        if (!e.active) continue;
+        const dx = e.x - player.x;
+        const dy = e.y - player.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if ((dx * fx + dy * fy) / (dist || 1) >= cosHalfCone) {
           shouldAttack = true;
           break;
         }

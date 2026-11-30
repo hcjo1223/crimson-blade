@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { AUXILIARY_SKILLS, AuxiliarySkillDef, PRIMARY_WEAPONS } from '@/data/martialArts';
-import { AUGMENT_POOL, AugmentDef } from '@/data/augments';
+import { AUGMENT_POOL, AugmentDef, SHOP_ECONOMY } from '@/data/augments';
 import { WAVE_DEFS } from '@/data/waves';
 import { SoundSynth } from '@/effects/SoundSynth';
 
@@ -32,12 +32,38 @@ export type GamePhase = 'TITLE' | 'COMBAT' | 'TAVERN' | 'VICTORY' | 'DEFEAT';
 
 export const MAX_AUX_SLOTS = 3;
 
+/** Sound on/off is remembered per device (phones are often played muted). */
+const MUTE_STORAGE_KEY = 'crimson-blade:muted';
+
+function loadMuted(): boolean {
+  try {
+    return localStorage.getItem(MUTE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveMuted(muted: boolean): void {
+  try {
+    localStorage.setItem(MUTE_STORAGE_KEY, muted ? '1' : '0');
+  } catch {
+    // Storage can be unavailable (private mode); the setting then lasts for this session only.
+  }
+}
+
+const initialMuted = loadMuted();
+SoundSynth.setMuted(initialMuted);
+
 interface GameStoreState {
   phase: GamePhase;
   /** Combat is frozen (pause menu open, or the app lost focus). Only meaningful during COMBAT. */
   paused: boolean;
+  /** All sound effects off. */
+  muted: boolean;
   currentWave: number;
   waveTimeRemaining: number;
+  /** Enemies still alive (shown during the mop-up phase after the timer ends). */
+  enemiesRemaining: number;
   hp: number;
   maxHp: number;
   qi: number;
@@ -65,12 +91,15 @@ interface GameStoreState {
   shopSkills: AuxiliarySkillDef[];
   augmentChoices: AugmentDef[];
   hasChosenAugment: boolean;
+  /** Times each augment id was taken this run (for maxStacks). */
+  augmentStacks: Record<string, number>;
   justDodgeBannerTimer: number;
   synergyBannerText: string | null;
 
   // Actions
   startGameFromTitle: () => void;
   pauseGame: () => void;
+  toggleMute: () => void;
   resumeGame: () => void;
   setPrimaryWeapon: (weaponId: string) => void;
   toggleAutoAttack: () => void;
@@ -88,7 +117,8 @@ interface GameStoreState {
     kills: number,
     bossName: string | null,
     bossHp: number,
-    bossMaxHp: number
+    bossMaxHp: number,
+    enemiesRemaining: number
   ) => void;
   triggerJustDodgeBanner: () => void;
   triggerSynergyBanner: (text: string) => void;
@@ -124,8 +154,14 @@ function rollShopSkills(): AuxiliarySkillDef[] {
   return result;
 }
 
-function rollAugmentChoices(): AugmentDef[] {
-  const pool = [...AUGMENT_POOL];
+/** Tavern price for a base cost at the given chapter (prices grow each chapter). */
+export function shopPrice(baseCost: number, wave: number): number {
+  return Math.round(baseCost * (1 + SHOP_ECONOMY.priceGrowthPerWave * Math.max(0, wave - 1)));
+}
+
+/** Offers 3 augments, skipping ones already taken maxStacks times this run. */
+function rollAugmentChoices(stacks: Record<string, number> = {}): AugmentDef[] {
+  const pool = AUGMENT_POOL.filter((a) => (stacks[a.id] ?? 0) < a.maxStacks);
   const result: AugmentDef[] = [];
   for (let i = 0; i < 3 && pool.length > 0; i++) {
     const idx = Math.floor(Math.random() * pool.length);
@@ -138,8 +174,10 @@ function rollAugmentChoices(): AugmentDef[] {
 export const useGameStore = create<GameStoreState>((set, get) => ({
   phase: 'TITLE',
   paused: false,
+  muted: initialMuted,
   currentWave: 1,
   waveTimeRemaining: WAVE_DEFS[0].duration,
+  enemiesRemaining: 0,
   hp: 150,
   maxHp: 150,
   qi: 50,
@@ -167,6 +205,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   shopSkills: rollShopSkills(),
   augmentChoices: rollAugmentChoices(),
   hasChosenAugment: false,
+  augmentStacks: {},
   justDodgeBannerTimer: 0,
   synergyBannerText: null,
 
@@ -220,9 +259,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     kills,
     bossName,
     bossHp,
-    bossMaxHp
+    bossMaxHp,
+    enemiesRemaining
   ) => {
     set({
+      enemiesRemaining,
       hp: Math.max(0, Math.round(hp)),
       maxHp: Math.round(maxHp),
       qi: Math.round(qi),
@@ -255,7 +296,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       phase: 'TAVERN',
       bossName: null,
       shopSkills: rollShopSkills(),
-      augmentChoices: rollAugmentChoices(),
+      augmentChoices: rollAugmentChoices(get().augmentStacks),
       hasChosenAugment: false,
     });
   },
@@ -272,9 +313,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (get().paused) set({ paused: false });
   },
 
+  toggleMute: () => {
+    const muted = !get().muted;
+    SoundSynth.setMuted(muted);
+    saveMuted(muted);
+    set({ muted });
+  },
+
   buySkill: (skill: AuxiliarySkillDef) => {
     const state = get();
-    if (state.coins < skill.cost) return;
+    const price = shopPrice(skill.cost, state.currentWave);
+    if (state.coins < price) return;
 
     const existingIdx = state.equippedSkills.findIndex((s) => s.skillId === skill.id);
     if (existingIdx === -1 && state.equippedSkills.length >= MAX_AUX_SLOTS) {
@@ -298,7 +347,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
     SoundSynth.playCoin();
     set({
-      coins: state.coins - skill.cost,
+      coins: state.coins - price,
       equippedSkills: updated,
       shopSkills: state.shopSkills.filter((s) => s.id !== skill.id),
     });
@@ -306,7 +355,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   rerollShop: () => {
     const state = get();
-    const rerollCost = 15;
+    const rerollCost = shopPrice(SHOP_ECONOMY.rerollCost, state.currentWave);
     if (state.coins < rerollCost) return;
     SoundSynth.playCoin();
     set({
@@ -318,6 +367,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   selectAugment: (aug: AugmentDef) => {
     const state = get();
     if (state.hasChosenAugment) return;
+    const taken = state.augmentStacks[aug.id] ?? 0;
+    if (taken >= aug.maxStacks) return;
 
     const newStats = { ...state.stats };
     newStats[aug.statKey] += aug.value;
@@ -335,17 +386,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       maxHp: newMaxHp,
       hp: newHp,
       hasChosenAugment: true,
+      augmentStacks: { ...state.augmentStacks, [aug.id]: taken + 1 },
     });
   },
 
   meditateHeal: () => {
     const state = get();
-    const cost = 20;
+    const cost = shopPrice(SHOP_ECONOMY.meditateCost, state.currentWave);
     if (state.coins < cost || state.hp >= state.maxHp) return;
     SoundSynth.playCoin();
     set({
       coins: state.coins - cost,
-      hp: Math.min(state.maxHp, state.hp + Math.round(state.maxHp * 0.4)),
+      hp: Math.min(state.maxHp, state.hp + Math.round(state.maxHp * SHOP_ECONOMY.meditateHealRatio)),
     });
   },
 
@@ -385,6 +437,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       bossHp: 0,
       bossMaxHp: 1,
       hasChosenAugment: false,
+      augmentStacks: {},
+      augmentChoices: rollAugmentChoices(),
+      shopSkills: rollShopSkills(),
     });
   },
 }));

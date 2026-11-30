@@ -17,6 +17,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
     paused,
     currentWave,
     waveTimeRemaining,
+    enemiesRemaining,
     hp,
     maxHp,
     qi,
@@ -201,7 +202,11 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
               </button>
               <div className="hud-wave-banner">
                 <div className="wave-title">{waveDef.title}</div>
-                <div className="wave-timer">{waveTimeRemaining.toFixed(1)}초</div>
+                {waveTimeRemaining > 0 ? (
+                  <div className="wave-timer">{waveTimeRemaining.toFixed(1)}초</div>
+                ) : (
+                  <div className="wave-timer mopup">잔당 소탕 · {enemiesRemaining}명</div>
+                )}
               </div>
             </div>
 
@@ -276,6 +281,9 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
           }}
           onClick={() => triggerMobileOverdrive()}
         >
+          <span className="seal-key" aria-hidden="true">
+            Space
+          </span>
           <span className="seal-hanja">心法</span>
           <span className="seal-kor">{overdriveActive ? '개방중' : '심법개방'}</span>
           <span className="seal-sub">{qi}%</span>
@@ -284,6 +292,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
         <button
           type="button"
           className={`mobile-seal-btn dash-btn ${dashCooldownRatio > 0 ? 'on-cooldown' : ''}`}
+          style={{ '--cd': dashCooldownRatio } as React.CSSProperties}
           onTouchStart={(e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -291,6 +300,11 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
           }}
           onClick={() => triggerMobileDash()}
         >
+          {/* Remaining cooldown as a dark wedge that shrinks clockwise */}
+          <span className="seal-cooldown" aria-hidden="true" />
+          <span className="seal-key" aria-hidden="true">
+            Shift
+          </span>
           <span className="seal-hanja">輕功</span>
           <span className="seal-kor">경공·흘리기</span>
           <span className="seal-sub">0.15초 반격</span>

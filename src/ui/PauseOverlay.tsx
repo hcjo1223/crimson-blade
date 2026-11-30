@@ -8,8 +8,17 @@ import { PRIMARY_WEAPONS } from '@/data/martialArts';
  * the combat HUD where they took screen space and were easy to hit by accident on a phone.
  */
 export const PauseOverlay: React.FC = () => {
-  const { phase, paused, primaryWeaponId, autoAttack, setPrimaryWeapon, toggleAutoAttack, resumeGame } =
-    useGameStore();
+  const {
+    phase,
+    paused,
+    primaryWeaponId,
+    autoAttack,
+    muted,
+    setPrimaryWeapon,
+    toggleAutoAttack,
+    toggleMute,
+    resumeGame,
+  } = useGameStore();
 
   if (phase !== 'COMBAT' || !paused) return null;
 
@@ -51,6 +60,16 @@ export const PauseOverlay: React.FC = () => {
         >
           <span>자동베기</span>
           <span className="pause-toggle-state">{autoAttack ? 'ON · 가장 가까운 적을 자동 조준' : 'OFF · 직접 조준'}</span>
+        </button>
+
+        <button
+          type="button"
+          className={`pause-toggle ${muted ? '' : 'on'}`}
+          aria-pressed={!muted}
+          onClick={toggleMute}
+        >
+          <span>소리</span>
+          <span className="pause-toggle-state">{muted ? 'OFF · 효과음 끔' : 'ON · 효과음 켬'}</span>
         </button>
       </div>
     </div>

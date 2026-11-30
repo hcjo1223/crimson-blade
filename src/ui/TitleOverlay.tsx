@@ -8,7 +8,7 @@ import { SoundSynth } from '@/effects/SoundSynth';
  * Plays a sequential intro animation (background -> calligraphy -> seal -> crimson slash -> menu reveal after intro completes).
  */
 export const TitleOverlay: React.FC = () => {
-  const { phase, primaryWeaponId, setPrimaryWeapon, startGameFromTitle } = useGameStore();
+  const { phase, primaryWeaponId, muted, setPrimaryWeapon, startGameFromTitle, toggleMute } = useGameStore();
   const [introDone, setIntroDone] = useState(false);
   const [slashTriggered, setSlashTriggered] = useState(false);
 
@@ -101,6 +101,15 @@ export const TitleOverlay: React.FC = () => {
           className={`title-action-panel ${introDone ? 'menu-visible' : 'menu-hidden'}`}
           onClick={(e) => e.stopPropagation()}
         >
+          <button
+            type="button"
+            className="title-mute-btn"
+            aria-pressed={!muted}
+            onClick={toggleMute}
+          >
+            {muted ? '소리 꺼짐' : '소리 켜짐'}
+          </button>
+
           <div className="title-weapon-picker">
             {Object.values(PRIMARY_WEAPONS).map((w) => (
               <button
@@ -114,6 +123,7 @@ export const TitleOverlay: React.FC = () => {
               </button>
             ))}
           </div>
+          <p className="title-weapon-desc">{PRIMARY_WEAPONS[primaryWeaponId]?.description}</p>
 
           <button
             type="button"

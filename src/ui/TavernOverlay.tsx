@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { MAX_AUX_SLOTS, useGameStore } from '@/store/useGameStore';
+import { MAX_AUX_SLOTS, shopPrice, useGameStore } from '@/store/useGameStore';
 import { AUXILIARY_SKILLS, ELEMENT_LABELS } from '@/data/martialArts';
+import { SHOP_ECONOMY } from '@/data/augments';
 
 export const TavernOverlay: React.FC = () => {
   const {
@@ -124,11 +125,11 @@ export const TavernOverlay: React.FC = () => {
             <button
               type="button"
               className="ink-btn"
-              disabled={coins < 15}
+              disabled={coins < shopPrice(SHOP_ECONOMY.rerollCost, currentWave)}
               onClick={rerollShop}
               style={{ fontSize: '0.8rem', padding: '5px 12px' }}
             >
-              비급 새로고침 (15냥)
+              비급 새로고침 ({shopPrice(SHOP_ECONOMY.rerollCost, currentWave)}냥)
             </button>
           </div>
           <div className="card-grid">
@@ -137,7 +138,8 @@ export const TavernOverlay: React.FC = () => {
               const isMaxStar = existing?.star === 3;
               // Allow purchase if merging with an owned skill even when 3 slots are full
               const slotsFull = !existing && equippedSkills.length >= MAX_AUX_SLOTS;
-              const canBuy = coins >= skill.cost && !isMaxStar && !slotsFull;
+              const price = shopPrice(skill.cost, currentWave);
+              const canBuy = coins >= price && !isMaxStar && !slotsFull;
 
               return (
                 <div key={skill.id} className="martial-card">
@@ -166,8 +168,8 @@ export const TavernOverlay: React.FC = () => {
                       : slotsFull
                       ? `보조 슬롯(${MAX_AUX_SLOTS}개) 가득 참`
                       : existing
-                      ? `합성 수련 (${skill.cost}냥)`
-                      : `비급 전수 (${skill.cost}냥)`}
+                      ? `합성 수련 (${price}냥)`
+                      : `비급 전수 (${price}냥)`}
                   </button>
                 </div>
               );
@@ -181,10 +183,11 @@ export const TavernOverlay: React.FC = () => {
             <button
               type="button"
               className="ink-btn"
-              disabled={coins < 20 || hp >= maxHp}
+              disabled={coins < shopPrice(SHOP_ECONOMY.meditateCost, currentWave) || hp >= maxHp}
               onClick={meditateHeal}
             >
-              운기조식 체력 40% 회복 (20냥)
+              운기조식 체력 {Math.round(SHOP_ECONOMY.meditateHealRatio * 100)}% 회복 (
+              {shopPrice(SHOP_ECONOMY.meditateCost, currentWave)}냥)
             </button>
             <span className="tavern-slot-summary">
               장착 슬롯 ({equippedSkills.length}/{MAX_AUX_SLOTS}):{' '}
