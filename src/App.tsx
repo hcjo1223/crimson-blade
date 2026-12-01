@@ -31,6 +31,11 @@ import { TitleOverlay } from '@/ui/TitleOverlay';
 
 const ARENA_WIDTH = 2200;
 const ARENA_HEIGHT = 2200;
+/**
+ * Phone camera: screens narrower than `maxDim` see `fitWidth` world px across (375px phone ≈ 0.51×),
+ * never below `minScale`, so the hero stays small enough to read the crowd and the weapon's reach.
+ */
+const MOBILE_VIEW = { maxDim: 620, fitWidth: 740, minScale: 0.5 };
 
 export const App: React.FC = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -205,7 +210,7 @@ export const App: React.FC = () => {
         const screenW = pixiApp.screen.width;
         const screenH = pixiApp.screen.height;
         const minDim = Math.min(screenW, screenH);
-        worldScale = minDim < 620 ? Math.max(0.68, minDim / 680) : 1.0;
+        worldScale = minDim < MOBILE_VIEW.maxDim ? Math.max(MOBILE_VIEW.minScale, minDim / MOBILE_VIEW.fitWidth) : 1.0;
 
         let shakeX = 0;
         let shakeY = 0;
