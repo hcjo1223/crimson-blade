@@ -57,12 +57,14 @@ blood-blade/
     │   ├── EnemySpritePainter.ts    # 적군 스프라이트 페인터: 골격 리그+IK, 타입당 24f (걷기8·예고3·공격3·후딜2·피격2·기절2·사망4)
     │   ├── SwordTrail.ts            # MeshRope 기반 동적 베지어 검기 궤적
     │   ├── MartialArtFX.ts          # 보조 무공 9종 투사체·장판 이펙트, 오행 시너지 폭발, 속성 피격 파편·상태이상 연출
+    │   ├── PixelFxBank.ts           # pixelfx 픽셀 이펙트를 장 시작 시 프레임 아틀라스로 구워 풀링 스프라이트로 재생 (투사체·시전·상생·적중)
     │   └── SoundSynth.ts            # zzfx 기반 효과음 래퍼
     ├── data/                        # [상수 테이블] 밸런싱 데이터 (로직 포함 금지)
     │   ├── martialArts.ts           # 주무기 3종, 보조 무공 9종, 오행 상생 룰
     │   ├── enemies.ts               # 사파 적군 6종 및 보스 2종 스탯·패턴 파라미터
     │   ├── waves.ts                 # 1~12웨이브 스폰 배분 및 체력 스케일링 테이블
     │   └── augments.ts              # 운기조식(3택 1 심법 증강) 및 상점 무공 단가
+    ├── vendor/pixelfx/              # 외부 MIT 라이브러리 pixelfx(github.com/patch-gg/pixelfx) 원본 사본 — 수정 금지, effects.js/.d.ts만 자체 작성
     ├── store/                       # [Zustand] 전투-UI 브릿지 상태
     │   └── useGameStore.ts          # 엽전, 보유 무공 슬롯, 자동 3성 합성, 웨이브 페이즈 관리
     └── ui/                          # [React + CSS] 전투 외 오버레이 UI

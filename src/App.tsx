@@ -17,6 +17,8 @@ import { InkParticlePool } from '@/effects/InkParticlePool';
 import { SwordTrail } from '@/effects/SwordTrail';
 import { MartialArtFX } from '@/effects/MartialArtFX';
 import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
+import { AUXILIARY_SKILLS } from '@/data/martialArts';
+import type { ElementType, MartialFxKind } from '@/data/martialArts';
 import { BossAnimator } from '@/effects/BossAnimator';
 import { EnemyAnimator } from '@/effects/EnemyAnimator';
 import { SoundSynth } from '@/effects/SoundSynth';
@@ -130,6 +132,9 @@ export const App: React.FC = () => {
       const inkPool = new InkParticlePool(decalLayer, particleLayer, 260, 200);
       const swordTrail = new SwordTrail(slashLayer, 32);
       // 무공 이펙트: per-skill projectiles, AoE blooms, synergy explosions, elemental hit sparks
+      // reused buffers for martialFx.prepare() at chapter load
+      const prepKinds: MartialFxKind[] = [];
+      const prepElements: ElementType[] = [];
       const martialFx = new MartialArtFX(
         skillGroundLayer,
         skillFxLayer,
@@ -181,6 +186,16 @@ export const App: React.FC = () => {
           martialFx.clear();
           waveSpawner.startWave(store.currentWave, enemyAI, player, ARENA_WIDTH, ARENA_HEIGHT);
           bossAnimator.prepare(waveSpawner.currentWaveDef.bossId);
+          // Bake the pixelfx skill effects this loadout can show, behind the chapter transition
+          prepKinds.length = 0;
+          prepElements.length = 0;
+          for (const eq of store.equippedSkills) {
+            const def = AUXILIARY_SKILLS.find((a) => a.id === eq.skillId);
+            if (!def) continue;
+            prepKinds.push(def.fx);
+            prepElements.push(def.element);
+          }
+          martialFx.prepare(prepKinds, prepElements);
         }
 
         player.maxHp = store.maxHp;
