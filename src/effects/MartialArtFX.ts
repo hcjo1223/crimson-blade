@@ -3,6 +3,7 @@ import { TextureFactory } from '@/core/TextureFactory';
 import type { ElementType, MartialFxKind, SynergyId } from '@/data/martialArts';
 import type { EnemyArchetypeId } from '@/data/enemies';
 import { EnemyAnimator } from './EnemyAnimator';
+import { BakedFx, PixelFxBank, PixelFxKey } from './PixelFxBank';
 
 /** Read-only view of a pooled player projectile (structurally matches `ProjectileInstance`). */
 export interface ProjectileRenderView {
@@ -35,18 +36,35 @@ const TEX_GLOW = 0;
 const TEX_LEAF = 1;
 const TEX_SHARD = 2;
 const TEX_SNOW = 3;
-const TEX_PETAL = 4;
 const TEX_INK = 5;
 
 // ── Burst (area effect) kinds ──
-const B_LOTUS = 0; // 홍련검화
-const B_WHIRL = 1; // 회풍낙엽
-const B_NOVA = 2; // 현빙진기
 const B_MUZZLE = 3; // 투사체 발출 섬광
-const B_FIRESTORM = 4; // 화풍연환
-const B_SHATTER = 5; // 빙뢰파쇄
-const B_THUNDERFIRE = 6; // 뇌화폭렬
-const B_BLIZZARD = 7; // 빙풍한파
+
+/** Projectile skills drawn with pixelfx loops (묵혼검진 keeps its ink sword). */
+const PROJ_PIXEL: Readonly<Partial<Record<MartialFxKind, PixelFxKey>>> = {
+  FIREBALL: 'fireball',
+  FLAME_LOTUS: 'fireball',
+  WIND_CRESCENT: 'windDisc',
+  WHIRLWIND: 'windDisc',
+  ICE_NEEDLE: 'iceLance',
+  FROST_NOVA: 'iceLance',
+  LIGHTNING_BOLT: 'voltShot',
+  THUNDER_ORB: 'voltOrb',
+};
+/** Native pixelfx pixels → world size, relative to the projectile's radius-based scale. */
+const PROJ_PIXEL_SCALE: Readonly<Partial<Record<MartialFxKind, number>>> = {
+  FIREBALL: 2.0,
+  FLAME_LOTUS: 2.0,
+  WIND_CRESCENT: 1.3,
+  WHIRLWIND: 1.3,
+  ICE_NEEDLE: 1.05,
+  FROST_NOVA: 1.05,
+  LIGHTNING_BOLT: 1.6,
+  THUNDER_ORB: 0.75,
+};
+/** Hits and synergies are always possible, so they are baked when combat starts. */
+const ALWAYS_PIXEL: readonly PixelFxKey[] = ['hitSpark', 'critHit', 'zapHit'];
 
 // Visual-only palette (not balance data)
 const INK = 0x1a1817;
@@ -103,16 +121,6 @@ interface FxBurst {
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 const easeOutCubic = (t: number): number => 1 - (1 - t) * (1 - t) * (1 - t);
-const easeOutBack = (t: number): number => {
-  const c = 1.70158;
-  const u = t - 1;
-  return 1 + (c + 1) * u * u * u + c * u * u;
-};
-/** Deterministic pseudo-random 0..1 from an integer + seed (stable per burst, no allocation). */
-const hash01 = (i: number, seed: number): number => {
-  const v = Math.sin(i * 12.9898 + seed * 78.233) * 43758.5453;
-  return v - Math.floor(v);
-};
 
 /**
  * 무공 이펙트 (Martial Art FX) — procedural ink-wash visuals for the 9 auxiliary martial arts,
@@ -125,11 +133,11 @@ export class MartialArtFX {
   private readonly bursts: FxBurst[] = [];
   private readonly projSprites: Sprite[] = [];
   private readonly projKinds: Array<MartialFxKind | null> = [];
+  private readonly projPixel: Array<BakedFx | null> = [];
+  private readonly pixel: PixelFxBank;
   private readonly particleTextures: Texture[];
   private readonly projTextures: Record<MartialFxKind, Texture>;
   private readonly trailGfx: Graphics;
-  private readonly groundLayer: Container;
-  private readonly topLayer: Container;
 
   /** Scratch buffers for jagged lightning polylines and thunder-orb chaining */
   private readonly boltPts = new Float32Array(32);
@@ -147,8 +155,6 @@ export class MartialArtFX {
     maxParticles = 480,
     maxBursts = 28
   ) {
-    this.groundLayer = groundLayer;
-    this.topLayer = topLayer;
     this.orbIdx = new Int16Array(maxProjectiles);
 
     this.particleTextures = [
@@ -183,6 +189,7 @@ export class MartialArtFX {
       topLayer.addChild(sp);
       this.projSprites.push(sp);
       this.projKinds.push(null);
+      this.projPixel.push(null);
     }
 
     for (let i = 0; i < maxBursts; i++) {
@@ -237,9 +244,32 @@ export class MartialArtFX {
         followPlayer: false,
       });
     }
+
+    this.pixel = new PixelFxBank(topLayer, groundLayer, 40);
   }
 
   // ───────────────────────────── Public spawn API ─────────────────────────────
+
+  /**
+   * Bakes the pixelfx effects the coming chapter can show (equipped martial arts, the synergies their
+   * elements can trigger, hits), so no cast stalls combat on first use.
+   */
+  public prepare(kinds: readonly MartialFxKind[], elements: readonly ElementType[]): void {
+    this.pixel.prepare(ALWAYS_PIXEL);
+    const has = (e: ElementType): boolean => elements.indexOf(e) >= 0;
+    for (const k of kinds) {
+      const pk = PROJ_PIXEL[k];
+      if (pk) this.pixel.get(pk);
+      if (k === 'FLAME_LOTUS') this.pixel.get('fireRing');
+      if (k === 'WHIRLWIND') this.pixel.get('tornado');
+      if (k === 'FROST_NOVA') this.pixel.get('frostNova');
+    }
+    if (has('BURN') && has('WIND')) this.pixel.prepare(['fireTornado', 'fireRing']);
+    if (has('CHILL') && has('THUNDER')) this.pixel.get('iceShatter');
+    if (has('BURN') && has('THUNDER')) this.pixel.get('thunderclap');
+    if (has('CHILL') && has('WIND')) this.pixel.get('blizzard');
+  }
+
 
   /** Called once per auxiliary martial-art cast. */
   public spawnCast(
@@ -255,51 +285,14 @@ export class MartialArtFX {
     const big = star === 3;
     switch (fx) {
       case 'FLAME_LOTUS': {
-        this.spawnBurst(B_LOTUS, x, y, angle, radius, star, color, accent, big ? 0.9 : 0.72, false);
-        const embers = big ? 30 : 20;
-        for (let i = 0; i < embers; i++) {
-          const a = Math.random() * TAU;
-          const r = Math.random() * radius * 0.85;
-          this.emit(
-            TEX_GLOW,
-            x + Math.cos(a) * r,
-            y + Math.sin(a) * r,
-            Math.cos(a) * 30,
-            -40 - Math.random() * 70,
-            0.5 + Math.random() * 0.45,
-            0.35 + Math.random() * 0.35,
-            0.05,
-            Math.random() < 0.5 ? color : EMBER_GOLD,
-            0.9,
-            0.96,
-            -60,
-            0
-          );
-        }
-        for (let i = 0; i < 12; i++) {
-          const a = (i / 12) * TAU + Math.random() * 0.3;
-          const sp = 160 + Math.random() * 160;
-          this.emit(
-            TEX_PETAL,
-            x,
-            y,
-            Math.cos(a) * sp,
-            Math.sin(a) * sp,
-            0.55 + Math.random() * 0.3,
-            0.8,
-            0.3,
-            i % 2 === 0 ? color : accent,
-            0.85,
-            0.9,
-            0,
-            (Math.random() - 0.5) * 10
-          );
-        }
+        // pixelfx fire ring racing out along the floor to the skill's radius
+        this.pixel.play('fireRing', x, y, radius / 92, big ? 0.95 : 0.8, 0, false, false, 0, 0, true);
         break;
       }
 
       case 'WHIRLWIND': {
-        this.spawnBurst(B_WHIRL, x, y, angle, radius, star, color, accent, big ? 0.9 : 0.75, true);
+        // pixelfx tornado riding on the hero, with the ink leaves still orbiting it
+        this.pixel.play('tornado', x, y + 6, (radius * 1.3) / 151, big ? 0.95 : 0.8, 0, false, true, this.playerX, this.playerY);
         const leaves = big ? 18 : 11;
         for (let i = 0; i < leaves; i++) {
           const p = this.emit(
@@ -332,46 +325,8 @@ export class MartialArtFX {
       }
 
       case 'FROST_NOVA': {
-        this.spawnBurst(B_NOVA, x, y, angle, radius, star, color, accent, big ? 0.95 : 0.8, false);
-        const shards = big ? 22 : 14;
-        for (let i = 0; i < shards; i++) {
-          const a = Math.random() * TAU;
-          const sp = 200 + Math.random() * 220;
-          this.emit(
-            TEX_SHARD,
-            x + Math.cos(a) * radius * 0.3,
-            y + Math.sin(a) * radius * 0.3,
-            Math.cos(a) * sp,
-            Math.sin(a) * sp,
-            0.45 + Math.random() * 0.3,
-            0.9 + Math.random() * 0.5,
-            0.4,
-            i % 2 === 0 ? FROST_WHITE : color,
-            0.95,
-            0.9,
-            0,
-            0
-          );
-        }
-        for (let i = 0; i < 8; i++) {
-          const a = Math.random() * TAU;
-          const r = Math.random() * radius;
-          this.emit(
-            TEX_SNOW,
-            x + Math.cos(a) * r,
-            y + Math.sin(a) * r,
-            0,
-            18,
-            0.8 + Math.random() * 0.4,
-            0.6 + Math.random() * 0.4,
-            0.2,
-            FROST_WHITE,
-            0.9,
-            0.98,
-            0,
-            (Math.random() - 0.5) * 3
-          );
-        }
+        // pixelfx frost nova: crystals erupting in a ring from the feet outward
+        this.pixel.play('frostNova', x, y, radius / 104, big ? 1.0 : 0.85, 0, false, false, 0, 0, true);
         break;
       }
 
@@ -424,101 +379,29 @@ export class MartialArtFX {
     color: number
   ): void {
     switch (id) {
-      case 'fire_wind_chain': {
-        this.spawnBurst(B_FIRESTORM, x, y, angle, radius, 1, color, EMBER_GOLD, 0.8, false);
-        for (let i = 0; i < 32; i++) {
-          const a = Math.random() * TAU;
-          const r = Math.random() * radius;
-          this.emit(
-            TEX_GLOW,
-            x + Math.cos(a) * r,
-            y + Math.sin(a) * r,
-            -Math.sin(a) * 140,
-            Math.cos(a) * 140 - 60,
-            0.45 + Math.random() * 0.4,
-            0.5 + Math.random() * 0.4,
-            0.05,
-            i % 3 === 0 ? EMBER_GOLD : color,
-            0.95,
-            0.93,
-            -90,
-            0
-          );
-        }
+      case 'fire_wind_chain':
+        // 화풍연환: a fire whirl roars up out of a ring of flame
+        this.pixel.play('fireRing', x, y, radius / 92, 0.75, 0, false, false, 0, 0, true);
+        this.pixel.play('fireTornado', x, y + 10, (radius * 0.9) / 82, 1.0);
         break;
-      }
-      case 'ice_thunder_shatter': {
-        this.spawnBurst(B_SHATTER, x, y, angle, radius, 1, color, THUNDER_WHITE, 0.6, false);
-        for (let i = 0; i < 20; i++) {
-          const a = Math.random() * TAU;
-          const sp = 220 + Math.random() * 300;
-          this.emit(
-            TEX_SHARD,
-            x,
-            y,
-            Math.cos(a) * sp,
-            Math.sin(a) * sp,
-            0.4 + Math.random() * 0.3,
-            1.0 + Math.random() * 0.6,
-            0.4,
-            i % 2 === 0 ? FROST_WHITE : color,
-            0.95,
-            0.9,
-            0,
-            0
-          );
-        }
-        this.sparkBurst(x, y, 12, THUNDER_VIOLET);
+      case 'ice_thunder_shatter':
+        // 빙뢰파쇄: the frozen target bursts into shards, a zap knot at the core
+        this.pixel.play('iceShatter', x, y + 20, (radius * 1.1) / 178, 0.75);
+        this.pixel.play('zapHit', x, y, 0.8, 0.4);
         break;
-      }
-      case 'thunder_fire_burst': {
-        this.spawnBurst(B_THUNDERFIRE, x, y, angle, radius, 1, color, EMBER_GOLD, 0.6, false);
-        this.sparkBurst(x, y, 16, THUNDER_WHITE);
-        for (let i = 0; i < 18; i++) {
-          const a = Math.random() * TAU;
-          const sp = 160 + Math.random() * 260;
-          this.emit(
-            TEX_GLOW,
-            x,
-            y,
-            Math.cos(a) * sp,
-            Math.sin(a) * sp,
-            0.35 + Math.random() * 0.3,
-            0.55,
-            0.05,
-            i % 2 === 0 ? EMBER_GOLD : color,
-            0.95,
-            0.9,
-            -50,
-            0
-          );
-        }
+      case 'thunder_fire_burst':
+        // 뇌화폭렬: a fiery thunderclap dome
+        this.pixel.play('thunderclap', x, y + 20, (radius * 2) / 250, 0.7);
         break;
-      }
       case 'ice_wind_blizzard': {
-        this.spawnBurst(B_BLIZZARD, x, y, angle, radius, 1, color, FROST_WHITE, 0.75, false);
-        for (let i = 0; i < 24; i++) {
-          const a = angle + (Math.random() - 0.5) * Math.PI * 0.75;
-          const sp = 220 + Math.random() * 260;
-          this.emit(
-            i % 3 === 0 ? TEX_SHARD : TEX_SNOW,
-            x,
-            y,
-            Math.cos(a) * sp,
-            Math.sin(a) * sp,
-            0.45 + Math.random() * 0.35,
-            0.6 + Math.random() * 0.4,
-            0.25,
-            i % 2 === 0 ? FROST_WHITE : color,
-            0.95,
-            0.92,
-            0,
-            (Math.random() - 0.5) * 6
-          );
-        }
+        // 빙풍한파: a blizzard vortex thrown ahead along the cone
+        const bx = x + Math.cos(angle) * radius * 0.45;
+        const by = y + Math.sin(angle) * radius * 0.45;
+        this.pixel.play('blizzard', bx, by + 30, (radius * 1.1) / 96, 0.85);
         break;
       }
     }
+    void color;
   }
 
   /** Element-tinted impact sparks layered on top of the generic ink splatter. */
@@ -593,8 +476,12 @@ export class MartialArtFX {
       default:
         break;
     }
+    if (element === 'THUNDER') this.pixel.play('zapHit', x, y, 0.45, 0.32, angle);
     if (isCrit) {
       this.emit(TEX_GLOW, x, y, 0, 0, 0.14, 2.4, 0.6, PAPER_WHITE, 0.95, 1, 0, 0);
+      this.pixel.play('critHit', x, y, 0.5, 0.36);
+    } else if (element === 'NONE') {
+      this.pixel.play('hitSpark', x, y, 0.45, 0.24, angle);
     }
   }
 
@@ -611,6 +498,7 @@ export class MartialArtFX {
     for (let i = 0; i < this.projSprites.length; i++) {
       this.projSprites[i].visible = false;
     }
+    this.pixel.clear();
     this.trailGfx.clear();
   }
 
@@ -634,6 +522,7 @@ export class MartialArtFX {
     this.updateStatusAmbience(dt, enemies);
     this.updateBursts(dt);
     this.updateParticles(dt);
+    this.pixel.update(dt, playerX, playerY);
   }
 
   private updateProjectiles(projectiles: readonly ProjectileRenderView[]): void {
@@ -651,7 +540,10 @@ export class MartialArtFX {
 
       if (this.projKinds[i] !== p.fx) {
         this.projKinds[i] = p.fx;
-        sp.texture = this.projTextures[p.fx];
+        const pk = PROJ_PIXEL[p.fx];
+        const baked = pk ? this.pixel.get(pk) : null;
+        this.projPixel[i] = baked;
+        sp.texture = baked ? baked.frames[0] : this.projTextures[p.fx];
         sp.anchor.set(
           p.fx === 'FIREBALL' || p.fx === 'FLAME_LOTUS'
             ? 0.75
@@ -664,6 +556,7 @@ export class MartialArtFX {
                   : 0.5,
           0.5
         );
+        if (baked) sp.anchor.set(baked.anchorX, baked.anchorY);
       }
 
       const speed = Math.hypot(p.vx, p.vy) || 1;
@@ -679,151 +572,18 @@ export class MartialArtFX {
       sp.rotation = Math.atan2(p.vy, p.vx);
       sp.alpha = 1;
 
+      const baked = this.projPixel[i];
+      if (baked) {
+        sp.texture = this.pixel.loopFrame(baked, p.age + p.seed * 3);
+        sp.scale.set(base * (PROJ_PIXEL_SCALE[p.fx] ?? 1));
+        if (p.fx === 'THUNDER_ORB') {
+          sp.rotation = 0;
+          if (orbCount < this.orbIdx.length) this.orbIdx[orbCount++] = i;
+        }
+        continue;
+      }
+
       switch (p.fx) {
-        case 'FIREBALL':
-        case 'FLAME_LOTUS': {
-          sp.scale.set(base * (1 + 0.1 * Math.sin(p.age * 32 + p.seed * 10)));
-          if (Math.random() < 0.75) {
-            this.emit(
-              TEX_GLOW,
-              p.x - dx * 16 + nx * (Math.random() - 0.5) * 14,
-              p.y - dy * 16 + ny * (Math.random() - 0.5) * 14,
-              -dx * 50 + (Math.random() - 0.5) * 40,
-              -dy * 50 + (Math.random() - 0.5) * 40,
-              0.28 + Math.random() * 0.2,
-              0.45 * base,
-              0.05,
-              Math.random() < 0.5 ? p.color : p.accentColor,
-              0.9,
-              0.95,
-              -70,
-              0
-            );
-          }
-          break;
-        }
-
-        case 'WIND_CRESCENT':
-        case 'WHIRLWIND': {
-          sp.scale.set(base * 0.85, base * (0.85 + 0.08 * Math.sin(p.age * 20)));
-          for (let k = -1; k <= 1; k += 2) {
-            const ox = nx * k * 12 * base;
-            const oy = ny * k * 12 * base;
-            g.moveTo(p.x - dx * 10 + ox, p.y - dy * 10 + oy);
-            g.lineTo(p.x - dx * 70 * base + ox, p.y - dy * 70 * base + oy);
-          }
-          this.st(g, 2, p.accentColor, 0.55);
-          g.moveTo(p.x - dx * 8, p.y - dy * 8);
-          g.lineTo(p.x - dx * 95 * base, p.y - dy * 95 * base);
-          this.st(g, 1.2, p.color, 0.45);
-          if (Math.random() < 0.12) {
-            this.emit(
-              TEX_LEAF,
-              p.x,
-              p.y,
-              -dx * 60 + nx * (Math.random() - 0.5) * 120,
-              -dy * 60 + ny * (Math.random() - 0.5) * 120,
-              0.4,
-              0.6,
-              0.3,
-              p.color,
-              0.9,
-              0.92,
-              0,
-              (Math.random() - 0.5) * 12
-            );
-          }
-          break;
-        }
-
-        case 'ICE_NEEDLE':
-        case 'FROST_NOVA': {
-          sp.scale.set(base);
-          g.moveTo(p.x - dx * 20, p.y - dy * 20);
-          g.lineTo(p.x - dx * 62 * base, p.y - dy * 62 * base);
-          this.st(g, 3 * base, p.color, 0.28);
-          g.moveTo(p.x - dx * 20, p.y - dy * 20);
-          g.lineTo(p.x - dx * 48 * base, p.y - dy * 48 * base);
-          this.st(g, 1.2, p.accentColor, 0.85);
-          if (Math.random() < 0.18) {
-            this.emit(
-              TEX_SNOW,
-              p.x - dx * 24,
-              p.y - dy * 24,
-              (Math.random() - 0.5) * 30,
-              (Math.random() - 0.5) * 30,
-              0.35,
-              0.4,
-              0.1,
-              FROST_WHITE,
-              0.9,
-              0.95,
-              0,
-              2
-            );
-          }
-          break;
-        }
-
-        case 'LIGHTNING_BOLT': {
-          sp.rotation = p.age * 9;
-          sp.scale.set(base * (0.5 + 0.12 * Math.random()));
-          // Jagged bolt trailing behind the head; re-jittered every frame for flicker
-          const segs = 7;
-          const len = 110 * base;
-          const pts = this.boltPts;
-          for (let s = 0; s <= segs; s++) {
-            const f = s / segs;
-            const jit = s === 0 ? 0 : (Math.random() - 0.5) * 18 * base;
-            pts[s * 2] = p.x - dx * len * f + nx * jit;
-            pts[s * 2 + 1] = p.y - dy * len * f + ny * jit;
-          }
-          this.strokePolyline(pts, segs, 7 * base, p.color, 0.35);
-          this.strokePolyline(pts, segs, 2.2, p.accentColor, 0.95);
-          if (Math.random() < 0.3) {
-            this.emit(
-              TEX_GLOW,
-              p.x,
-              p.y,
-              (Math.random() - 0.5) * 220,
-              (Math.random() - 0.5) * 220,
-              0.12,
-              0.35,
-              0.05,
-              THUNDER_WHITE,
-              0.95,
-              0.85,
-              0,
-              0
-            );
-          }
-          break;
-        }
-
-        case 'THUNDER_ORB': {
-          sp.rotation = p.age * 5 + p.seed * TAU;
-          sp.scale.set(base * (0.72 + 0.1 * Math.sin(p.age * 40 + p.seed * 20)));
-          // Two crackling tendrils around the orb
-          for (let k = 0; k < 2; k++) {
-            const a = Math.random() * TAU;
-            const pts = this.boltPts;
-            const r0 = 8 * base;
-            const r1 = 26 * base;
-            for (let s = 0; s <= 3; s++) {
-              const f = s / 3;
-              const rr = r0 + (r1 - r0) * f;
-              const aa = a + (Math.random() - 0.5) * 0.7 * f;
-              pts[s * 2] = p.x + Math.cos(aa) * rr;
-              pts[s * 2 + 1] = p.y + Math.sin(aa) * rr;
-            }
-            this.strokePolyline(pts, 3, 1.6, p.accentColor, 0.85);
-          }
-          if (orbCount < this.orbIdx.length) {
-            this.orbIdx[orbCount++] = i;
-          }
-          break;
-        }
-
         case 'INK_SWORD': {
           sp.scale.set(base * 0.95);
           if (Math.random() < 0.55) {
@@ -969,8 +729,6 @@ export class MartialArtFX {
       b.seed = Math.random();
       b.followPlayer = followPlayer;
       // Field effects lie on the ground under the characters; explosions bloom above them
-      const layer = kind === B_LOTUS || kind === B_NOVA ? this.groundLayer : this.topLayer;
-      if (b.gfx.parent !== layer) layer.addChild(b.gfx);
       b.gfx.visible = true;
       b.gfx.alpha = 1;
       b.gfx.position.set(x, y);
@@ -1004,147 +762,7 @@ export class MartialArtFX {
     const g = b.gfx;
     g.clear();
     const t = clamp01(b.age / b.duration);
-    switch (b.kind) {
-      case B_LOTUS:
-        this.drawLotus(g, b, t);
-        break;
-      case B_WHIRL:
-        this.drawWhirl(g, b, t);
-        break;
-      case B_NOVA:
-        this.drawNova(g, b, t);
-        break;
-      case B_MUZZLE:
-        this.drawMuzzle(g, b, t);
-        break;
-      case B_FIRESTORM:
-        this.drawFirestorm(g, b, t);
-        break;
-      case B_SHATTER:
-        this.drawShatter(g, b, t);
-        break;
-      case B_THUNDERFIRE:
-        this.drawThunderfire(g, b, t);
-        break;
-      case B_BLIZZARD:
-        this.drawBlizzard(g, b, t);
-        break;
-    }
-  }
-
-  /** 홍련검화 — crimson lotus petals unfold, spin and scatter into flame. */
-  private drawLotus(g: Graphics, b: FxBurst, t: number): void {
-    const bloom = easeOutBack(clamp01(t / 0.38));
-    const fade = t < 0.55 ? 1 : 1 - (t - 0.55) / 0.45;
-    const layers = b.star === 3 ? 2 : 1;
-
-    // Scorched ground glow
-    g.circle(0, 0, b.radius * Math.min(1, bloom));
-    this.fl(g, b.color, 0.12 * fade);
-
-    for (let L = 0; L < layers; L++) {
-      const R = b.radius * (L === 0 ? 1 : 0.62);
-      const petals = 8;
-      const rot = b.seed * TAU + t * (L === 0 ? 1.1 : -1.4) + L * (Math.PI / petals);
-      const baseR = R * 0.12 * bloom;
-      const len = R * 0.68 * bloom;
-      const w = R * 0.2 * bloom;
-      for (let i = 0; i < petals; i++) {
-        const a = rot + (i * TAU) / petals;
-        const ca = Math.cos(a);
-        const sa = Math.sin(a);
-        const pnx = -sa;
-        const pny = ca;
-        const bx = ca * baseR;
-        const by = sa * baseR;
-        const tx = ca * (baseR + len);
-        const ty = sa * (baseR + len);
-        const mx = ca * (baseR + len * 0.5);
-        const my = sa * (baseR + len * 0.5);
-        g.moveTo(bx, by);
-        g.quadraticCurveTo(mx + pnx * w, my + pny * w, tx, ty);
-        g.quadraticCurveTo(mx - pnx * w, my - pny * w, bx, by);
-      }
-      this.fl(g, L === 0 ? b.color : b.accent, 0.58 * fade);
-      this.st(g, 1.6, INK, 0.45 * fade);
-    }
-
-    // Lotus heart & outer flame ring
-    g.circle(0, 0, b.radius * 0.14 * Math.min(1, bloom));
-    this.fl(g, EMBER_GOLD, 0.85 * fade);
-    g.circle(0, 0, b.radius * (0.55 + 0.45 * easeOutCubic(t)));
-    this.st(g, 1 + 4 * (1 - t), b.color, 0.75 * fade);
-  }
-
-  /** 회풍낙엽 — spiralling wind arms whirl around the hero. */
-  private drawWhirl(g: Graphics, b: FxBurst, t: number): void {
-    const grow = easeOutCubic(clamp01(t / 0.25));
-    const fade = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
-    const R = b.radius * (0.7 + 0.3 * grow);
-    const arms = b.star === 3 ? 5 : 3;
-    const spin = b.seed * TAU + b.age * 10;
-    const segs = 12;
-
-    for (let pass = 0; pass < 2; pass++) {
-      for (let arm = 0; arm < arms; arm++) {
-        const base = spin + (arm * TAU) / arms;
-        for (let k = 0; k <= segs; k++) {
-          const f = k / segs;
-          const a = base + f * 2.1;
-          const r = R * (0.28 + 0.72 * f);
-          const px = Math.cos(a) * r;
-          const py = Math.sin(a) * r;
-          if (k === 0) g.moveTo(px, py);
-          else g.lineTo(px, py);
-        }
-      }
-      if (pass === 0) {
-        this.st(g, 12, b.color, 0.3 * fade);
-      } else {
-        this.st(g, 2.5, b.color, 0.85 * fade);
-      }
-    }
-    g.circle(0, 0, R);
-    this.st(g, 1.5, b.color, 0.35 * fade);
-  }
-
-  /** 현빙진기 — radial ice spikes burst from a frozen sigil and shatter. */
-  private drawNova(g: Graphics, b: FxBurst, t: number): void {
-    const grow = easeOutCubic(clamp01(t / 0.28));
-    const fade = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
-    const R = b.radius;
-
-    // Frost field
-    g.circle(0, 0, R * grow);
-    this.fl(g, b.color, 0.14 * fade);
-    g.circle(0, 0, R * grow);
-    this.st(g, 2.5, b.accent, 0.8 * fade);
-
-    const spikes = b.star === 3 ? 18 : 12;
-    for (let i = 0; i < spikes; i++) {
-      const a = b.seed * TAU + (i * TAU) / spikes;
-      const lenF = 0.55 + 0.45 * hash01(i, b.seed);
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      const inner = R * 0.22;
-      const outer = R * (0.45 + 0.55 * lenF) * grow;
-      const w = (8 + 6 * lenF) * grow;
-      g.moveTo(ca * inner - sa * w, sa * inner + ca * w);
-      g.lineTo(ca * outer, sa * outer);
-      g.lineTo(ca * inner + sa * w, sa * inner - ca * w);
-      g.closePath();
-    }
-    this.fl(g, b.color, 0.75 * fade);
-    this.st(g, 1.2, b.accent, 0.95 * fade);
-
-    // Snowflake sigil (빙결 인장)
-    const s = R * 0.2 * grow;
-    for (let i = 0; i < 6; i++) {
-      const a = (i * Math.PI) / 3 + b.age * 0.8;
-      g.moveTo(0, 0);
-      g.lineTo(Math.cos(a) * s, Math.sin(a) * s);
-    }
-    this.st(g, 2, b.accent, 0.95 * fade);
+    if (b.kind === B_MUZZLE) this.drawMuzzle(g, b, t);
   }
 
   /** Projectile release flash — a brush ring and four short rays. */
@@ -1159,121 +777,6 @@ export class MartialArtFX {
       g.lineTo(Math.cos(a) * r * 1.35, Math.sin(a) * r * 1.35);
     }
     this.st(g, 2, b.accent, 0.9 * fade);
-  }
-
-  /** 화풍연환 — wind fans the burn into a spinning fire tornado. */
-  private drawFirestorm(g: Graphics, b: FxBurst, t: number): void {
-    const grow = easeOutCubic(clamp01(t / 0.3));
-    const fade = t < 0.5 ? 1 : 1 - (t - 0.5) / 0.5;
-    const R = b.radius * grow;
-    const spin = b.seed * TAU + b.age * 12;
-
-    g.circle(0, 0, R);
-    this.fl(g, b.color, 0.2 * fade);
-
-    for (let pass = 0; pass < 2; pass++) {
-      for (let arm = 0; arm < 4; arm++) {
-        const base = spin + (arm * TAU) / 4;
-        for (let k = 0; k <= 10; k++) {
-          const f = k / 10;
-          const a = base + f * 2.6;
-          const r = R * (0.1 + 0.9 * f);
-          if (k === 0) g.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-          else g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-        }
-      }
-      if (pass === 0) {
-        this.st(g, 14, b.color, 0.45 * fade);
-      } else {
-        this.st(g, 3.5, b.accent, 0.95 * fade);
-      }
-    }
-    g.circle(0, 0, R * 0.22);
-    this.fl(g, PAPER_WHITE, 0.7 * fade);
-    g.circle(0, 0, R);
-    this.st(g, 4 * (1 - t) + 1, INK, 0.4 * fade);
-  }
-
-  /** 빙뢰파쇄 — ice cracks open along lightning fissures. */
-  private drawShatter(g: Graphics, b: FxBurst, t: number): void {
-    const grow = easeOutCubic(clamp01(t / 0.22));
-    const fade = 1 - t;
-    const R = b.radius;
-
-    if (t < 0.3) {
-      g.circle(0, 0, R * 0.45 * (1 - t / 0.3) + 6);
-      this.fl(g, PAPER_WHITE, 0.9 * (1 - t / 0.3));
-    }
-
-    const rays = 9;
-    const pts = this.boltPts;
-    for (let i = 0; i < rays; i++) {
-      const a = b.seed * TAU + (i * TAU) / rays + (hash01(i, b.seed) - 0.5) * 0.4;
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      const len = R * (0.6 + 0.4 * hash01(i + 17, b.seed)) * grow;
-      for (let s = 0; s <= 4; s++) {
-        const f = s / 4;
-        const jit = s === 0 ? 0 : (Math.random() - 0.5) * 16;
-        pts[s * 2] = ca * len * f - sa * jit;
-        pts[s * 2 + 1] = sa * len * f + ca * jit;
-      }
-      this.strokePolyline(pts, 4, 6, b.color, 0.35 * fade, g);
-      this.strokePolyline(pts, 4, 1.8, b.accent, 0.95 * fade, g);
-    }
-    g.circle(0, 0, R * grow);
-    this.st(g, 3, b.color, 0.7 * fade);
-  }
-
-  /** 뇌화폭렬 — a white-hot detonation with radial fire rays and a shock ring. */
-  private drawThunderfire(g: Graphics, b: FxBurst, t: number): void {
-    const grow = easeOutCubic(clamp01(t / 0.25));
-    const fade = 1 - t;
-    const R = b.radius;
-
-    g.circle(0, 0, R * 0.5 * (1 - t) + 4);
-    this.fl(g, PAPER_WHITE, 0.95 * fade);
-
-    const rays = 14;
-    for (let i = 0; i < rays; i++) {
-      const a = b.seed * TAU + (i * TAU) / rays;
-      const r0 = R * 0.15;
-      const r1 = R * (0.45 + 0.55 * hash01(i, b.seed)) * grow;
-      g.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
-      g.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
-    }
-    this.st(g, 6 * fade + 1, b.color, 0.8 * fade);
-
-    g.circle(0, 0, R * grow);
-    this.st(g, 7 * fade + 1, b.color, 0.75 * fade);
-    g.circle(0, 0, R * grow * 0.86);
-    this.st(g, 2, b.accent, 0.9 * fade);
-  }
-
-  /** 빙풍한파 — a frontal cone of freezing gale streaks. */
-  private drawBlizzard(g: Graphics, b: FxBurst, t: number): void {
-    const grow = easeOutCubic(clamp01(t / 0.3));
-    const fade = t < 0.5 ? 1 : 1 - (t - 0.5) / 0.5;
-    const R = b.radius * grow;
-    const half = Math.PI * 0.375;
-    g.rotation = b.angle;
-
-    g.moveTo(0, 0);
-    g.arc(0, 0, R, -half, half);
-    g.closePath();
-    this.fl(g, b.color, 0.2 * fade);
-    this.st(g, 2, b.accent, 0.7 * fade);
-
-    const streaks = 10;
-    for (let k = 0; k < streaks; k++) {
-      const a = (hash01(k, b.seed) - 0.5) * 2 * half * 0.9;
-      const f = (t * 1.8 + hash01(k + 31, b.seed)) % 1;
-      const r0 = b.radius * f;
-      const r1 = Math.min(b.radius, r0 + 42);
-      g.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
-      g.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
-    }
-    this.st(g, 2.4, b.accent, 0.9 * fade);
   }
 
   // ───────────────────────────── Particles ─────────────────────────────
