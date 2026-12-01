@@ -93,7 +93,7 @@ const GUARD = '#5b4a2c';
 const BUILD = { thigh: 21, shin: 21, torso: 28, upperArm: 15, foreArm: 15, headR: 7.5 };
 const LEG = BUILD.thigh + BUILD.shin;
 const TAU = Math.PI * 2;
-const SWORD_LEN = 40;
+const SWORD_LEN = 44;
 /** Vertical squash of ground-plane depth (oblique top-down camera). */
 const K = 0.5;
 const HIP_LAT = 4.5;
@@ -143,11 +143,11 @@ function newPose(clip: HeroClip, f: number): HeroPose {
     fFy: 0,
     fBx: -9,
     fBy: 0,
-    hFx: 10,
-    hFy: 16,
+    hFx: 13,
+    hFy: 13,
     hBx: -3,
     hBy: 25,
-    wA: 0.95,
+    wA: 0.4,
     wB: 0, // smear start pitch
     flut: 0,
     glow: 0,
@@ -169,7 +169,7 @@ function heroPose(clip: HeroClip, f: number): HeroPose {
       const b = Math.sin((f / 6) * TAU);
       p.hipY = -LEG * 0.92 + b * 0.7;
       p.lean = 0.1 + b * 0.012;
-      p.hFy = 16 + b * 0.6;
+      p.hFy = 13 + b * 0.6;
       p.hBy = 25 + b * 0.5;
       p.flut = b;
       break;
@@ -184,11 +184,11 @@ function heroPose(clip: HeroClip, f: number): HeroPose {
       p.fBy = -Math.max(0, s) * 7;
       p.hipY = -LEG * 0.95 + 2.5 * Math.abs(c) - 1.25;
       p.lean = 0.16;
-      p.hFx = 12 - 3 * c;
-      p.hFy = 17;
+      p.hFx = 14 - 3 * c;
+      p.hFy = 14;
       p.hBx = -2 + 6 * c;
       p.hBy = 24;
-      p.wA = 1.0 - 0.06 * c;
+      p.wA = 0.45 - 0.05 * c;
       p.flut = s;
       break;
     }
@@ -275,7 +275,7 @@ function heroPose(clip: HeroClip, f: number): HeroPose {
       p.hBx = [10, 12, 26, 16][f];
       p.hBy = [4, 2, -2, 8][f];
       p.hBl = [6, 7, 8, 3][f];
-      p.wA = [1.2, -1.57, -2.4, 0.9][f];
+      p.wA = [0.7, -1.57, -2.4, 0.6][f];
       p.glow = [0.5, 1, 1.4, 0.4][f];
       p.smear = [0, 0, 1, 0][f];
       p.flut = [0, -0.5, -1, 0.3][f];
@@ -292,7 +292,7 @@ function heroPose(clip: HeroClip, f: number): HeroPose {
       p.hFy = 6;
       p.hBx = -12 * a;
       p.hBy = 2;
-      p.wA = 1.6;
+      p.wA = 1.05;
       p.flut = 1;
       break;
     }
@@ -634,18 +634,37 @@ function paintHero(ctx: CanvasRenderingContext2D, r: Rig, p: HeroPose, v: View, 
     for (let i = 1; i < front.length; i++) line(ctx, front[i - 1], front[i], 2.4, HAT);
   };
   const sword = (): void => {
-    // tassel at the pommel, grip, gilt guard, blade with a bright edge
-    const pommel = P(pt(r.handF.x - bd.x * 8, r.handF.y - bd.y * 8), hFl - bd.l * 8);
-    const guard = P(pt(r.handF.x + bd.x * 3, r.handF.y + bd.y * 3), hFl + bd.l * 3);
-    taper(ctx, pommel.x, pommel.y, pommel.x + windX * (3 + fl), pommel.y + 4, pommel.x + windX * (5 + fl * 2), pommel.y + 10, 2.6, SASH);
-    bone(ctx, pommel, guard, 3.2, 3, INK);
-    dot(ctx, pommel.x, pommel.y, 2, GUARD);
-    const gx = -(tip.y - hF.y);
-    const gy = tip.x - hF.x;
-    const gl = Math.sqrt(gx * gx + gy * gy) || 1;
-    line(ctx, pt(guard.x + (gx / gl) * 4.5, guard.y + (gy / gl) * 4.5), pt(guard.x - (gx / gl) * 4.5, guard.y - (gy / gl) * 4.5), 2.6, GUARD);
-    bone(ctx, guard, tip, 3.6, 1.2, STEEL);
-    line(ctx, pt(lerp(guard.x, tip.x, 0.35), lerp(guard.y, tip.y, 0.35)), pt(lerp(guard.x, tip.x, 0.75), lerp(guard.y, tip.y, 0.75)), 0.6, '#f4efe4');
+    // jian: flat double-edged blade tapering to a point, gilt crossguard, wrapped grip, tasselled pommel
+    const at3 = (d: number): Pt => P(pt(r.handF.x + bd.x * d, r.handF.y + bd.y * d), hFl + bd.l * d);
+    const pommel = at3(-9);
+    const gripEnd = at3(-7);
+    const guard = at3(3.5);
+    const ax = tip.x - guard.x;
+    const ay = tip.y - guard.y;
+    const al = Math.sqrt(ax * ax + ay * ay) || 1;
+    // blade width shrinks a little when the blade points at / away from the camera
+    const fore = Math.min(1, al / (SWORD_LEN - 3.5));
+    const nx = -ay / al;
+    const ny = ax / al;
+    const w0 = 2.6 * (0.6 + 0.4 * fore);
+    const w1 = 1.9 * (0.6 + 0.4 * fore);
+    const sh = pt(guard.x + ax * 0.84, guard.y + ay * 0.84);
+    taper(ctx, pommel.x, pommel.y, pommel.x + windX * (3 + fl), pommel.y + 5, pommel.x + windX * (5 + fl * 2), pommel.y + 12, 2.8, SASH);
+    poly(ctx, [pt(guard.x + nx * w0, guard.y + ny * w0), pt(sh.x + nx * w1, sh.y + ny * w1), tip, pt(sh.x - nx * w1, sh.y - ny * w1), pt(guard.x - nx * w0, guard.y - ny * w0)], STEEL);
+    // dark fuller down the middle, bright edge on one side
+    line(ctx, pt(guard.x + ax * 0.04, guard.y + ay * 0.04), pt(guard.x + ax * 0.8, guard.y + ay * 0.8), 0.9, '#6f6c66');
+    line(ctx, pt(guard.x + ax * 0.1 + nx * w0 * 0.7, guard.y + ay * 0.1 + ny * w0 * 0.7), pt(guard.x + ax * 0.82 + nx * w1 * 0.6, guard.y + ay * 0.82 + ny * w1 * 0.6), 0.8, '#f4efe4');
+    // grip with two cord bands, pommel ring
+    bone(ctx, gripEnd, guard, 3.4, 3.2, INK);
+    const gb1 = at3(-3);
+    const gb2 = at3(0.5);
+    line(ctx, pt(gb1.x + nx * 1.8, gb1.y + ny * 1.8), pt(gb1.x - nx * 1.8, gb1.y - ny * 1.8), 1, SASH_D);
+    line(ctx, pt(gb2.x + nx * 1.8, gb2.y + ny * 1.8), pt(gb2.x - nx * 1.8, gb2.y - ny * 1.8), 1, SASH_D);
+    dot(ctx, pommel.x, pommel.y, 2.3, GUARD);
+    // crossguard: short swept bar
+    const cg = 5.5 * (0.7 + 0.3 * fore);
+    poly(ctx, [pt(guard.x + nx * cg - ax / al, guard.y + ny * cg - ay / al), pt(guard.x + ax / al * 1.6, guard.y + ay / al * 1.6), pt(guard.x - nx * cg - ax / al, guard.y - ny * cg - ay / al), pt(guard.x - ax / al * 1.4, guard.y - ay / al * 1.4)], GUARD);
+    dot(ctx, guard.x, guard.y, 1.3, '#c49a3c');
   };
   const nearArm = (): void => {
     bone(ctx, sF, eF, 8.5, 7.5, ROBE_L);
