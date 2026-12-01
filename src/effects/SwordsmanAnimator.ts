@@ -21,8 +21,8 @@ const STATE_FPS: Readonly<Record<HeroAnimState, number>> = {
 };
 const ATTACK_CLIPS: readonly HeroClip[] = ['ATK0', 'ATK1', 'ATK2'];
 /** On-screen scale of the painted figure. */
-/** Drawn ~20% larger than the rank-and-file (졸개 0.9) so the hero reads at a glance. */
-const HERO_SCALE = 1.1;
+/** On-screen scale of the painted figure. */
+const HERO_SCALE = 0.95;
 
 interface GhostAfterimage {
   sprite: Sprite;
