@@ -349,12 +349,12 @@ export class WeaponSystem {
 
     // 1. Primary Weapon Slash (Auto-Slash toward the facing direction OR Manual Left-Click)
     // Auto-slash never turns the swordsman: it only fires when an enemy is in range inside the
-    // forward cone (at least ±45°, wider for wide-arc weapons), so you aim by facing/moving.
+    // weapon's own forward cone (at least ±18° for the thin dagger line), so you aim by facing/moving.
     const weapon = PRIMARY_WEAPONS[primaryWeaponId] || PRIMARY_WEAPONS.crimson_sword;
     let shouldAttack = player.isMouseDown;
     if (!shouldAttack && player.autoAttackEnabled && this.primaryCooldown <= 0) {
       const reach = weapon.range + 35;
-      const cosHalfCone = Math.cos(Math.max(weapon.arcAngle * 0.5, Math.PI / 4));
+      const cosHalfCone = Math.cos(Math.max(weapon.arcAngle * 0.5, Math.PI / 10));
       const fx = Math.cos(player.facingAngle);
       const fy = Math.sin(player.facingAngle);
       const checkCount = grid.queryRadius(player.x, player.y, reach);

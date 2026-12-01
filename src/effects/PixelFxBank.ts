@@ -172,6 +172,8 @@ const SIM_STEP = 1 / 60;
 const MAX_ATLAS = 4096;
 
 interface FxPlayback {
+  /** Positioned, faded and (for squashed swings) turned and squashed; the sprite inside holds the frame. */
+  holder: Container;
   sprite: Sprite;
   active: boolean;
   fx: BakedFx | null;
@@ -200,9 +202,11 @@ export class PixelFxBank {
     this.groundLayer = groundLayer;
     for (let i = 0; i < poolSize; i++) {
       const sprite = new Sprite(Texture.EMPTY);
-      sprite.visible = false;
-      topLayer.addChild(sprite);
-      this.pool.push({ sprite, active: false, fx: null, age: 0, duration: 1, followPlayer: false, offX: 0, offY: 0 });
+      const holder = new Container();
+      holder.addChild(sprite);
+      holder.visible = false;
+      topLayer.addChild(holder);
+      this.pool.push({ holder, sprite, active: false, fx: null, age: 0, duration: 1, followPlayer: false, offX: 0, offY: 0 });
     }
   }
 
@@ -251,7 +255,9 @@ export class PixelFxBank {
     followPlayer = false,
     playerX = 0,
     playerY = 0,
-    onGround = false
+    onGround = false,
+    squash = 1,
+    squashAxis = 0
   ): void {
     const fx = this.get(key);
     // free slot first; when every slot is busy, the oldest-started one is recycled
@@ -272,15 +278,19 @@ export class PixelFxBank {
     e.offX = x - playerX;
     e.offY = y - playerY;
     const sp = e.sprite;
+    const h = e.holder;
     const layer = onGround ? this.groundLayer : this.topLayer;
-    if (sp.parent !== layer) layer.addChild(sp);
+    if (h.parent !== layer) layer.addChild(h);
     sp.texture = fx.frames[0];
     sp.anchor.set(fx.anchorX, fx.anchorY);
-    sp.position.set(x, y);
-    sp.rotation = rotation;
-    sp.scale.set(flipX ? -scale : scale, scale);
-    sp.alpha = 1;
-    sp.visible = true;
+    // the holder squashes across `squashAxis` (narrow swings); the sprite takes the rest of the turn
+    h.position.set(x, y);
+    h.rotation = squashAxis;
+    h.scale.set(scale, scale * squash);
+    sp.rotation = rotation - squashAxis;
+    sp.scale.set(flipX ? -1 : 1, 1);
+    h.alpha = 1;
+    h.visible = true;
   }
 
   public update(dt: number, playerX: number, playerY: number): void {
@@ -291,7 +301,7 @@ export class PixelFxBank {
       const fx = e.fx!;
       if (e.age >= e.duration) {
         e.active = false;
-        e.sprite.visible = false;
+        e.holder.visible = false;
         continue;
       }
       const n = fx.frames.length;
@@ -299,20 +309,20 @@ export class PixelFxBank {
       if (fx.loop) {
         f = Math.floor(e.age * fx.fps) % n;
         const fadeFrom = e.duration * 0.75;
-        e.sprite.alpha =
+        e.holder.alpha =
           e.age > fadeFrom ? 1 - (e.age - fadeFrom) / (e.duration - fadeFrom) : e.age < 0.1 ? e.age / 0.1 : 1;
       } else {
         f = Math.min(n - 1, Math.floor((e.age / e.duration) * n));
       }
       e.sprite.texture = fx.frames[f];
-      if (e.followPlayer) e.sprite.position.set(playerX + e.offX, playerY + e.offY);
+      if (e.followPlayer) e.holder.position.set(playerX + e.offX, playerY + e.offY);
     }
   }
 
   public clear(): void {
     for (let i = 0; i < this.pool.length; i++) {
       this.pool[i].active = false;
-      this.pool[i].sprite.visible = false;
+      this.pool[i].holder.visible = false;
     }
   }
 
