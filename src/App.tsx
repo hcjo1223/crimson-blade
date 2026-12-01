@@ -149,6 +149,9 @@ export const App: React.FC = () => {
       const onUpdate = (dt: number) => {
         const store = useGameStore.getState();
         if (store.phase !== 'COMBAT' || store.paused) {
+          // Outside combat (tavern, title, result): force a full arena reload when combat resumes,
+          // so a restart into the same chapter number still resets the field.
+          if (store.phase !== 'COMBAT') lastLoadedWave = -1;
           return;
         }
 
@@ -196,7 +199,7 @@ export const App: React.FC = () => {
         player.update(
           dt,
           store.stats.moveSpeedMultiplier,
-          store.stats.dashCooldownMultiplier,
+          store.stats.dashCooldownReduction,
           ARENA_WIDTH,
           ARENA_HEIGHT,
           cameraOffsetX,

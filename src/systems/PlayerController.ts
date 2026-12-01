@@ -1,3 +1,4 @@
+import { LIGHTFOOT_DASH } from '@/data/martialArts';
 /**
  * Pure TS Player Controller (Mobile-First + PC Hybrid).
  * Zero PixiJS/React imports.
@@ -22,11 +23,11 @@ export class PlayerController {
   private readonly baseSpeed = 245;
   private readonly dashSpeed = 760;
   private readonly dashDuration = 0.16;
-  private readonly baseDashCooldown = 1.05;
 
   public dashTimeRemaining = 0;
   public dashCooldownRemaining = 0;
-  public readonly dashCooldownTotal = 1.05;
+  /** Cooldown of the last dash (for the HUD ring ratio). */
+  public dashCooldownTotal = LIGHTFOOT_DASH.baseCooldown;
   public justDodgeWindowRemaining = 0; // 0.15s perfect dodge window
   public invulnerableRemaining = 0;
 
@@ -116,7 +117,7 @@ export class PlayerController {
   /**
    * Attempts to activate Lightfoot Dash (경공).
    */
-  public tryDash(dashCooldownMult: number): boolean {
+  public tryDash(dashCooldownReduction: number): boolean {
     if (this.dashCooldownRemaining > 0 || this.dashTimeRemaining > 0) {
       return false;
     }
@@ -146,10 +147,11 @@ export class PlayerController {
     this.dashDirY = dy;
     this.facingAngle = Math.atan2(dy, dx);
     this.dashTimeRemaining = this.dashDuration;
-    this.dashCooldownRemaining = Math.max(
-      0.35,
-      this.baseDashCooldown * (1 - dashCooldownMult * 0.5)
+    this.dashCooldownTotal = Math.max(
+      LIGHTFOOT_DASH.minCooldown,
+      LIGHTFOOT_DASH.baseCooldown * (1 - dashCooldownReduction)
     );
+    this.dashCooldownRemaining = this.dashCooldownTotal;
     // 0.15 second Just Dodge (흘리기) window
     this.justDodgeWindowRemaining = 0.15;
     this.invulnerableRemaining = 0.2;
@@ -171,7 +173,7 @@ export class PlayerController {
   public update(
     dt: number,
     moveSpeedMult: number,
-    dashCooldownMult: number,
+    dashCooldownReduction: number,
     arenaWidth: number,
     arenaHeight: number,
     cameraOffsetX: number,
@@ -206,7 +208,7 @@ export class PlayerController {
     ) {
       this.pendingTouchDash = false;
       this.isRightMouseDown = false;
-      if (this.tryDash(dashCooldownMult)) {
+      if (this.tryDash(dashCooldownReduction)) {
         onDashStarted();
       }
     }

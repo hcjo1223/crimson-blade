@@ -28,7 +28,7 @@ export interface CombatStatModifiers {
   attackSpeedMultiplier: number;
   moveSpeedMultiplier: number;
   maxHpBonus: number;
-  dashCooldownMultiplier: number;
+  dashCooldownReduction: number;
   synergyDamageMultiplier: number;
   critChance: number;
   vampirism: number;

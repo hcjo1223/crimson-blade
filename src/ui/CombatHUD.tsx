@@ -94,7 +94,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
     }
   };
 
-  const waveDef = WAVE_DEFS[Math.min(WAVE_DEFS.length - 1, currentWave - 1)];
+  const waveDef = WAVE_DEFS[Math.max(0, Math.min(WAVE_DEFS.length - 1, currentWave - 1))];
   const hpPercent = Math.max(0, Math.min(100, (hp / Math.max(1, maxHp)) * 100));
   const qiPercent = Math.max(0, Math.min(100, (qi / Math.max(1, maxQi)) * 100));
   const showJustDodge = Date.now() - justDodgeBannerTimer < 1100;

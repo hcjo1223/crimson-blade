@@ -22,7 +22,7 @@ export interface PlayerStats {
   attackSpeedMultiplier: number;
   moveSpeedMultiplier: number;
   maxHpBonus: number;
-  dashCooldownMultiplier: number;
+  dashCooldownReduction: number;
   synergyDamageMultiplier: number;
   critChance: number;
   vampirism: number;
@@ -137,7 +137,7 @@ const INITIAL_STATS: PlayerStats = {
   attackSpeedMultiplier: 1.0,
   moveSpeedMultiplier: 1.0,
   maxHpBonus: 0,
-  dashCooldownMultiplier: 1.0,
+  dashCooldownReduction: 0,
   synergyDamageMultiplier: 1.0,
   critChance: 0.1,
   vampirism: 0,
@@ -192,10 +192,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   pendingMobileOverdrive: false,
 
   primaryWeaponId: 'crimson_sword',
-  equippedSkills: [
-    { skillId: 'fire_palm', star: 1, count: 1 },
-    { skillId: 'wind_blade', star: 1, count: 1 },
-  ],
+  equippedSkills: [],
   stats: { ...INITIAL_STATS },
 
   bossName: null,
@@ -211,11 +208,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   startGameFromTitle: () => {
     SoundSynth.playSlash();
+    // The run opens in the tavern with no martial arts: the player buys their first ones before chapter 1.
     set({
-      phase: 'COMBAT',
+      phase: 'TAVERN',
       paused: false,
-      currentWave: 1,
+      currentWave: 0,
       waveTimeRemaining: WAVE_DEFS[0].duration,
+      equippedSkills: [],
+      shopSkills: rollShopSkills(),
+      hasChosenAugment: true, // no free augment before the first fight
     });
   },
 
@@ -416,9 +417,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   restartGame: () => {
     set({
-      phase: 'COMBAT',
+      phase: 'TAVERN',
       paused: false,
-      currentWave: 1,
+      currentWave: 0,
       waveTimeRemaining: WAVE_DEFS[0].duration,
       hp: 150,
       maxHp: 150,
@@ -428,15 +429,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       dashCooldownRatio: 0,
       coins: 45,
       kills: 0,
-      equippedSkills: [
-        { skillId: 'fire_palm', star: 1, count: 1 },
-        { skillId: 'wind_blade', star: 1, count: 1 },
-      ],
+      equippedSkills: [],
       stats: { ...INITIAL_STATS },
       bossName: null,
       bossHp: 0,
       bossMaxHp: 1,
-      hasChosenAugment: false,
+      hasChosenAugment: true, // opening tavern has no free augment
       augmentStacks: {},
       augmentChoices: rollAugmentChoices(),
       shopSkills: rollShopSkills(),
