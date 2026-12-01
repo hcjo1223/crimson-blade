@@ -24,6 +24,15 @@ export type MartialFxKind =
   | 'THUNDER_ORB' // 뇌전연환: 뇌전 구슬과 연쇄 전류
   | 'INK_SWORD'; // 묵혼검진: 먹물 비검
 
+/**
+ * 경공(대시) 재사용 대기시간.
+ * 실제 쿨타임 = max(minCooldown, baseCooldown × (1 − 누적 쿨감)). 쿨감은 심법 증강(허공답보)으로 쌓입니다.
+ */
+export const LIGHTFOOT_DASH = {
+  baseCooldown: 1.0,
+  minCooldown: 0.2,
+};
+
 export interface PrimaryWeaponDef {
   id: string;
   name: string;

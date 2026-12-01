@@ -8,7 +8,7 @@ export interface AugmentDef {
     | 'attackSpeedMultiplier'
     | 'moveSpeedMultiplier'
     | 'maxHpBonus'
-    | 'dashCooldownMultiplier'
+    | 'dashCooldownReduction'
     | 'synergyDamageMultiplier'
     | 'critChance'
     | 'vampirism';
@@ -48,7 +48,7 @@ export const AUGMENT_POOL: AugmentDef[] = [
     id: 'aug_feather_step',
     name: '등평도수',
     hanja: '登萍渡水',
-    description: '이동 속도가 +18% 증가하고 경공 재사용 대기시간이 감소합니다.',
+    description: '이동 속도가 +18% 증가합니다.',
     statKey: 'moveSpeedMultiplier',
     value: 0.18,
     maxStacks: 2,
@@ -66,10 +66,10 @@ export const AUGMENT_POOL: AugmentDef[] = [
     id: 'aug_shadow_dash',
     name: '허공답보',
     hanja: '虛空踏步',
-    description: '경공(대시) 쿨타임이 25% 감소합니다.',
-    statKey: 'dashCooldownMultiplier',
-    value: 0.25,
-    maxStacks: 2,
+    description: '경공(대시) 쿨타임이 0.2초 감소합니다 (최대 4회 · 최소 0.2초).',
+    statKey: 'dashCooldownReduction',
+    value: 0.2,
+    maxStacks: 4,
   },
   {
     id: 'aug_five_elements',
