@@ -51,7 +51,8 @@ blood-blade/
     │   ├── InkParticlePool.ts       # 오브젝트 풀링 먹물 파편 & 바닥 잔여 얼룩
     │   ├── SwordsmanAnimator.ts     # 무명협객 다중 프레임 프로시저럴 일러스트 애니메이터
     │   ├── BossAnimator.ts          # 흑혈도 좌호법 · 천마혈존 프로시저럴 보스 일러스트 & 혈구/번개 연출
-    │   ├── EnemyAnimator.ts         # 사파 적군 6종 프로시저럴 수묵 스프라이트시트 (걷기 4f · 예고 · 공격, 피격 플래시)
+    │   ├── EnemyAnimator.ts         # 사파 적군 6종 런타임 애니메이터 (상태별 프레임 선택, 피격 경직·플래시, 사망 시체 풀)
+    │   ├── EnemySpritePainter.ts    # 적군 스프라이트 페인터: 골격 리그+IK, 타입당 24f (걷기8·예고3·공격3·후딜2·피격2·기절2·사망4)
     │   ├── SwordTrail.ts            # MeshRope 기반 동적 베지어 검기 궤적
     │   ├── MartialArtFX.ts          # 보조 무공 9종 투사체·장판 이펙트, 오행 시너지 폭발, 속성 피격 파편·상태이상 연출
     │   └── SoundSynth.ts            # zzfx 기반 효과음 래퍼

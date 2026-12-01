@@ -174,6 +174,7 @@ export const App: React.FC = () => {
           if (store.currentWave === 1 && store.kills === 0) {
             inkPool.clearDecals();
           }
+          enemyAnimator.clearCorpses();
           player.reset(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5, store.maxHp, store.hp);
           weaponSystem.clearProjectiles();
           martialFx.clear();
