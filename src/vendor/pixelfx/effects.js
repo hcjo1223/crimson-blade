@@ -8,6 +8,7 @@ export * as fireTornado from "./fx/fire/fire-tornado.js";
 export * as energyDisc from "./fx/projectiles/energy-disc.js";
 export * as plasmaShot from "./fx/projectiles/plasma-shot.js";
 export * as tornado from "./fx/nature/tornado.js";
+export * as leafStorm from "./fx/nature/leaf-storm.js";
 export * as iceLance from "./fx/ice/ice-lance.js";
 export * as frostNova from "./fx/ice/frost-nova.js";
 export * as iceShatter from "./fx/ice/ice-shatter.js";

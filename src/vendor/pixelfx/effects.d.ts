@@ -40,6 +40,7 @@ export const fireTornado: PixelFxModule;
 export const energyDisc: PixelFxModule;
 export const plasmaShot: PixelFxModule;
 export const tornado: PixelFxModule;
+export const leafStorm: PixelFxModule;
 export const iceLance: PixelFxModule;
 export const frostNova: PixelFxModule;
 export const iceShatter: PixelFxModule;

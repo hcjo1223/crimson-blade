@@ -5,6 +5,8 @@ import type { EnemyArchetypeId } from '@/data/enemies';
 import { EnemyAnimator } from './EnemyAnimator';
 import { BakedFx, PixelFxBank, PixelFxKey } from './PixelFxBank';
 
+const LEAF_STORM_KEYS = ['leafStormBack', 'leafStormFront'] as const;
+
 /** Read-only view of a pooled player projectile (structurally matches `ProjectileInstance`). */
 export interface ProjectileRenderView {
   active: boolean;
@@ -278,7 +280,7 @@ export class MartialArtFX {
       const pk = PROJ_PIXEL[k];
       if (pk) this.pixel.get(pk);
       if (k === 'FLAME_LOTUS') this.pixel.get('fireRing');
-      if (k === 'WHIRLWIND') this.pixel.get('tornado');
+      if (k === 'WHIRLWIND') this.pixel.prepare(LEAF_STORM_KEYS);
       if (k === 'FROST_NOVA') this.pixel.prepare(['frostNova', 'iceRoot']);
       if (k === 'ICE_NEEDLE') this.pixel.get('freeze');
       if (k === 'THUNDER_ORB') this.pixel.get('plasmaBlast');
@@ -313,20 +315,12 @@ export class MartialArtFX {
       }
 
       case 'WHIRLWIND': {
-        // pixelfx tornado riding on the hero, with the ink leaves still orbiting it
-        // lasts as long as the whirl keeps hitting; ★3 is the big typhoon
-        this.pixel.play(
-          'tornado',
-          x,
-          y + 6,
-          (radius * (big ? 1.9 : 1.6)) / 151,
-          Math.max(0.7, duration),
-          0,
-          false,
-          true,
-          this.playerX,
-          this.playerY
-        );
+        // pixelfx leaf storm wrapped round the hero: the far half under the character, the near half over it.
+        // Lasts as long as the whirl keeps hitting (at least a full rise of the leaves); ★3 is the big typhoon.
+        const scale = (radius * (big ? 1.85 : 1.5)) / 100;
+        const life = Math.max(1.1, duration + 0.35);
+        this.pixel.play('leafStormBack', x, y + 4, scale, life, 0, false, true, this.playerX, this.playerY, true);
+        this.pixel.play('leafStormFront', x, y + 4, scale, life, 0, false, true, this.playerX, this.playerY);
         break;
       }
 

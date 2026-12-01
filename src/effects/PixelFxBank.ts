@@ -15,7 +15,8 @@ export type PixelFxKey =
   | 'voltShot'
   | 'voltOrb'
   | 'fireRing'
-  | 'tornado'
+  | 'leafStormBack'
+  | 'leafStormFront'
   | 'frostNova'
   | 'fireTornado'
   | 'iceShatter'
@@ -52,6 +53,12 @@ interface BakeSpec {
   pivot?: [number, number];
   /** Measure which way the drawn pixels lie from the pivot (so a swing can be turned to face its target). */
   aim?: boolean;
+  /** Bake only the part drawn behind ('back') or in front of ('front') the character, to wrap the hero. */
+  layer?: 'back' | 'front';
+  /** Dark 1px rim round the drawn pixels (#rrggbb, alpha 0-1): pixel art made for dark screens reads on the paper. */
+  outline?: [string, number];
+  /** Playback speed multiplier (the frames are sampled at `fps`, played at fps × rate). */
+  rate?: number;
 }
 
 export interface BakedFx {
@@ -66,26 +73,39 @@ export interface BakedFx {
   aimAngle: number;
 }
 
+// 회풍낙엽: leaves tumbling up a wind spiral round the hero, baked as two layers (behind / in front of the
+// character). The pale wind bands of the original vanish on the paper, so they are recoloured in ink-teal
+// with a dark rim; leaves keep their autumn and green tones.
+const LEAF_WIND = ['#0a1612', '#12302a', '#1c5244', '#2a7a5e', '#48a87c', '#c8f4d8'];
+const LEAF_TONES = ['#0e2a10', '#2f7a2a', '#6cb83a', '#c8f070', '#3a1e06', '#a8701c', '#e8b42e', '#fff09a', '#3a1010', '#9a2e1c', '#e0642a', '#ffb070'];
+
+// Ink rims so the pixel art (made for dark screens) holds its shape on the bright paper floor.
+const RIM: [string, number] = ['#140c0c', 0.5];
+const RIM_SOFT: [string, number] = ['#140c0c', 0.35];
+// Ice one step deeper than pixelfx's own, topping out at pale cyan instead of white (white vanishes on paper).
+const ICE_INK = ['#0a0e26', '#151a3d', '#212f6b', '#2c58aa', '#3a8bd8', '#62c8f4', '#a6ecff', '#e8fbff'];
+
 const SPECS: readonly BakeSpec[] = [
   // projectiles (loops, played on the moving projectile sprites)
-  { key: 'fireball', mod: pfx.fireball, fps: 20, light: 0.6 },
-  { key: 'windDisc', mod: pfx.energyDisc, opts: { palette: pfx.PAL.leaf }, fps: 30, light: 0.5 },
-  { key: 'iceLance', mod: pfx.iceLance, fps: 24, light: 0.55 },
-  { key: 'voltShot', mod: pfx.plasmaShot, opts: { palette: pfx.PAL.arcane }, fps: 24, light: 0.55 },
-  { key: 'voltOrb', mod: pfx.arcaneOrb, fps: 12, light: 0.5, centre: true },
+  { key: 'fireball', mod: pfx.fireball, outline: RIM, fps: 30, light: 0.6 },
+  { key: 'windDisc', mod: pfx.energyDisc, opts: { palette: pfx.PAL.leaf }, outline: RIM, fps: 30, light: 0.5 },
+  { key: 'iceLance', mod: pfx.iceLance, opts: { palette: ICE_INK }, outline: RIM, fps: 30, light: 0.5 },
+  { key: 'voltShot', mod: pfx.plasmaShot, opts: { palette: pfx.PAL.arcane }, outline: RIM, fps: 30, light: 0.55 },
+  { key: 'voltOrb', mod: pfx.arcaneOrb, outline: RIM, fps: 24, light: 0.5, centre: true },
   // casts around the hero
-  { key: 'fireRing', mod: pfx.fireRing, t0: 0.2, t1: 1.6, fps: 14, light: 0.45 },
-  { key: 'tornado', mod: pfx.tornado, fps: 12, light: 0.4 },
-  { key: 'frostNova', mod: pfx.frostNova, t0: 0.3, t1: 1.7, fps: 14, light: 0.4 },
+  { key: 'fireRing', mod: pfx.fireRing, t0: 0.2, t1: 1.6, outline: RIM, fps: 24, light: 0.45 },
+  { key: 'leafStormBack', mod: pfx.leafStorm, opts: { palette: LEAF_WIND, leaves: LEAF_TONES }, layer: 'back', outline: ['#0a1410', 0.45], fps: 30, rate: 1.5, light: 0.35 },
+  { key: 'leafStormFront', mod: pfx.leafStorm, opts: { palette: LEAF_WIND, leaves: LEAF_TONES }, layer: 'front', outline: ['#0a1410', 0.6], fps: 30, rate: 1.5, light: 0.35 },
+  { key: 'frostNova', mod: pfx.frostNova, opts: { palette: ICE_INK }, t0: 0.3, t1: 1.7, outline: RIM, fps: 24, light: 0.4 },
   // elemental synergies
-  { key: 'fireTornado', mod: pfx.fireTornado, fps: 12, light: 0.5 },
-  { key: 'iceShatter', mod: pfx.iceShatter, t0: 0.6, t1: 1.8, fps: 14, light: 0.45 },
-  { key: 'thunderclap', mod: pfx.thunderclap, opts: { palette: pfx.PAL.fire }, t0: 0.05, t1: 1.1, fps: 14, light: 0.45 },
-  { key: 'blizzard', mod: pfx.blizzardVortex, fps: 12, light: 0.45 },
+  { key: 'fireTornado', mod: pfx.fireTornado, outline: RIM, fps: 24, light: 0.5 },
+  { key: 'iceShatter', mod: pfx.iceShatter, opts: { palette: ICE_INK }, t0: 0.6, t1: 1.8, outline: RIM, fps: 24, light: 0.45 },
+  { key: 'thunderclap', mod: pfx.thunderclap, opts: { palette: pfx.PAL.fire }, t0: 0.05, t1: 1.1, outline: RIM, fps: 24, light: 0.45 },
+  { key: 'blizzard', mod: pfx.blizzardVortex, opts: { palette: ICE_INK }, outline: RIM, fps: 24, light: 0.45 },
   // hits
-  { key: 'zapHit', mod: pfx.zapHit, opts: { palette: pfx.PAL.arcane }, t0: 0.03, t1: 0.6, fps: 24, light: 0.5, centre: true },
-  { key: 'hitSpark', mod: pfx.hitSpark, t0: 0, t1: 0.45, fps: 30, light: 0.5, centre: true },
-  { key: 'critHit', mod: pfx.critHit, t0: 0, t1: 0.55, fps: 24, light: 0.5, centre: true },
+  { key: 'zapHit', mod: pfx.zapHit, opts: { palette: pfx.PAL.arcane }, t0: 0.03, t1: 0.6, outline: RIM_SOFT, fps: 30, light: 0.5, centre: true },
+  { key: 'hitSpark', mod: pfx.hitSpark, t0: 0, t1: 0.45, outline: RIM_SOFT, fps: 30, light: 0.5, centre: true },
+  { key: 'critHit', mod: pfx.critHit, t0: 0, t1: 0.55, outline: RIM_SOFT, fps: 30, light: 0.5, centre: true },
   // primary weapons & counter (melee arcs grown to the weapons' reach)
   {
     key: 'slashCrimson',
@@ -143,9 +163,9 @@ const SPECS: readonly BakeSpec[] = [
     light: 0.45,
   },
   // ★3 evolutions
-  { key: 'freeze', mod: pfx.freeze, t0: 0.35, t1: 1.6, fps: 14, light: 0.4 },
-  { key: 'iceRoot', mod: pfx.iceSpikes, opts: { reach: 44, height: 30 }, t0: 0.15, t1: 1.4, fps: 14, light: 0.4 },
-  { key: 'plasmaBlast', mod: pfx.plasmaExplosion, opts: { accent: pfx.PAL.arcane.slice(0, 5), palette: pfx.PAL.arcane }, t0: 0.03, t1: 0.75, fps: 20, light: 0.45, centre: true },
+  { key: 'freeze', mod: pfx.freeze, opts: { palette: ICE_INK }, t0: 0.35, t1: 1.6, outline: RIM, fps: 24, light: 0.4 },
+  { key: 'iceRoot', mod: pfx.iceSpikes, opts: { palette: ICE_INK, reach: 44, height: 30 }, t0: 0.15, t1: 1.4, outline: RIM, fps: 24, light: 0.4 },
+  { key: 'plasmaBlast', mod: pfx.plasmaExplosion, opts: { accent: pfx.PAL.arcane.slice(0, 5), palette: pfx.PAL.arcane }, t0: 0.03, t1: 0.75, outline: RIM, fps: 24, light: 0.45, centre: true },
 ];
 
 const SIM_STEP = 1 / 60;
@@ -279,7 +299,8 @@ export class PixelFxBank {
       if (fx.loop) {
         f = Math.floor(e.age * fx.fps) % n;
         const fadeFrom = e.duration * 0.75;
-        e.sprite.alpha = e.age > fadeFrom ? 1 - (e.age - fadeFrom) / (e.duration - fadeFrom) : 1;
+        e.sprite.alpha =
+          e.age > fadeFrom ? 1 - (e.age - fadeFrom) / (e.duration - fadeFrom) : e.age < 0.1 ? e.age / 0.1 : 1;
       } else {
         f = Math.min(n - 1, Math.floor((e.age / e.duration) * n));
       }
@@ -296,6 +317,36 @@ export class PixelFxBank {
   }
 
   // ───────────────────────────── baking (start-up only) ─────────────────────────────
+
+  /** Paints a 1px rim of `hex` (at `alpha`) into the transparent pixels bordering solid ones. */
+  private static outline(d: Uint8ClampedArray, w: number, h: number, hex: string, alpha: number, mark: Uint8Array | null): void {
+    if (!mark) return;
+    const r = parseInt(hex.slice(1, 3), 16);
+    const g = parseInt(hex.slice(3, 5), 16);
+    const b = parseInt(hex.slice(5, 7), 16);
+    mark.fill(0);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (d[(y * w + x) * 4 + 3] >= 110) continue;
+        const solid =
+          (x > 0 && d[(y * w + x - 1) * 4 + 3] >= 110) ||
+          (x < w - 1 && d[(y * w + x + 1) * 4 + 3] >= 110) ||
+          (y > 0 && d[((y - 1) * w + x) * 4 + 3] >= 110) ||
+          (y < h - 1 && d[((y + 1) * w + x) * 4 + 3] >= 110);
+        if (solid) mark[y * w + x] = 1;
+      }
+    }
+    const a = Math.round(alpha * 255);
+    for (let i = 0; i < w * h; i++) {
+      if (!mark[i]) continue;
+      const j = i * 4;
+      if (d[j + 3] >= a) continue;
+      d[j] = r;
+      d[j + 1] = g;
+      d[j + 2] = b;
+      d[j + 3] = a;
+    }
+  }
 
   private static bake(spec: BakeSpec): { fx: BakedFx; pixels: number } {
     const meta = spec.mod.meta;
@@ -330,12 +381,14 @@ export class PixelFxBank {
     const py = oy + (spec.pivot?.[1] ?? 0);
     let sumX = 0;
     let sumY = 0;
+    const rim = spec.outline ? new Uint8Array(w * h) : null;
     for (let i = 0; i < count; i++) {
       pfx.clearFrame(frame);
-      inst.draw(frame);
+      inst.draw(frame, spec.layer);
       const img = new ImageData(w, h);
       pfx.composite(frame, img.data, null, spec.light);
       const d = img.data;
+      if (spec.outline) PixelFxBank.outline(d, w, h, spec.outline[0], spec.outline[1], rim);
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const a = d[(y * w + x) * 4 + 3];
@@ -390,7 +443,7 @@ export class PixelFxBank {
     const ax = spec.centre ? 0.5 : (px - minX) / cw;
     const ay = spec.centre ? 0.5 : (py - minY) / ch;
     return {
-      fx: { frames, fps: spec.fps, loop, anchorX: ax, anchorY: ay, width: cw, aimAngle: spec.aim ? Math.atan2(sumY, sumX) : 0 },
+      fx: { frames, fps: spec.fps * (spec.rate ?? 1), loop, anchorX: ax, anchorY: ay, width: cw, aimAngle: spec.aim ? Math.atan2(sumY, sumX) : 0 },
       pixels: atlas.width * atlas.height,
     };
   }
