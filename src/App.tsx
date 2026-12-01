@@ -263,10 +263,10 @@ export const App: React.FC = () => {
           if (ev.arcAngle >= Math.PI * 1.95) {
             swordsmanAnimator.triggerSkillCast();
           } else {
-            swordsmanAnimator.triggerSlash(ev.angle);
+            swordsmanAnimator.triggerSlash(ev.angle, ev.kind === 'PRIMARY' ? ev.comboStep : -1);
           }
           // weapon swings and the counter are pixelfx arcs; the overdrive aura keeps its brush trail
-          if (!martialFx.spawnSlash(ev.kind, ev.weaponId, ev.x, ev.y, ev.angle, ev.radius)) {
+          if (!martialFx.spawnSlash(ev.kind, ev.weaponId, ev.x, ev.y, ev.angle, ev.radius, ev.comboStep)) {
             swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius, ev.arcAngle, ev.color, ev.duration);
           }
         };
