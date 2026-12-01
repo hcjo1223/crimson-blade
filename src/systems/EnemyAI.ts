@@ -23,6 +23,8 @@ export interface EnemyInstance {
   statusTimer: number;
   burnTickTimer: number;
   stunTimer: number;
+  /** 속박: can't move (still attacks) while > 0 */
+  rootTimer: number;
   hitFlashTimer: number;
   patternCounter: number;
 }
@@ -94,6 +96,7 @@ export class EnemyAI {
         statusTimer: 0,
         burnTickTimer: 0,
         stunTimer: 0,
+        rootTimer: 0,
         hitFlashTimer: 0,
         patternCounter: 0,
       });
@@ -166,6 +169,7 @@ export class EnemyAI {
       e.statusTimer = 0;
       e.burnTickTimer = 0;
       e.stunTimer = 0;
+      e.rootTimer = 0;
       e.hitFlashTimer = 0;
       e.patternCounter = 0;
       this.activeCount++;
@@ -280,7 +284,8 @@ export class EnemyAI {
       const dy = player.y - e.y;
       const dist = Math.hypot(dx, dy);
       const angleToPlayer = Math.atan2(dy, dx);
-      const speedMod = e.statusEffect === 'CHILL' ? 0.55 : 1.0;
+      if (e.rootTimer > 0) e.rootTimer -= dt;
+      const speedMod = e.rootTimer > 0 ? 0 : e.statusEffect === 'CHILL' ? 0.55 : 1.0;
 
       // BOSS_BLOOD_LORD Phase 2 rotating cross laser (혈해검진)
       if (e.def.id === 'BOSS_BLOOD_LORD' && e.hp <= e.maxHp * 0.5) {
@@ -367,8 +372,9 @@ export class EnemyAI {
         case 'EXECUTE': {
           e.stateTimer -= dt;
           if (e.def.dashSpeed) {
-            e.x += Math.cos(e.attackAngle) * e.def.dashSpeed * dt;
-            e.y += Math.sin(e.attackAngle) * e.def.dashSpeed * dt;
+            const dashMod = e.rootTimer > 0 ? 0 : 1;
+            e.x += Math.cos(e.attackAngle) * e.def.dashSpeed * dashMod * dt;
+            e.y += Math.sin(e.attackAngle) * e.def.dashSpeed * dashMod * dt;
 
             // BOSS_LEFT_GUARD leaves crimson hazard trail behind dash (흑풍쇄도)
             if (e.def.id === 'BOSS_LEFT_GUARD' && Math.random() < 0.35) {
