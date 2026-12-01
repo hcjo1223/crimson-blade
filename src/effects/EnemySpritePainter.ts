@@ -31,6 +31,12 @@ export const CLIP_LAYOUT: Readonly<
   DEATH: { start: 20, count: 4 },
 };
 export const FRAMES_PER_TYPE = 24;
+/**
+ * The 3/4 front and back views only carry the clips that are on screen most of the time (walk,
+ * wind-up, strike, recover = the first 16 frames of the layout); hurt, stun and death fall back to
+ * the side view.
+ */
+export const VIEW_FRAMES = 16;
 /** Frames before this index can be on screen while the enemy is alive (and so can hit-flash). */
 export const LIVE_FRAMES = 20;
 
@@ -969,6 +975,40 @@ export function rag(
   poly(ctx, pts, color);
 }
 
+// ───────────────────────────── 2.5D views ─────────────────────────────
+
+/**
+ * Enemies are painted from three angles like the hero: 3/4 front (heading down), side and 3/4 back
+ * (heading up); the left-facing ones are mirrored at runtime. The side view is the original art
+ * untouched. For the 3/4 views each painter marks its part groups with G(): the body only gets the
+ * oblique camera's shear, while near/far limbs and the weapons are also shifted by their depth and
+ * foreshortened. In the back view the back gear (capes, scarves, quivers, hair) is drawn over the
+ * torso and faces are hidden.
+ */
+export type EnemyView = "FRONT" | "SIDE" | "BACK";
+let VIEW: EnemyView = "SIDE";
+let VIEW_BASE: DOMMatrix | null = null;
+/** Vertical squash of ground depth, and the lateral half-gap between near and far limbs. */
+const VIEW_K = 0.5;
+const VIEW_LAT = 7;
+const FAR = -1;
+const BODY = 0;
+const NEAR = 1;
+
+/** Switches the canvas to the projection of a part group (FAR, BODY or NEAR) for the current view. */
+function G(ctx: CanvasRenderingContext2D, group: number): void {
+  if (VIEW === "SIDE" || !VIEW_BASE) return;
+  const fy = VIEW === "FRONT" ? Math.SQRT1_2 : -Math.SQRT1_2;
+  const rx = VIEW === "FRONT" ? -Math.SQRT1_2 : Math.SQRT1_2;
+  const ry = Math.SQRT1_2;
+  // the torso keeps its width (seen 3/4 it shows its side and its front); limbs foreshorten a little
+  const a = group === BODY ? 1 : (1 + Math.SQRT1_2) / 2;
+  const lat = group * VIEW_LAT;
+  ctx.setTransform(VIEW_BASE.multiply(new DOMMatrix([a, fy * VIEW_K, 0, 1, lat * rx, lat * ry * VIEW_K])));
+}
+
+const seenFromBack = (): boolean => VIEW === "BACK";
+
 // ───────────────────────────── Archetype painters ─────────────────────────────
 
 export type Painter = (
@@ -1008,6 +1048,7 @@ const paintThug: Painter = (ctx, r, p, fx) => {
     return;
   }
   const fl = p.flut;
+  const gear = (): void => {
   // sash tails behind the waist
   const sashO = at(r, r.hip, 3, -9);
   taper(
@@ -1032,20 +1073,26 @@ const paintThug: Painter = (ctx, r, p, fx) => {
     4,
     THUG_RED,
   );
+  };
+  if (!seenFromBack()) gear();
+  G(ctx, FAR);
   // back arm & leg (shaded)
   arm(ctx, r.shB, r.elB, r.handB, 7, 6, SKIN_D);
   wraps(ctx, r.elB, r.handB, 3, 3, THUG_RED_D);
   leg(ctx, r.hipB, r.kneeB, r.footB, 10, 8, CLOTH);
   wraps(ctx, at(r, r.kneeB, -2, 0), r.footB, 3.6, 3, THUG_RED_D);
   shoe(ctx, r.footB, 7, INK);
+  G(ctx, BODY);
   // robe skirt: waist to just below the knees, torn hem trailing with the walk
   const wB = at(r, r.hip, 4, -10);
   const wF = at(r, r.hip, 4, 9);
   rag(ctx, wB, wF, 24, -3 - fl * 3, 6, 11 + p.f, INK3);
+  G(ctx, NEAR);
   // front leg
   leg(ctx, r.hipF, r.kneeF, r.footF, 10.5, 8.5, CLOTH_L);
   wraps(ctx, at(r, r.kneeF, -2, 0), r.footF, 3.8, 3, THUG_RED);
   shoe(ctx, r.footF, 7.5, INK2);
+  G(ctx, BODY);
   // torso: crossed robe with open collar
   blob(
     ctx,
@@ -1068,10 +1115,13 @@ const paintThug: Painter = (ctx, r, p, fx) => {
   // red sash band
   bone(ctx, at(r, r.hip, 4, -10.5), at(r, r.hip, 4, 10), 5.5, 5.5, THUG_RED);
   line(ctx, at(r, r.hip, 2.5, -9), at(r, r.hip, 2.5, 9), 1, THUG_RED_D);
+  if (seenFromBack()) gear();
   // head: neck, face, conical straw hat (tilted with the head)
   bone(ctx, at(r, r.chest, -1, 0.5), r.head, 5, 5, SKIN_D);
   dot(ctx, r.head.x, r.head.y, 7, SKIN);
+if (!seenFromBack()) {
   dot(ctx, r.head.x + r.nx * 4.5, r.head.y + r.ny * 4.5 + 1, 1.1, INK); // eye under the brim
+}
   ctx.save();
   ctx.translate(r.head.x, r.head.y - 1);
   ctx.rotate(p.lean + p.tilt - 0.12);
@@ -1093,6 +1143,7 @@ const paintThug: Painter = (ctx, r, p, fx) => {
     );
   }
   ctx.restore();
+  G(ctx, NEAR);
   // front arm: torn short sleeve, bare forearm with red wraps, armband ribbon
   bone(ctx, r.shF, r.elF, 8.5, 7, SKIN);
   bone(
@@ -1152,7 +1203,7 @@ const paintAssassin: Painter = (ctx, r, p, fx) => {
         `rgba(200,30,36,${0.6 * p.smear})`,
       );
     }
-    if (p.glow > 0) {
+    if (p.glow > 0 && !seenFromBack()) {
       glowDot(
         ctx,
         r.head.x + r.nx * 4,
@@ -1165,9 +1216,10 @@ const paintAssassin: Painter = (ctx, r, p, fx) => {
     return;
   }
   const fl = p.flut;
+  const wave = Math.sin(p.f * 1.3) * 3;
+  const gear = (): void => {
   // long scarf streaming back from the neck
   const nk = at(r, r.chest, 1, -2);
-  const wave = Math.sin(p.f * 1.3) * 3;
   taper(
     ctx,
     nk.x,
@@ -1190,6 +1242,9 @@ const paintAssassin: Painter = (ctx, r, p, fx) => {
     4.5,
     INK2,
   );
+  };
+  if (!seenFromBack()) gear();
+  G(ctx, FAR);
   // back arm & leg
   arm(ctx, r.shB, r.elB, r.handB, 6, 5, INK2);
   blade(ctx, r.handB, p.wB, 17, 4.5, false, 2, STEEL_D, BLOOD_B);
@@ -1197,6 +1252,7 @@ const paintAssassin: Painter = (ctx, r, p, fx) => {
   leg(ctx, r.hipB, r.kneeB, r.footB, 9, 7, INK2);
   wraps(ctx, at(r, r.kneeB, -3, 0), r.footB, 3.2, 3, CLOTH);
   shoe(ctx, r.footB, 7, INK);
+  G(ctx, BODY);
   // short tunic flap
   rag(
     ctx,
@@ -1208,9 +1264,11 @@ const paintAssassin: Painter = (ctx, r, p, fx) => {
     23 + p.f,
     INK2,
   );
+  G(ctx, NEAR);
   leg(ctx, r.hipF, r.kneeF, r.footF, 9.5, 7.5, INK3);
   wraps(ctx, at(r, r.kneeF, -3, 0), r.footF, 3.4, 3, CLOTH_L);
   shoe(ctx, r.footF, 7.5, INK);
+  G(ctx, BODY);
   // slim torso with crossed straps
   blob(
     ctx,
@@ -1226,14 +1284,17 @@ const paintAssassin: Painter = (ctx, r, p, fx) => {
   );
   line(ctx, at(r, r.chest, 0, -6), at(r, r.hip, 3, 6), 1.8, INK);
   bone(ctx, at(r, r.hip, 3, -9), at(r, r.hip, 3, 8.5), 3.5, 3.5, BLOOD_D);
+  if (seenFromBack()) gear();
   // masked head with eye slit and headband tails
   bone(ctx, at(r, r.chest, -1, 0), r.head, 5, 5, INK2);
   dot(ctx, r.head.x, r.head.y, 7, INK2);
   ctx.save();
   ctx.translate(r.head.x, r.head.y);
   ctx.rotate(p.lean + p.tilt);
+if (!seenFromBack()) {
   poly(ctx, [pt(-1, -2.8), pt(7.5, -2.4), pt(7.2, 0.4), pt(0, 0)], SKIN);
   line(ctx, pt(3, -1.3), pt(6.2, -1.2), 1.2, INK);
+}
   ctx.restore();
   const hb = at(r, r.head, 2, -6);
   taper(
@@ -1258,6 +1319,7 @@ const paintAssassin: Painter = (ctx, r, p, fx) => {
     2.4,
     INK,
   );
+  G(ctx, NEAR);
   // front arm + reverse-grip dagger
   blade(ctx, r.handF, p.wA, 18, 5, false, 2.5, STEEL, BLOOD_B);
   arm(ctx, r.shF, r.elF, r.handF, 6.5, 5.5, INK3);
@@ -1326,6 +1388,7 @@ const paintArcher: Painter = (ctx, r, p, fx) => {
     return;
   }
   const fl = p.flut;
+  const gear = (): void => {
   // long hooded cloak behind
   const cb = at(r, r.chest, 2, -7);
   rag(ctx, cb, at(r, r.hip, 0, -4), 42, -6 - fl * 4, 5, 31 + p.f, INK2);
@@ -1339,12 +1402,16 @@ const paintArcher: Painter = (ctx, r, p, fx) => {
     line(ctx, q0, s, 1.3, INK);
     poly(ctx, [s, at(r, s, 3, -1.5), at(r, s, 1, 1.5)], GREEN);
   }
+  };
+  if (!seenFromBack()) gear();
+  G(ctx, FAR);
   // back arm (draw hand)
   arm(ctx, r.shB, r.elB, r.handB, 6.5, 5.5, INK3);
   dot(ctx, r.handB.x, r.handB.y, 2.8, SKIN_D);
   leg(ctx, r.hipB, r.kneeB, r.footB, 10, 8, INK2);
   wraps(ctx, at(r, r.kneeB, -2, 0), r.footB, 3.5, 3, CLOTH);
   shoe(ctx, r.footB, 7, INK);
+  G(ctx, BODY);
   rag(
     ctx,
     at(r, r.hip, 4, -9),
@@ -1355,9 +1422,11 @@ const paintArcher: Painter = (ctx, r, p, fx) => {
     37 + p.f,
     INK3,
   );
+  G(ctx, NEAR);
   leg(ctx, r.hipF, r.kneeF, r.footF, 10.5, 8.5, CLOTH);
   wraps(ctx, at(r, r.kneeF, -2, 0), r.footF, 3.7, 3, CLOTH_L);
   shoe(ctx, r.footF, 7.5, INK2);
+  G(ctx, BODY);
   // torso + green trim
   blob(
     ctx,
@@ -1373,6 +1442,7 @@ const paintArcher: Painter = (ctx, r, p, fx) => {
   );
   line(ctx, at(r, r.chest, 2, 7), at(r, r.hip, 4, 2), 2, GREEN);
   bone(ctx, at(r, r.hip, 4, -9.5), at(r, r.hip, 4, 9), 4, 4, CLOTH_L);
+  if (seenFromBack()) gear();
   // hood
   bone(ctx, at(r, r.chest, -1, 0), r.head, 5, 5, SKIN_D);
   ctx.save();
@@ -1391,8 +1461,10 @@ const paintArcher: Painter = (ctx, r, p, fx) => {
     ],
     INK2,
   );
+if (!seenFromBack()) {
   blob(ctx, [pt(1, -4), pt(7, -3), pt(7.5, 4), pt(2, 5)], SKIN);
   line(ctx, pt(3.5, -0.8), pt(6.8, -0.6), 1.2, INK);
+}
   ctx.strokeStyle = GREEN;
   ctx.lineWidth = 1.6;
   ctx.beginPath();
@@ -1400,6 +1472,7 @@ const paintArcher: Painter = (ctx, r, p, fx) => {
   ctx.quadraticCurveTo(9, -9, 8, 6);
   ctx.stroke();
   ctx.restore();
+  G(ctx, NEAR);
   // bow + string (+ nocked arrow while aiming)
   ctx.strokeStyle = INK;
   ctx.lineWidth = 3.2;
@@ -1482,6 +1555,7 @@ const paintShield: Painter = (ctx, r, p, fx) => {
     return;
   }
   const fl = p.flut;
+  const gear = (): void => {
   // tattered cape
   rag(
     ctx,
@@ -1493,6 +1567,9 @@ const paintShield: Painter = (ctx, r, p, fx) => {
     51 + p.f,
     INK2,
   );
+  };
+  if (!seenFromBack()) gear();
+  G(ctx, FAR);
   // mace arm (far side) + spiked mace
   arm(ctx, r.shB, r.elB, r.handB, 9, 8, IRON);
   line(ctx, r.handB, mHead, 3.6, INK2);
@@ -1514,10 +1591,12 @@ const paintShield: Painter = (ctx, r, p, fx) => {
   // legs: armored greaves
   leg(ctx, r.hipB, r.kneeB, r.footB, 13, 11, IRON);
   shoe(ctx, r.footB, 9, INK);
+  G(ctx, NEAR);
   leg(ctx, r.hipF, r.kneeF, r.footF, 13.5, 11.5, STEEL_D);
   bone(ctx, at(r, r.kneeF, 3, 0), at(r, r.kneeF, -9, 0.5), 9, 7, IRON);
   dot(ctx, r.kneeF.x, r.kneeF.y, 5, STEEL_D);
   shoe(ctx, r.footF, 9.5, INK2);
+  G(ctx, BODY);
   // lamellar coat (skirt + chest)
   const skB = at(r, r.hip, 6, -13);
   const skF = at(r, r.hip, 6, 12);
@@ -1552,6 +1631,7 @@ const paintShield: Painter = (ctx, r, p, fx) => {
     }
   }
   bone(ctx, at(r, r.hip, 6, -13), at(r, r.hip, 6, 12), 5, 5, CLOTH);
+  if (seenFromBack()) gear();
   // pauldron + helmet with face guard & spike
   blob(
     ctx,
@@ -1582,10 +1662,13 @@ const paintShield: Painter = (ctx, r, p, fx) => {
   );
   poly(ctx, [pt(-1, -10.5), pt(0.5, -17), pt(2, -10.5)], INK);
   bone(ctx, pt(-9, -2), pt(10, -2), 3, 3, IRON);
+if (!seenFromBack()) {
   line(ctx, pt(2.5, 0.5), pt(9.5, 0.5), 1.6, INK);
   line(ctx, pt(5, 2), pt(5, 7), 1, INK);
+}
   poly(ctx, [pt(-10, 4), pt(-4, 4), pt(-5, 11), pt(-12, 9)], IRON);
   ctx.restore();
+  G(ctx, NEAR);
   // tower shield on the near arm (dropped once the body starts to fall — see paintFrame)
   if (p.clip === "DEATH" && p.f >= 1) return;
   ctx.save();
@@ -1659,7 +1742,7 @@ const paintBomber: Painter = (ctx, r, p, fx) => {
           2.4,
         );
     }
-    glowDot(
+    if (!seenFromBack()) glowDot(
       ctx,
       r.head.x + r.nx * 4,
       r.head.y + r.ny * 4,
@@ -1671,6 +1754,7 @@ const paintBomber: Painter = (ctx, r, p, fx) => {
   }
   const skin = p.clip === "DEATH" ? CORPSE : "#77706a";
   const skinD = "#57514c";
+  G(ctx, FAR);
   // back limbs
   arm(ctx, r.shB, r.elB, r.handB, 7, 6, skinD);
   for (let i = -1; i <= 1; i++)
@@ -1683,10 +1767,13 @@ const paintBomber: Painter = (ctx, r, p, fx) => {
     );
   leg(ctx, r.hipB, r.kneeB, r.footB, 10, 8, INK3);
   bone(ctx, at(r, r.footB, 4, 0), pt(r.footB.x + 5, r.footB.y), 5, 4, skinD);
+  G(ctx, BODY);
   // torn trousers
   rag(ctx, at(r, r.hip, 3, -9), at(r, r.hip, 3, 9), 16, -2, 5, 61 + p.f, INK3);
+  G(ctx, NEAR);
   leg(ctx, r.hipF, r.kneeF, r.footF, 10.5, 8.5, CLOTH);
   bone(ctx, at(r, r.footF, 4, 0), pt(r.footF.x + 6, r.footF.y), 5.5, 4, skin);
+  G(ctx, BODY);
   // hunched bare torso, ribs & ink veins, swollen with the charge
   const sw = 1 + Math.max(0, p.glow - 0.6) * 0.25;
   blob(
@@ -1735,6 +1822,7 @@ const paintBomber: Painter = (ctx, r, p, fx) => {
     );
   }
   line(ctx, at(r, r.head, -3, 5), at(r, r.head, -2.5, 7.5), 1.2, INK);
+  G(ctx, NEAR);
   // long front arm with claws
   arm(ctx, r.shF, r.elF, r.handF, 7.5, 6.5, skin);
   line(ctx, r.elF, at(r, r.elF, -4, 1), 1, BLOOD);
@@ -1808,7 +1896,7 @@ const paintMage: Painter = (ctx, r, p, fx) => {
         );
       }
     }
-    glowDot(
+    if (!seenFromBack()) glowDot(
       ctx,
       r.head.x + r.nx * 4.5,
       r.head.y + r.ny * 4.5,
@@ -1819,6 +1907,7 @@ const paintMage: Painter = (ctx, r, p, fx) => {
     return;
   }
   const fl = p.flut;
+  const gear = (): void => {
   // trailing robe tails & hair behind
   const back = at(r, r.chest, 0, -8);
   taper(
@@ -1857,10 +1946,14 @@ const paintMage: Painter = (ctx, r, p, fx) => {
       INK,
     );
   }
+  };
+  if (!seenFromBack()) gear();
+  G(ctx, FAR);
   // wide back sleeve
   bone(ctx, r.shB, r.elB, 9, 11, PURPLE_D);
   bone(ctx, r.elB, r.handB, 12, 9, PURPLE_D);
   dot(ctx, r.handB.x, r.handB.y, 2.8, "#c7b9a8");
+  G(ctx, BODY);
   // long robe flaring to the hem (feet tips peek out)
   shoe(ctx, r.footB, 6, INK);
   shoe(ctx, r.footF, 6.5, INK2);
@@ -1906,6 +1999,7 @@ const paintMage: Painter = (ctx, r, p, fx) => {
     line(ctx, pt(-1.4, 5), pt(1.4, 5), 0.8, BLOOD);
     ctx.restore();
   }
+  if (seenFromBack()) gear();
   // hood & pale face
   ctx.save();
   ctx.translate(r.head.x, r.head.y);
@@ -1923,9 +2017,12 @@ const paintMage: Painter = (ctx, r, p, fx) => {
     ],
     PURPLE_D,
   );
+if (!seenFromBack()) {
   blob(ctx, [pt(1, -5), pt(7, -3.5), pt(7.5, 5), pt(2, 6)], "#cfc2b0");
   line(ctx, pt(3.5, -1), pt(7, -0.8), 1.1, INK);
+}
   ctx.restore();
+  G(ctx, NEAR);
   // staff: dark shaft, jade crescent head
   bone(ctx, butt, tip, 3.2, 2.6, INK2);
   ctx.save();
@@ -1965,7 +2062,9 @@ export function paintFrame(
   f: number,
   footX: number,
   footY: number,
+  view: EnemyView = "SIDE",
 ): void {
+  VIEW = view;
   const pose = makePose(type, clip, f);
   const rig = solve(pose, BUILDS[type]);
   const painter = PAINTERS[type];
@@ -2011,7 +2110,27 @@ export function paintFrame(
     cell.restore();
   }
 
-  compositeFigure(cell, scratch, sil, painter, rig, pose, footX, footY, 1, type * 131 + CLIP_LAYOUT[clip].start * 7 + f, 1.3);
+  // 3/4 views: capture the cell's transform so G() can switch part groups, start in the body group
+  const viewed: Painter = (c, rr, pp, fxPass) => {
+    VIEW_BASE = c.getTransform();
+    G(c, BODY);
+    painter(c, rr, pp, fxPass);
+    VIEW_BASE = null;
+  };
+  compositeFigure(
+    cell,
+    scratch,
+    sil,
+    view === "SIDE" ? painter : viewed,
+    rig,
+    pose,
+    footX,
+    footY,
+    1,
+    type * 131 + CLIP_LAYOUT[clip].start * 7 + f + (view === "FRONT" ? 5000 : view === "BACK" ? 9000 : 0),
+    1.3,
+  );
+  VIEW = "SIDE";
 }
 
 /**
