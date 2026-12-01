@@ -4,7 +4,9 @@ import {
   COMBAT_RULES,
   ElementType,
   MartialFxKind,
+  PRIMARY_COMBO,
   PRIMARY_WEAPONS,
+  PrimaryWeaponDef,
 } from '@/data/martialArts';
 import { Collision } from '@/core/Collision';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
@@ -84,6 +86,8 @@ export interface SlashVisualEvent {
   arcAngle: number;
   color: number;
   duration: number;
+  /** PRIMARY only: which swing of the 연타 this is (0 rising cut, 1 falling cut, 2 lunge). */
+  comboStep: number;
 }
 
 export interface HitVisualEvent {
@@ -153,6 +157,10 @@ interface PendingCast {
  */
 export class WeaponSystem {
   private primaryCooldown = 0;
+  /** Swings still to come in the current 연타, the time to the next one, and the index of the next. */
+  private comboLeft = 0;
+  private comboTimer = 0;
+  private comboStep = 0;
   private overdriveAuraTimer = 0;
   private readonly auxCooldowns: Map<string, number> = new Map();
   public readonly projectiles: ProjectileInstance[] = [];
@@ -209,6 +217,7 @@ export class WeaponSystem {
     arcAngle: 0,
     color: 0,
     duration: 0,
+    comboStep: 0,
   };
   private readonly effectEvent: EffectVisualEvent = { kind: 'FREEZE', x: 0, y: 0, x2: 0, y2: 0, radius: 0 };
 
@@ -362,39 +371,31 @@ export class WeaponSystem {
       }
     }
 
-    if (shouldAttack && this.primaryCooldown <= 0) {
+    if (shouldAttack && this.primaryCooldown <= 0 && this.comboLeft <= 0) {
       this.primaryCooldown = weapon.cooldown / stats.attackSpeedMultiplier;
-
-      this.emitSlash(onSlashVisual, 'PRIMARY', weapon.id, player.facingAngle, weapon.range, weapon.arcAngle, weapon.color, 0.22);
-
-      const count = this.query(player.x, player.y, weapon.range + 45, this.scratchA);
-      let hitCrit = false;
-
-      for (let i = 0; i < count; i++) {
-        const enemy = enemyAI.pool[this.scratchA[i]];
-        if (!enemy.active) continue;
-
-        const hit = Collision.checkSectorCircle(
-          player.x,
-          player.y,
-          weapon.range,
-          player.facingAngle,
-          weapon.arcAngle,
-          enemy.x,
-          enemy.y,
-          enemy.def.radius
-        );
-
-        if (hit) {
-          const isCrit = Math.random() < stats.critChance;
-          if (isCrit) hitCrit = true;
-          const dmg = Math.round(weapon.damage * stats.attackMultiplier * (isCrit ? COMBAT_RULES.critMultiplier : 1.0));
-          this.damageEnemy(enemy, dmg, 'NONE', player.facingAngle, isCrit, false);
+      // roll how many swings this attack bursts into (1~3)
+      const chances = PRIMARY_COMBO.hitChances;
+      let roll = Math.random();
+      let hits = chances.length;
+      for (let i = 0; i < chances.length; i++) {
+        roll -= chances[i];
+        if (roll < 0) {
+          hits = i + 1;
+          break;
         }
       }
+      this.comboLeft = hits;
+      this.comboStep = 0;
+      this.comboTimer = 0;
+    }
 
-      if (hitCrit) {
-        onHeavyHitStop(0.03);
+    if (this.comboLeft > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) {
+        this.primarySwing(weapon, stats, enemyAI, onSlashVisual, onHeavyHitStop);
+        this.comboLeft--;
+        this.comboStep++;
+        this.comboTimer = weapon.comboGap / Math.max(1, stats.attackSpeedMultiplier);
       }
     }
 
@@ -748,6 +749,43 @@ export class WeaponSystem {
   /** Stun / freeze / root length for this enemy (bosses only feel a fraction). */
   private static ccFor(enemy: EnemyInstance, seconds: number): number {
     return enemy.def.isBoss ? seconds * COMBAT_RULES.bossCcMultiplier : seconds;
+  }
+
+  /** One swing of the primary weapon's 연타: sector hit toward the current facing. */
+  private primarySwing(
+    weapon: PrimaryWeaponDef,
+    stats: CombatStatModifiers,
+    enemyAI: EnemyAI,
+    onSlashVisual: (ev: SlashVisualEvent) => void,
+    onHeavyHitStop: (duration: number) => void
+  ): void {
+    const player = this.player;
+    this.slashEvent.comboStep = this.comboStep;
+    this.emitSlash(onSlashVisual, 'PRIMARY', weapon.id, player.facingAngle, weapon.range, weapon.arcAngle, weapon.color, 0.22);
+
+    const count = this.query(player.x, player.y, weapon.range + 45, this.scratchA);
+    let hitCrit = false;
+    for (let i = 0; i < count; i++) {
+      const enemy = enemyAI.pool[this.scratchA[i]];
+      if (!enemy.active) continue;
+      const hit = Collision.checkSectorCircle(
+        player.x,
+        player.y,
+        weapon.range,
+        player.facingAngle,
+        weapon.arcAngle,
+        enemy.x,
+        enemy.y,
+        enemy.def.radius
+      );
+      if (hit) {
+        const isCrit = Math.random() < stats.critChance;
+        if (isCrit) hitCrit = true;
+        const dmg = Math.round(weapon.damage * stats.attackMultiplier * (isCrit ? COMBAT_RULES.critMultiplier : 1.0));
+        this.damageEnemy(enemy, dmg, 'NONE', player.facingAngle, isCrit, false);
+      }
+    }
+    if (hitCrit) onHeavyHitStop(0.03);
   }
 
   private emitSlash(

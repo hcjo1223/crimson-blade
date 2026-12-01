@@ -95,7 +95,17 @@ export interface PrimaryWeaponDef {
   range: number;
   arcAngle: number; // radians
   color: number;
+  /** Seconds between the swings of one 연타 (1~3 hits, see PRIMARY_COMBO). */
+  comboGap: number;
 }
+
+/**
+ * Each primary attack bursts into 1, 2 or 3 swings (rising cut → falling cut → lunge), rolled per attack
+ * with these chances. The weapon's cooldown starts with the first swing; a new attack waits for the burst.
+ */
+export const PRIMARY_COMBO = {
+  hitChances: [0.45, 0.35, 0.2] as readonly number[],
+};
 
 export interface AuxiliarySkillDef {
   id: string;
@@ -123,33 +133,36 @@ export const PRIMARY_WEAPONS: Record<string, PrimaryWeaponDef> = {
     name: '혈영검법',
     hanja: '血影劍法',
     description: '빠르고 날카로운 초승달 형태의 혈검기를 전방으로 휘두릅니다.',
-    cooldown: 0.34,
+    cooldown: 0.6,
     damage: 44,
-    range: 175,
+    range: 140,
     arcAngle: Math.PI * 0.65,
     color: 0xb81d13,
+    comboGap: 0.17,
   },
   heavy_saber: {
     id: 'heavy_saber',
     name: '패왕광도',
     hanja: '霸王狂刀',
     description: '묵직한 흑먹 도기를 크게 휘둘러 넓은 범위의 적을 분쇄합니다.',
-    cooldown: 0.62,
+    cooldown: 1.05,
     damage: 90,
-    range: 215,
+    range: 170,
     arcAngle: Math.PI * 0.95,
     color: 0x1a1817,
+    comboGap: 0.22,
   },
   hidden_dagger: {
     id: 'hidden_dagger',
     name: '추혼비도',
     hanja: '追魂飛刀',
     description: '좁고 긴 직선 궤적으로 관통하는 비도를 연속 투척합니다.',
-    cooldown: 0.22,
+    cooldown: 0.4,
     damage: 32,
-    range: 295,
+    range: 240,
     arcAngle: Math.PI * 0.22,
     color: 0x2b5b84,
+    comboGap: 0.13,
   },
 };
 

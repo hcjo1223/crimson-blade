@@ -371,7 +371,15 @@ export class MartialArtFX {
    * Primary weapon swing / just-dodge counter as a pixelfx melee arc, turned to face `angle`.
    * Returns false for kinds without one (the overdrive aura keeps its brush trail).
    */
-  public spawnSlash(kind: 'PRIMARY' | 'COUNTER' | 'AURA', weaponId: string, x: number, y: number, angle: number, radius: number): boolean {
+  public spawnSlash(
+    kind: 'PRIMARY' | 'COUNTER' | 'AURA',
+    weaponId: string,
+    x: number,
+    y: number,
+    angle: number,
+    radius: number,
+    comboStep = 0
+  ): boolean {
     if (kind === 'COUNTER') {
       this.pixel.play('spinCounter', x, y, radius / 62, 0.42, 0, false, true, this.playerX, this.playerY);
       return true;
@@ -379,10 +387,11 @@ export class MartialArtFX {
     if (kind !== 'PRIMARY') return false;
     const s = PRIMARY_SLASH[weaponId] ?? PRIMARY_SLASH.crimson_sword;
     const fx = this.pixel.get(s.key);
-    // facing left, mirror the swing instead of turning it upside down
-    const left = Math.cos(angle) < 0;
-    const rot = left ? angle - Math.PI + fx.aimAngle : angle - fx.aimAngle;
-    this.pixel.play(s.key, x, y, radius / s.reach, 0.3, rot, left);
+    // facing left, mirror the swing instead of turning it upside down; the 연타's second swing (falling
+    // cut) sweeps back the other way, the third (lunge) reaches a little further
+    const mirror = (Math.cos(angle) < 0) !== (comboStep === 1);
+    const rot = mirror ? angle - Math.PI + fx.aimAngle : angle - fx.aimAngle;
+    this.pixel.play(s.key, x, y, (radius / s.reach) * (comboStep === 2 ? 1.12 : 1), 0.3, rot, mirror);
     return true;
   }
 

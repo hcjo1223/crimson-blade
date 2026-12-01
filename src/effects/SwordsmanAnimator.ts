@@ -98,8 +98,9 @@ export class SwordsmanAnimator {
     }
   }
 
-  public triggerSlash(facingAngle: number): void {
-    this.comboStep = (this.comboStep + 1) % 3;
+  /** `step` picks the swing of a 연타 (0 rising cut, 1 falling cut, 2 lunge); omitted, the clips just cycle. */
+  public triggerSlash(facingAngle: number, step = -1): void {
+    this.comboStep = step >= 0 ? step % 3 : (this.comboStep + 1) % 3;
     this.enter('ATTACK', ATTACK_CLIPS[this.comboStep]);
     this.face(facingAngle, 0.05);
   }
