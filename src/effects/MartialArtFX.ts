@@ -39,9 +39,16 @@ const TEX_GLOW = 0;
 const TEX_SHARD = 1;
 const TEX_SNOW = 2;
 const TEX_INK = 3;
+const TEX_PETAL = 4;
+const TEX_BLOSSOM = 5;
 
 // ── Burst (area effect) kinds ──
 const B_MUZZLE = 3; // 투사체 발출 섬광
+const B_PLUM_ZIGZAG = 4; // 이십사수매화검법: 지그재그로 그어지는 매화 검기
+/** Zigzag turns per stroke (★1 / ★2 / ★3) and the share of the burst's life spent drawing it. */
+const PLUM_TURNS = [6, 7, 9];
+const PLUM_DRAW_T = 0.32;
+const PLUM_DURATION = 0.55;
 const MAX_CHAIN_ARCS = 24;
 const CHAIN_ARC_LIFE = 0.22;
 
@@ -94,6 +101,8 @@ const FROST_WHITE = 0xdff1ff;
 const THUNDER_WHITE = 0xf1e4ff;
 const THUNDER_VIOLET = 0x9b5de5;
 const STUN_GOLD = 0xffca3a;
+/** 매화 꽃잎 색 (tint over the white petal textures) */
+const PETAL_TINTS = [0xffc4d0, 0xff9db3, 0xfff0f3, 0xffb3c0, 0xe8506a];
 const TAU = Math.PI * 2;
 
 interface FxParticle {
@@ -111,7 +120,7 @@ interface FxParticle {
   scale0: number;
   scale1: number;
   alpha0: number;
-  /** 0 = ballistic, 1 = orbit around (cx, cy) */
+  /** 0 = ballistic, 1 = orbit around (cx, cy), 2 = fluttering petal (sways and tumbles as it falls) */
   mode: number;
   cx: number;
   cy: number;
@@ -119,6 +128,10 @@ interface FxParticle {
   orbitA: number;
   orbitW: number;
   orbitGrow: number;
+  /** mode 2 flutter: phase (rad), phase speed (rad/s), side-to-side sway (px/s) */
+  phase: number;
+  swayW: number;
+  swayAmp: number;
   followPlayer: boolean;
 }
 
@@ -136,10 +149,17 @@ interface FxBurst {
   age: number;
   duration: number;
   seed: number;
+  /** B_PLUM_ZIGZAG: zigzag turns already passed (petals shed at each) */
+  step: number;
   followPlayer: boolean;
 }
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+/** Stable 0..1 pseudo-random from a burst seed and an index (no allocation). */
+const hash01 = (seed: number, i: number): number => {
+  const v = Math.sin(seed * 9301.7 + i * 12.9898) * 43758.5453;
+  return v - Math.floor(v);
+};
 const easeOutCubic = (t: number): number => 1 - (1 - t) * (1 - t) * (1 - t);
 
 /**
@@ -161,6 +181,8 @@ export class MartialArtFX {
 
   /** Scratch buffers for jagged lightning polylines and thunder-orb chaining */
   private readonly boltPts = new Float32Array(32);
+  /** Scratch buffer for the 매화 zigzag vertices (local to the burst) */
+  private readonly zigPts = new Float32Array(32);
   /** 벽력섬 ★3 chain arcs: x1, y1, x2, y2, age per slot */
   private readonly chainArcs = new Float32Array(MAX_CHAIN_ARCS * 5);
   private chainCursor = 0;
@@ -185,6 +207,8 @@ export class MartialArtFX {
       Texture.from(TextureFactory.getShardCanvas()),
       Texture.from(TextureFactory.getSnowflakeCanvas()),
       Texture.from(TextureFactory.getInkDropCanvas()),
+      Texture.from(TextureFactory.getSakuraPetalCanvas()),
+      Texture.from(TextureFactory.getBlossomCanvas()),
     ];
 
     const orb = Texture.from(TextureFactory.getThunderOrbCanvas());
@@ -231,6 +255,7 @@ export class MartialArtFX {
         age: 0,
         duration: 1,
         seed: 0,
+        step: 0,
         followPlayer: false,
       });
     }
@@ -262,6 +287,9 @@ export class MartialArtFX {
         orbitA: 0,
         orbitW: 0,
         orbitGrow: 0,
+        phase: 0,
+        swayW: 0,
+        swayAmp: 0,
         followPlayer: false,
       });
     }
@@ -281,7 +309,7 @@ export class MartialArtFX {
     for (const k of kinds) {
       const pk = PROJ_PIXEL[k];
       if (pk) this.pixel.get(pk);
-      if (k === 'FLAME_LOTUS' || k === 'FIREBALL') this.pixel.get('fireRing');
+      if (k === 'FIREBALL') this.pixel.get('fireRing');
       if (k === 'WHIRLWIND') this.pixel.prepare(LEAF_STORM_KEYS);
       if (k === 'FROST_NOVA') this.pixel.prepare(['frostNova', 'iceRoot']);
       if (k === 'ICE_NEEDLE') this.pixel.get('freeze');
@@ -310,9 +338,10 @@ export class MartialArtFX {
     const big = star === 3;
     switch (fx) {
       case 'FLAME_LOTUS': {
-        // pixelfx fire ring racing out along the floor to the skill's radius (★3: a second ring follows)
-        this.pixel.play('fireRing', x, y, (radius / 92) * (isEcho ? 1.12 : 1), big ? 0.95 : 0.8, 0, false, false, 0, 0, true);
-        if (isEcho) return;
+        // 이십사수매화검법: the blade scrawls a zigzag of plum sword-qi across the spot, shedding petals at
+        // every turn. ★3 adds turns; its echo comes back wider, scrawled across the first at a right angle.
+        const a0 = isEcho ? angle + Math.PI * 0.5 : angle;
+        this.spawnBurst(B_PLUM_ZIGZAG, x, y, a0 + (Math.random() - 0.5) * 0.5, radius, star, color, accent, PLUM_DURATION, false);
         break;
       }
 
@@ -439,14 +468,34 @@ export class MartialArtFX {
         }
         return;
       case 'PLUM': {
-        // 매화검법: plum petals scattering (x2 = 1: ★3 blossoming tree — more, bigger, a bright core)
+        // 매화검법 꽃보라: a soft pink flash, petals blown out of the strike that then flutter down, more
+        // drifting in from above, and a few whole blossoms (x2 = 1: ★3 — a far denser storm and a bright core)
         const big = x2 === 1;
-        const n = big ? 26 : 14;
-        for (let i = 0; i < n; i++) {
+        this.emit(TEX_GLOW, x, y, 0, 0, 0.24, big ? 3.4 : 2.5, 0.6, 0xffb3c0, 0.55, 1, 0, 0);
+        const burst = big ? 30 : 18;
+        for (let i = 0; i < burst; i++) {
           const a = Math.random() * TAU;
-          const sp = radius * (1.4 + Math.random() * 1.6);
-          const col = i % 3 === 0 ? PAPER_WHITE : i % 3 === 1 ? 0xffb3c0 : 0xc41d21;
-          this.emit(TEX_GLOW, x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.7, 0.4 + Math.random() * 0.2, big ? 0.42 : 0.32, 0.08, col, 0.95, 0.86, 60, (Math.random() - 0.5) * 10);
+          const sp = radius * (1.6 + Math.random() * 1.8);
+          this.emitPetal(TEX_PETAL, x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.6 - 60, 1.3 + Math.random() * 0.9, 0.85 + Math.random() * 0.45, PETAL_TINTS[i % PETAL_TINTS.length]);
+        }
+        const rain = big ? 16 : 8;
+        for (let i = 0; i < rain; i++) {
+          this.emitPetal(
+            TEX_PETAL,
+            x + (Math.random() - 0.5) * radius * 2.2,
+            y - radius * (0.2 + Math.random() * 0.6),
+            (Math.random() - 0.5) * 40,
+            -30 - Math.random() * 40,
+            1.5 + Math.random() * 0.8,
+            0.8 + Math.random() * 0.35,
+            PETAL_TINTS[(i + 2) % PETAL_TINTS.length]
+          );
+        }
+        const flowers = big ? 6 : 2;
+        for (let i = 0; i < flowers; i++) {
+          const a = Math.random() * TAU;
+          const d = Math.random() * radius * 0.6;
+          this.emitPetal(TEX_BLOSSOM, x + Math.cos(a) * d, y + Math.sin(a) * d * 0.6, Math.cos(a) * 60, Math.sin(a) * 40 - 50, 1.2 + Math.random() * 0.5, big ? 1.25 : 1.05, i % 2 ? 0xffc4d0 : 0xfff0f3);
         }
         if (big) this.pixel.play('critHit', x, y, 1.3, 0.45);
         return;
@@ -840,7 +889,7 @@ export class MartialArtFX {
     accent: number,
     duration: number,
     followPlayer: boolean
-  ): void {
+  ): FxBurst | null {
     for (let i = 0; i < this.bursts.length; i++) {
       const b = this.bursts[i];
       if (b.active) continue;
@@ -856,6 +905,7 @@ export class MartialArtFX {
       b.age = 0;
       b.duration = duration;
       b.seed = Math.random();
+      b.step = 0;
       b.followPlayer = followPlayer;
       // Field effects lie on the ground under the characters; explosions bloom above them
       b.gfx.visible = true;
@@ -863,8 +913,9 @@ export class MartialArtFX {
       b.gfx.position.set(x, y);
       b.gfx.rotation = 0;
       this.drawBurst(b);
-      return;
+      return b;
     }
+    return null;
   }
 
   private updateBursts(dt: number): void {
@@ -892,6 +943,88 @@ export class MartialArtFX {
     g.clear();
     const t = clamp01(b.age / b.duration);
     if (b.kind === B_MUZZLE) this.drawMuzzle(g, b, t);
+    else if (b.kind === B_PLUM_ZIGZAG) this.drawPlumZigzag(g, b, t);
+  }
+
+  /**
+   * 이십사수매화검법 — a zigzag of sword-qi scrawled across the strike in a blink: a crimson brush stroke
+   * with a blossom-pink core, thickest mid-stroke, a glint at every turn where petals are shed. It holds,
+   * then thins and fades.
+   */
+  private drawPlumZigzag(g: Graphics, b: FxBurst, t: number): void {
+    const turns = PLUM_TURNS[b.star - 1] ?? 6;
+    const pts = this.zigPts;
+    const ca = Math.cos(b.angle);
+    const sa = Math.sin(b.angle);
+    const halfL = b.radius * 0.95;
+    const w = b.radius * 0.42;
+    for (let i = 0; i <= turns; i++) {
+      const h1 = hash01(b.seed, i);
+      const h2 = hash01(b.seed, i + 31);
+      const u = -halfL + (2 * halfL * i) / turns + (h1 - 0.5) * halfL * 0.14;
+      let v = (i % 2 === 0 ? -1 : 1) * w * (0.7 + 0.5 * h2);
+      if (i === 0 || i === turns) v *= 0.45;
+      pts[i * 2] = ca * u - sa * v;
+      pts[i * 2 + 1] = (sa * u + ca * v) * 0.85; // slight floor foreshortening
+    }
+
+    const drawK = clamp01(t / PLUM_DRAW_T);
+    const head = drawK * turns; // segments drawn so far (fractional)
+    const fade = t <= PLUM_DRAW_T ? 1 : 1 - (t - PLUM_DRAW_T) / (1 - PLUM_DRAW_T);
+    const thin = 0.35 + 0.65 * fade;
+
+    // shed petals at each turn the stroke has passed
+    const passed = Math.floor(head);
+    while (b.step < passed && b.step < turns) {
+      b.step++;
+      const k = b.step * 2;
+      const px = b.x + pts[k];
+      const py = b.y + pts[k + 1];
+      const n = b.star === 3 ? 3 : 2;
+      for (let j = 0; j < n; j++) {
+        const a = Math.random() * TAU;
+        const sp = 70 + Math.random() * 110;
+        this.emitPetal(TEX_PETAL, px, py, Math.cos(a) * sp, Math.sin(a) * sp * 0.6 - 40, 1.1 + Math.random() * 0.7, 0.8 + Math.random() * 0.35, PETAL_TINTS[(b.step + j) % PETAL_TINTS.length]);
+      }
+    }
+
+    // three passes: soft blossom-pink bloom → crimson brush → thin white edge of the blade-light
+    const starW = b.star === 3 ? 1.25 : 1;
+    for (let pass = 0; pass < 3; pass++) {
+      const baseW = pass === 0 ? 20 : pass === 1 ? 9 : 1.8;
+      const col = pass === 0 ? b.accent : pass === 1 ? b.color : PAPER_WHITE;
+      const alpha = (pass === 0 ? 0.22 : pass === 1 ? 0.95 : 0.9) * fade;
+      for (let s = 0; s < turns; s++) {
+        if (s >= head) break;
+        const f = Math.min(1, head - s);
+        const x0 = pts[s * 2];
+        const y0 = pts[s * 2 + 1];
+        const x1 = x0 + (pts[s * 2 + 2] - x0) * f;
+        const y1 = y0 + (pts[s * 2 + 3] - y0) * f;
+        const taper = 0.4 + 0.6 * Math.sin((Math.PI * (s + 0.5)) / turns);
+        g.moveTo(x0, y0);
+        g.lineTo(x1, y1);
+        this.st(g, baseW * taper * thin * starW, col, alpha);
+      }
+    }
+
+    // glints at the turns, flaring as the stroke passes and fading after
+    for (let i = 1; i < turns; i++) {
+      if (i > head) break;
+      const since = t - (i / turns) * PLUM_DRAW_T;
+      const gk = 1 - clamp01(since / 0.22);
+      if (gk <= 0) continue;
+      const gx = pts[i * 2];
+      const gy = pts[i * 2 + 1];
+      const r = 3 + 7 * gk;
+      g.circle(gx, gy, r);
+      this.fl(g, PAPER_WHITE, 0.85 * gk);
+      g.moveTo(gx - r * 1.8, gy);
+      g.lineTo(gx + r * 1.8, gy);
+      g.moveTo(gx, gy - r * 1.8);
+      g.lineTo(gx, gy + r * 1.8);
+      this.st(g, 1.4, b.accent, 0.9 * gk);
+    }
   }
 
   /** Projectile release flash — a brush ring and four short rays. */
@@ -984,6 +1117,17 @@ export class MartialArtFX {
     return null;
   }
 
+  /** A petal or blossom that bursts out with `v`, slows, then sways and tumbles down like a falling leaf. */
+  private emitPetal(tex: number, x: number, y: number, vx: number, vy: number, life: number, scale: number, tint: number): void {
+    // drag 0.94 per 1/60 s with this gravity settles into a gentle ~40 px/s fall
+    const p = this.emit(tex, x, y, vx, vy, life, scale, scale * 0.8, tint, 0.95, 0.94, 150, (Math.random() - 0.5) * 3);
+    if (!p) return;
+    p.mode = 2;
+    p.phase = Math.random() * TAU;
+    p.swayW = 2.2 + Math.random() * 2.4;
+    p.swayAmp = 22 + Math.random() * 30;
+  }
+
   private updateParticles(dt: number): void {
     // Frame-rate independent drag: the per-particle value is "per 1/60 s"
     const dragPow = dt * 60;
@@ -1009,6 +1153,16 @@ export class MartialArtFX {
         p.x = p.cx + Math.cos(p.orbitA) * r;
         p.y = p.cy + Math.sin(p.orbitA) * r;
         sp.rotation = p.orbitA + Math.PI * 0.5;
+      } else if (p.mode === 2) {
+        const d = Math.pow(p.drag, dragPow);
+        p.vx *= d;
+        p.vy *= d;
+        p.vy += p.gravity * dt;
+        p.phase += p.swayW * dt;
+        p.x += (p.vx + Math.sin(p.phase) * p.swayAmp) * dt;
+        p.y += p.vy * dt;
+        // rock with the sway on top of a slow spin
+        sp.rotation += (p.spin + Math.cos(p.phase) * 1.6) * dt;
       } else {
         const d = Math.pow(p.drag, dragPow);
         p.vx *= d;
@@ -1021,7 +1175,13 @@ export class MartialArtFX {
 
       sp.position.set(p.x, p.y);
       sp.scale.set(p.scale1 + (p.scale0 - p.scale1) * k);
-      sp.alpha = p.alpha0 * (k < 0.6 ? k / 0.6 : 1);
+      if (p.mode === 2) {
+        // tumbling: the petal turns edge-on and back as it falls; it fades only near the end
+        sp.scale.y *= 0.3 + 0.7 * Math.abs(Math.cos(p.phase * 1.3));
+        sp.alpha = p.alpha0 * (k < 0.3 ? k / 0.3 : 1);
+      } else {
+        sp.alpha = p.alpha0 * (k < 0.6 ? k / 0.6 : 1);
+      }
     }
   }
 

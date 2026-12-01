@@ -340,6 +340,77 @@ export class TextureFactory {
     });
   }
 
+  /**
+   * Notched cherry petal (tintable) — 이십사수매화검법 꽃보라. Base on the left, the cleft tip on the right;
+   * the base is greyer so a pink tint deepens toward the stem.
+   */
+  public static getSakuraPetalCanvas(): HTMLCanvasElement {
+    return this.make('fx_sakura_petal', 26, 18, (ctx) => {
+      const g = ctx.createLinearGradient(0, 0, 26, 0);
+      g.addColorStop(0, 'rgba(200,200,200,1)');
+      g.addColorStop(0.45, 'rgba(255,255,255,1)');
+      g.addColorStop(1, 'rgba(255,255,255,1)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(1.5, 9);
+      ctx.bezierCurveTo(5, 1.5, 15, 0, 24.5, 3);
+      ctx.lineTo(20, 9);
+      ctx.lineTo(24.5, 15);
+      ctx.bezierCurveTo(15, 18, 5, 16.5, 1.5, 9);
+      ctx.fill();
+      // faint vein down the middle
+      ctx.strokeStyle = 'rgba(190,190,190,0.55)';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(2.5, 9);
+      ctx.lineTo(15, 9);
+      ctx.stroke();
+    });
+  }
+
+  /** Five-petal blossom (tintable) — 이십사수매화검법 꽃송이. Grey heart + stamens read as a deeper tint. */
+  public static getBlossomCanvas(): HTMLCanvasElement {
+    return this.make('fx_blossom', 34, 34, (ctx) => {
+      const c = 17;
+      for (let i = 0; i < 5; i++) {
+        ctx.save();
+        ctx.translate(c, c);
+        ctx.rotate((i * Math.PI * 2) / 5 - Math.PI / 2);
+        const g = ctx.createLinearGradient(0, 0, 0, -16);
+        g.addColorStop(0, 'rgba(205,205,205,1)');
+        g.addColorStop(0.5, 'rgba(255,255,255,1)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.bezierCurveTo(-8, -4, -8, -14, -3, -16);
+        ctx.lineTo(0, -13);
+        ctx.lineTo(3, -16);
+        ctx.bezierCurveTo(8, -14, 8, -4, 0, 0);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.fillStyle = 'rgba(150,150,150,1)';
+      ctx.beginPath();
+      ctx.arc(c, c, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(120,120,120,0.9)';
+      ctx.lineWidth = 0.9;
+      ctx.fillStyle = 'rgba(255,230,160,1)';
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI * 2) / 8;
+        const ex = c + Math.cos(a) * 6.5;
+        const ey = c + Math.sin(a) * 6.5;
+        ctx.beginPath();
+        ctx.moveTo(c, c);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(ex, ey, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+  }
+
   /** White lotus petal (tintable) — 홍련검화. */
   public static getPetalCanvas(): HTMLCanvasElement {
     return this.make('fx_petal', 28, 16, (ctx) => {
