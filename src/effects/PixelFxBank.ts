@@ -79,27 +79,33 @@ export interface BakedFx {
 const LEAF_WIND = ['#0a1612', '#12302a', '#1c5244', '#2a7a5e', '#48a87c', '#c8f4d8'];
 const LEAF_TONES = ['#0e2a10', '#2f7a2a', '#6cb83a', '#c8f070', '#3a1e06', '#a8701c', '#e8b42e', '#fff09a', '#3a1010', '#9a2e1c', '#e0642a', '#ffb070'];
 
+// Ink rims so the pixel art (made for dark screens) holds its shape on the bright paper floor.
+const RIM: [string, number] = ['#140c0c', 0.5];
+const RIM_SOFT: [string, number] = ['#140c0c', 0.35];
+// Ice one step deeper than pixelfx's own, topping out at pale cyan instead of white (white vanishes on paper).
+const ICE_INK = ['#0a0e26', '#151a3d', '#212f6b', '#2c58aa', '#3a8bd8', '#62c8f4', '#a6ecff', '#e8fbff'];
+
 const SPECS: readonly BakeSpec[] = [
   // projectiles (loops, played on the moving projectile sprites)
-  { key: 'fireball', mod: pfx.fireball, fps: 20, light: 0.6 },
-  { key: 'windDisc', mod: pfx.energyDisc, opts: { palette: pfx.PAL.leaf }, fps: 30, light: 0.5 },
-  { key: 'iceLance', mod: pfx.iceLance, fps: 24, light: 0.55 },
-  { key: 'voltShot', mod: pfx.plasmaShot, opts: { palette: pfx.PAL.arcane }, fps: 24, light: 0.55 },
-  { key: 'voltOrb', mod: pfx.arcaneOrb, fps: 12, light: 0.5, centre: true },
+  { key: 'fireball', mod: pfx.fireball, outline: RIM, fps: 30, light: 0.6 },
+  { key: 'windDisc', mod: pfx.energyDisc, opts: { palette: pfx.PAL.leaf }, outline: RIM, fps: 30, light: 0.5 },
+  { key: 'iceLance', mod: pfx.iceLance, opts: { palette: ICE_INK }, outline: RIM, fps: 30, light: 0.5 },
+  { key: 'voltShot', mod: pfx.plasmaShot, opts: { palette: pfx.PAL.arcane }, outline: RIM, fps: 30, light: 0.55 },
+  { key: 'voltOrb', mod: pfx.arcaneOrb, outline: RIM, fps: 24, light: 0.5, centre: true },
   // casts around the hero
-  { key: 'fireRing', mod: pfx.fireRing, t0: 0.2, t1: 1.6, fps: 14, light: 0.45 },
+  { key: 'fireRing', mod: pfx.fireRing, t0: 0.2, t1: 1.6, outline: RIM, fps: 24, light: 0.45 },
   { key: 'leafStormBack', mod: pfx.leafStorm, opts: { palette: LEAF_WIND, leaves: LEAF_TONES }, layer: 'back', outline: ['#0a1410', 0.45], fps: 30, rate: 1.5, light: 0.35 },
   { key: 'leafStormFront', mod: pfx.leafStorm, opts: { palette: LEAF_WIND, leaves: LEAF_TONES }, layer: 'front', outline: ['#0a1410', 0.6], fps: 30, rate: 1.5, light: 0.35 },
-  { key: 'frostNova', mod: pfx.frostNova, t0: 0.3, t1: 1.7, fps: 14, light: 0.4 },
+  { key: 'frostNova', mod: pfx.frostNova, opts: { palette: ICE_INK }, t0: 0.3, t1: 1.7, outline: RIM, fps: 24, light: 0.4 },
   // elemental synergies
-  { key: 'fireTornado', mod: pfx.fireTornado, fps: 12, light: 0.5 },
-  { key: 'iceShatter', mod: pfx.iceShatter, t0: 0.6, t1: 1.8, fps: 14, light: 0.45 },
-  { key: 'thunderclap', mod: pfx.thunderclap, opts: { palette: pfx.PAL.fire }, t0: 0.05, t1: 1.1, fps: 14, light: 0.45 },
-  { key: 'blizzard', mod: pfx.blizzardVortex, fps: 12, light: 0.45 },
+  { key: 'fireTornado', mod: pfx.fireTornado, outline: RIM, fps: 24, light: 0.5 },
+  { key: 'iceShatter', mod: pfx.iceShatter, opts: { palette: ICE_INK }, t0: 0.6, t1: 1.8, outline: RIM, fps: 24, light: 0.45 },
+  { key: 'thunderclap', mod: pfx.thunderclap, opts: { palette: pfx.PAL.fire }, t0: 0.05, t1: 1.1, outline: RIM, fps: 24, light: 0.45 },
+  { key: 'blizzard', mod: pfx.blizzardVortex, opts: { palette: ICE_INK }, outline: RIM, fps: 24, light: 0.45 },
   // hits
-  { key: 'zapHit', mod: pfx.zapHit, opts: { palette: pfx.PAL.arcane }, t0: 0.03, t1: 0.6, fps: 24, light: 0.5, centre: true },
-  { key: 'hitSpark', mod: pfx.hitSpark, t0: 0, t1: 0.45, fps: 30, light: 0.5, centre: true },
-  { key: 'critHit', mod: pfx.critHit, t0: 0, t1: 0.55, fps: 24, light: 0.5, centre: true },
+  { key: 'zapHit', mod: pfx.zapHit, opts: { palette: pfx.PAL.arcane }, t0: 0.03, t1: 0.6, outline: RIM_SOFT, fps: 30, light: 0.5, centre: true },
+  { key: 'hitSpark', mod: pfx.hitSpark, t0: 0, t1: 0.45, outline: RIM_SOFT, fps: 30, light: 0.5, centre: true },
+  { key: 'critHit', mod: pfx.critHit, t0: 0, t1: 0.55, outline: RIM_SOFT, fps: 30, light: 0.5, centre: true },
   // primary weapons & counter (melee arcs grown to the weapons' reach)
   {
     key: 'slashCrimson',
@@ -157,9 +163,9 @@ const SPECS: readonly BakeSpec[] = [
     light: 0.45,
   },
   // ★3 evolutions
-  { key: 'freeze', mod: pfx.freeze, t0: 0.35, t1: 1.6, fps: 14, light: 0.4 },
-  { key: 'iceRoot', mod: pfx.iceSpikes, opts: { reach: 44, height: 30 }, t0: 0.15, t1: 1.4, fps: 14, light: 0.4 },
-  { key: 'plasmaBlast', mod: pfx.plasmaExplosion, opts: { accent: pfx.PAL.arcane.slice(0, 5), palette: pfx.PAL.arcane }, t0: 0.03, t1: 0.75, fps: 20, light: 0.45, centre: true },
+  { key: 'freeze', mod: pfx.freeze, opts: { palette: ICE_INK }, t0: 0.35, t1: 1.6, outline: RIM, fps: 24, light: 0.4 },
+  { key: 'iceRoot', mod: pfx.iceSpikes, opts: { palette: ICE_INK, reach: 44, height: 30 }, t0: 0.15, t1: 1.4, outline: RIM, fps: 24, light: 0.4 },
+  { key: 'plasmaBlast', mod: pfx.plasmaExplosion, opts: { accent: pfx.PAL.arcane.slice(0, 5), palette: pfx.PAL.arcane }, t0: 0.03, t1: 0.75, outline: RIM, fps: 24, light: 0.45, centre: true },
 ];
 
 const SIM_STEP = 1 / 60;
