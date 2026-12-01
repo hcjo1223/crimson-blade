@@ -1,6 +1,13 @@
 import { Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
 import { HERO_CLIPS, HERO_SHEET, HeroClip, buildHeroSheet } from './HeroSpritePainter';
 
+/** View blocks in the sheet (HERO_VIEWS order). */
+const VIEW_FRONT = 0;
+const VIEW_SIDE = 1;
+const VIEW_BACK = 2;
+/** |sin| of the facing above which the 3/4 front/back views replace the side view (22.5°). */
+const VIEW_SIN = 0.383;
+
 export type HeroAnimState = 'IDLE' | 'WALK' | 'DASH' | 'ATTACK' | 'SKILL' | 'HURT';
 
 /** Playback per state. ATTACK picks one of three combo clips (ATK0~2) per swing. */
@@ -13,6 +20,7 @@ const STATE_FPS: Readonly<Record<HeroAnimState, number>> = {
   HURT: 10,
 };
 const ATTACK_CLIPS: readonly HeroClip[] = ['ATK0', 'ATK1', 'ATK2'];
+/** On-screen scale of the painted figure. */
 /** On-screen scale of the painted figure. */
 const HERO_SCALE = 0.95;
 
@@ -50,6 +58,7 @@ export class SwordsmanAnimator {
   private animTime = 0;
   private comboStep = 0;
   private facingRight = true;
+  private view = VIEW_SIDE;
   private afterimageSpawnTimer = 0;
 
   constructor(parentLayer: Container, afterimageParentLayer: Container) {
@@ -70,7 +79,7 @@ export class SwordsmanAnimator {
 
     const ax = footX / cellW;
     const ay = footY / cellH;
-    this.bodySprite = new Sprite(this.frames[HERO_CLIPS.IDLE.start]);
+    this.bodySprite = new Sprite(this.frames[VIEW_SIDE * HERO_SHEET.framesPerView + HERO_CLIPS.IDLE.start]);
     this.bodySprite.anchor.set(ax, ay);
 
     this.root.addChild(this.shadowGfx);
@@ -81,7 +90,7 @@ export class SwordsmanAnimator {
 
     // Pre-allocate 12 ink afterimage sprites for zero-GC dash trails
     for (let i = 0; i < 12; i++) {
-      const sp = new Sprite(this.frames[HERO_CLIPS.DASH.start + 1]);
+      const sp = new Sprite(this.frames[VIEW_SIDE * HERO_SHEET.framesPerView + HERO_CLIPS.DASH.start + 1]);
       sp.anchor.set(ax, ay);
       sp.visible = false;
       this.afterimageLayer.addChild(sp);
@@ -92,9 +101,7 @@ export class SwordsmanAnimator {
   public triggerSlash(facingAngle: number): void {
     this.comboStep = (this.comboStep + 1) % 3;
     this.enter('ATTACK', ATTACK_CLIPS[this.comboStep]);
-    if (Math.abs(Math.cos(facingAngle)) > 0.05) {
-      this.facingRight = Math.cos(facingAngle) >= 0;
-    }
+    this.face(facingAngle, 0.05);
   }
 
   public triggerSkillCast(): void {
@@ -104,15 +111,25 @@ export class SwordsmanAnimator {
 
   public triggerDash(facingAngle: number): void {
     this.enter('DASH', 'DASH');
-    if (Math.abs(Math.cos(facingAngle)) > 0.05) {
-      this.facingRight = Math.cos(facingAngle) >= 0;
-    }
+    this.face(facingAngle, 0.05);
   }
 
   /** Flinch when the hero takes a hit (never interrupts a dash or a swing). */
   public triggerHurt(): void {
     if (this.state === 'DASH' || this.state === 'ATTACK') return;
     this.enter('HURT', 'HURT');
+  }
+
+  /**
+   * Picks the painted view for a screen-space facing angle: 3/4 front when heading down, 3/4 back
+   * when heading up, side otherwise; left-facing views are the right ones mirrored. Straight up or
+   * down keeps the last left/right flip, so 3 painted views read as 8 directions.
+   */
+  private face(angle: number, minCos: number): void {
+    const c = Math.cos(angle);
+    if (Math.abs(c) > minCos) this.facingRight = c >= 0;
+    const s = Math.sin(angle);
+    this.view = s > VIEW_SIN ? VIEW_FRONT : s < -VIEW_SIN ? VIEW_BACK : VIEW_SIDE;
   }
 
   private enter(state: HeroAnimState, clip: HeroClip): void {
@@ -135,9 +152,7 @@ export class SwordsmanAnimator {
     this.animTime += dt;
     this.root.position.set(x, y);
 
-    if (Math.abs(Math.cos(facingAngle)) > 0.12 && this.state !== 'ATTACK') {
-      this.facingRight = Math.cos(facingAngle) >= 0;
-    }
+    if (this.state !== 'ATTACK') this.face(facingAngle, 0.12);
 
     if (isDashing && this.state !== 'DASH') {
       this.triggerDash(facingAngle);
@@ -168,7 +183,8 @@ export class SwordsmanAnimator {
       frameIdx = Math.floor(this.animTime * STATE_FPS[target]) % HERO_CLIPS[target].count;
     }
 
-    this.bodySprite.texture = this.frames[HERO_CLIPS[this.clip].start + frameIdx];
+    this.bodySprite.texture =
+      this.frames[this.view * HERO_SHEET.framesPerView + HERO_CLIPS[this.clip].start + frameIdx];
     const dirSign = this.facingRight ? 1 : -1;
     this.bodySprite.scale.set(dirSign * HERO_SCALE, HERO_SCALE);
 
@@ -194,7 +210,7 @@ export class SwordsmanAnimator {
       g.sprite.alpha = (g.life / g.maxLife) * 0.58;
     }
 
-    this.drawGroundShadowAndAura(overdriveActive, justDodgeActive, dirSign, frameIdx);
+    this.drawGroundShadowAndAura(overdriveActive, justDodgeActive, frameIdx);
   }
 
   private spawnAfterimage(x: number, y: number, tex: Texture, dirSign: number, isGolden: boolean): void {
@@ -217,12 +233,17 @@ export class SwordsmanAnimator {
   private drawGroundShadowAndAura(
     overdriveActive: boolean,
     justDodgeActive: boolean,
-    dirSign: number,
     frameIdx: number
   ): void {
     this.shadowGfx.clear();
-    this.shadowGfx.ellipse(0, 2, 24, 9);
+    this.shadowGfx.ellipse(0, 2, 26, 10);
     this.shadowGfx.fill({ color: 0x1a1817, alpha: 0.35 });
+    // 'this is you' marker: a faint crimson qi ring breathing under the hero's feet
+    const breath = 1 + Math.sin(this.animTime * 3.2) * 0.06;
+    this.shadowGfx.ellipse(0, 2, 32 * breath, 13 * breath);
+    this.shadowGfx.fill({ color: 0xb81d13, alpha: 0.08 });
+    this.shadowGfx.ellipse(0, 2, 32 * breath, 13 * breath);
+    this.shadowGfx.stroke({ width: 1.8, color: 0xc41d21, alpha: 0.42 });
 
     this.auraGfx.clear();
     if (overdriveActive || justDodgeActive) {
@@ -234,14 +255,12 @@ export class SwordsmanAnimator {
     // Swing smears are painted into the attack frames; only the cast keeps a runtime qi ring
     this.slashOverlayGfx.clear();
     if (this.state === 'SKILL' && (frameIdx === 1 || frameIdx === 2)) {
-      const radius = frameIdx === 1 ? 22 : 36;
-      this.slashOverlayGfx.circle(0, -40, radius);
+      // blood-rune circle spreading on the ground under the hero (2.5D: squashed ellipse)
+      const radius = frameIdx === 1 ? 30 : 46;
+      this.slashOverlayGfx.ellipse(0, 2, radius, radius * 0.5);
       this.slashOverlayGfx.stroke({ width: 3, color: 0xb81d13, alpha: 0.7 });
-      if (frameIdx === 2) {
-        // Palm Qi burst ring (장풍 방출 파동)
-        this.slashOverlayGfx.circle(34 * dirSign, -48, 14);
-        this.slashOverlayGfx.fill({ color: 0xd94814, alpha: 0.4 });
-      }
+      this.slashOverlayGfx.ellipse(0, 2, radius * 0.72, radius * 0.36);
+      this.slashOverlayGfx.stroke({ width: 1.5, color: 0xb81d13, alpha: 0.5 });
     }
   }
 }

@@ -45,6 +45,9 @@ const PAPER = "#ddd0b4";
 const BLOOD_D = "#6e1215";
 const BLOOD = "#a3191c";
 const BLOOD_B = "#e0302c";
+/** 혈교 졸개 cloth: a dull brick red, so the hero"s crimson stays the brightest red on screen. */
+const THUG_RED = "#7c3a30";
+const THUG_RED_D = "#57291f";
 const SKIN = "#b48b6a";
 const SKIN_D = "#87634a";
 const STRAW = "#b8975f";
@@ -1016,7 +1019,7 @@ const paintThug: Painter = (ctx, r, p, fx) => {
     sashO.x - 13 - fl * 6,
     sashO.y + 22,
     5,
-    BLOOD_D,
+    THUG_RED_D,
   );
   taper(
     ctx,
@@ -1027,13 +1030,13 @@ const paintThug: Painter = (ctx, r, p, fx) => {
     sashO.x - 7 - fl * 4,
     sashO.y + 26,
     4,
-    BLOOD,
+    THUG_RED,
   );
   // back arm & leg (shaded)
   arm(ctx, r.shB, r.elB, r.handB, 7, 6, SKIN_D);
-  wraps(ctx, r.elB, r.handB, 3, 3, BLOOD_D);
+  wraps(ctx, r.elB, r.handB, 3, 3, THUG_RED_D);
   leg(ctx, r.hipB, r.kneeB, r.footB, 10, 8, CLOTH);
-  wraps(ctx, at(r, r.kneeB, -2, 0), r.footB, 3.6, 3, BLOOD_D);
+  wraps(ctx, at(r, r.kneeB, -2, 0), r.footB, 3.6, 3, THUG_RED_D);
   shoe(ctx, r.footB, 7, INK);
   // robe skirt: waist to just below the knees, torn hem trailing with the walk
   const wB = at(r, r.hip, 4, -10);
@@ -1041,7 +1044,7 @@ const paintThug: Painter = (ctx, r, p, fx) => {
   rag(ctx, wB, wF, 24, -3 - fl * 3, 6, 11 + p.f, INK3);
   // front leg
   leg(ctx, r.hipF, r.kneeF, r.footF, 10.5, 8.5, CLOTH_L);
-  wraps(ctx, at(r, r.kneeF, -2, 0), r.footF, 3.8, 3, BLOOD);
+  wraps(ctx, at(r, r.kneeF, -2, 0), r.footF, 3.8, 3, THUG_RED);
   shoe(ctx, r.footF, 7.5, INK2);
   // torso: crossed robe with open collar
   blob(
@@ -1063,8 +1066,8 @@ const paintThug: Painter = (ctx, r, p, fx) => {
   );
   line(ctx, at(r, r.chest, 2, 1), at(r, r.hip, 6, 7), 1.6, INK);
   // red sash band
-  bone(ctx, at(r, r.hip, 4, -10.5), at(r, r.hip, 4, 10), 5.5, 5.5, BLOOD);
-  line(ctx, at(r, r.hip, 2.5, -9), at(r, r.hip, 2.5, 9), 1, BLOOD_D);
+  bone(ctx, at(r, r.hip, 4, -10.5), at(r, r.hip, 4, 10), 5.5, 5.5, THUG_RED);
+  line(ctx, at(r, r.hip, 2.5, -9), at(r, r.hip, 2.5, 9), 1, THUG_RED_D);
   // head: neck, face, conical straw hat (tilted with the head)
   bone(ctx, at(r, r.chest, -1, 0.5), r.head, 5, 5, SKIN_D);
   dot(ctx, r.head.x, r.head.y, 7, SKIN);
@@ -1110,11 +1113,11 @@ const paintThug: Painter = (ctx, r, p, fx) => {
     ab.x - 10 - fl * 4,
     ab.y + 6,
     3,
-    BLOOD,
+    THUG_RED,
   );
   blade(ctx, r.handF, p.wA, 31, 8, true, 3, STEEL, "#d9d4c8");
   bone(ctx, r.elF, r.handF, 6.5, 5.5, SKIN);
-  wraps(ctx, r.elF, r.handF, 3.3, 3, BLOOD);
+  wraps(ctx, r.elF, r.handF, 3.3, 3, THUG_RED);
   dot(ctx, r.handF.x, r.handF.y, 3.4, SKIN_D);
 };
 
