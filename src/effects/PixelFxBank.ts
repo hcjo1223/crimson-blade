@@ -28,6 +28,7 @@ export type PixelFxKey =
   | 'slashCrimson'
   | 'slashHeavy'
   | 'thrustSteel'
+  | 'punchBlood'
   | 'spinCounter'
   | 'freeze'
   | 'iceRoot'
@@ -147,6 +148,20 @@ const SPECS: readonly BakeSpec[] = [
     aim: true,
     t0: 0,
     t1: 0.45,
+    fps: 30,
+    light: 0.45,
+  },
+  {
+    // 권법: a short blood-red 권풍 jab
+    key: 'punchBlood',
+    mod: pfx.thrust,
+    opts: { palette: pfx.PAL.blood, reach: 64 },
+    size: [150, 80],
+    origin: [24, 62],
+    pivot: [9, -20],
+    aim: true,
+    t0: 0,
+    t1: 0.4,
     fps: 30,
     light: 0.45,
   },

@@ -42,7 +42,7 @@ export const TavernOverlay: React.FC = () => {
           <div className="seal-badge" style={{ display: "inline-block" }}>
             {isVictory ? "天魔討伐 · 천하태평" : "血染江湖 · 주화입마"}
           </div>
-          <h1>{isVictory ? "혈검행(血劍行) 완수!" : "강호에 쓰러지다"}</h1>
+          <h1>{isVictory ? "무명검록(無名劍錄) 완성!" : "강호에 쓰러지다"}</h1>
           <p className="result-desc">
             {isVictory
               ? "천마혈존을 베어내고 사파의 포위망을 돌파했습니다. 그대의 검흔은 강호의 전설로 남을 것입니다."
@@ -180,7 +180,7 @@ export const TavernOverlay: React.FC = () => {
                           : ""}
                       </span>
                       <span className="card-hanja">
-                        {skill.hanja} · {ELEMENT_LABELS[skill.element]}
+                        {skill.hanja} · {skill.sect} · {ELEMENT_LABELS[skill.element]}
                       </span>
                     </div>
                     <p className="card-desc">{skill.description}</p>

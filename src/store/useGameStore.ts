@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { AUXILIARY_SKILLS, AuxiliarySkillDef, PRIMARY_WEAPONS } from '@/data/martialArts';
+import { AUXILIARY_SKILLS, AuxiliarySkillDef, DEFAULT_PRIMARY_WEAPON, PRIMARY_WEAPONS } from '@/data/martialArts';
 import { AUGMENT_POOL, AugmentDef, SHOP_ECONOMY } from '@/data/augments';
 import { WAVE_DEFS } from '@/data/waves';
 import { SoundSynth } from '@/effects/SoundSynth';
@@ -191,7 +191,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   pendingMobileDash: false,
   pendingMobileOverdrive: false,
 
-  primaryWeaponId: 'crimson_sword',
+  primaryWeaponId: DEFAULT_PRIMARY_WEAPON,
   equippedSkills: [],
   stats: { ...INITIAL_STATS },
 

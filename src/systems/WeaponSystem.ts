@@ -2,9 +2,12 @@ import {
   AUXILIARY_SKILLS,
   AuxiliarySkillDef,
   COMBAT_RULES,
+  DEFAULT_PRIMARY_WEAPON,
   ElementType,
+  HIT_FEEL_RULES,
   MartialFxKind,
   PRIMARY_COMBO,
+  PRIMARY_HIT_FEEL,
   PRIMARY_WEAPONS,
   PrimaryWeaponDef,
 } from '@/data/martialArts';
@@ -73,6 +76,28 @@ export interface ProjectileInstance {
   /** Indices of enemies already hit (ring buffer) */
   hitIds: Int32Array;
   hitCount: number;
+  /** Flight speed (orbiting swords launch at this speed). */
+  speed: number;
+  /** 화염독장: flies over enemies without touching them and leaves a pool where it lands. */
+  noContact: boolean;
+  poolRadius: number;
+  /** 어검술: seconds left circling the hero before launch (0 = flying), orbit angle and radius. */
+  orbitT: number;
+  orbitA: number;
+  orbitR: number;
+}
+
+/** 화염독장 lingering burning ground (장판). */
+interface GroundPool {
+  active: boolean;
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  tick: number;
+  interval: number;
+  damage: number;
+  element: ElementType;
 }
 
 export interface SlashVisualEvent {
@@ -97,6 +122,8 @@ export interface HitVisualEvent {
   isCrit: boolean;
   isKill: boolean;
   element: ElementType;
+  /** Hit by the 3rd swing of the primary 연타 (heavier sound / ink). */
+  isFinisher: boolean;
 }
 
 /** Fired once per auxiliary martial art cast (AoE bloom or projectile muzzle flash). */
@@ -118,8 +145,21 @@ export interface SkillCastVisualEvent {
 }
 
 /** ★3 side effects that need their own visuals. */
+export type EffectVisualKind =
+  | 'FREEZE'
+  | 'ROOT'
+  | 'CHAIN'
+  | 'ORB_BLAST'
+  /** 구천뇌격: bolt from (x, y) in the sky down to (x2, y2) */
+  | 'SKY_BOLT'
+  /** 화염독장: a pool opens (radius) / one of its damage ticks */
+  | 'POOL'
+  | 'POOL_TICK'
+  /** 매화검법: plum petals bursting (radius); x2 = 1 for the ★3 blossoming tree */
+  | 'PLUM';
+
 export interface EffectVisualEvent {
-  kind: 'FREEZE' | 'ROOT' | 'CHAIN' | 'ORB_BLAST';
+  kind: EffectVisualKind;
   x: number;
   y: number;
   /** CHAIN: the end point */
@@ -132,7 +172,7 @@ interface PendingCast {
   active: boolean;
   /** seconds until it fires */
   t: number;
-  /** 0 = projectile shot, 1 = burst damage tick, 2 = burst echo (tick + visual) */
+  /** 0 = projectile shot, 1 = burst damage tick, 2 = burst echo (tick + visual), 3 = burst echo at (x, y) */
   kind: number;
   def: AuxiliarySkillDef | null;
   star: 1 | 2 | 3;
@@ -141,7 +181,14 @@ interface PendingCast {
   range: number;
   radius: number;
   pierce: number;
+  x: number;
+  y: number;
 }
+
+const MAX_POOLS = 12;
+/** 어검술 orbit spin (rad/s) and its vertical squash on the 2.5D floor. */
+const ORBIT_SPIN = 7;
+const ORBIT_SQUASH = 0.55;
 
 /**
  * Pure TypeScript Weapon & Auxiliary Martial Arts System.
@@ -166,7 +213,14 @@ export class WeaponSystem {
   public readonly projectiles: ProjectileInstance[] = [];
   public readonly maxProjectiles = 180;
   private readonly pending: PendingCast[] = [];
+  private readonly pools: GroundPool[] = [];
   private readonly chainPicked = new Int32Array(MAX_CHAIN);
+  /** Small target picks (만천화우 / 구천뇌격): enemy indices and their squared distances. */
+  private readonly pickIdx = new Int32Array(MAX_CHAIN);
+  private readonly pickD = new Float32Array(MAX_CHAIN);
+  /** Slots equipped this frame (read by the finisher-linked art in primarySwing). */
+  private equipped: EquippedSkillSlot[] = [];
+  private orbitPhase = 0;
   /**
    * Private copies of grid queries. damageEnemy() can run synergy / chain queries on the shared grid
    * buffer, so loops that damage enemies iterate a copy instead (A: main loops, B: blasts).
@@ -193,7 +247,10 @@ export class WeaponSystem {
     isCrit: false,
     isKill: false,
     element: 'NONE',
+    isFinisher: false,
   };
+  /** True while the finisher swing is dealing its hits (tags HitVisualEvent.isFinisher). */
+  private finisherActive = false;
   private readonly castEvent: SkillCastVisualEvent = {
     fx: 'FIREBALL',
     x: 0,
@@ -248,6 +305,12 @@ export class WeaponSystem {
         blastDamage: 0,
         hitIds: new Int32Array(HIT_MEMORY),
         hitCount: 0,
+        speed: 0,
+        noContact: false,
+        poolRadius: 0,
+        orbitT: 0,
+        orbitA: 0,
+        orbitR: 0,
       });
     }
     for (let i = 0; i < MAX_PENDING; i++) {
@@ -262,7 +325,12 @@ export class WeaponSystem {
         range: 0,
         radius: 0,
         pierce: 1,
+        x: 0,
+        y: 0,
       });
+    }
+    for (let i = 0; i < MAX_POOLS; i++) {
+      this.pools.push({ active: false, x: 0, y: 0, radius: 0, life: 0, tick: 0, interval: 0.4, damage: 0, element: 'NONE' });
     }
   }
 
@@ -272,6 +340,9 @@ export class WeaponSystem {
     }
     for (let i = 0; i < MAX_PENDING; i++) {
       this.pending[i].active = false;
+    }
+    for (let i = 0; i < MAX_POOLS; i++) {
+      this.pools[i].active = false;
     }
   }
 
@@ -286,7 +357,8 @@ export class WeaponSystem {
     onSlashVisual: (ev: SlashVisualEvent) => void,
     onHitVisual: (ev: HitVisualEvent) => void,
     onEnemyKilled: (enemy: EnemyInstance) => void,
-    onHeavyHitStop: (duration: number) => void,
+    /** Freeze frame (s) plus camera shake (duration s, intensity px; 0 = none). */
+    onHeavyHitStop: (duration: number, shakeDuration: number, shakeIntensity: number) => void,
     onSynergyTriggered: (ev: SynergyBurstEvent) => void,
     onSkillCast: (ev: SkillCastVisualEvent) => void,
     onEffectVisual: (ev: EffectVisualEvent) => void
@@ -312,7 +384,7 @@ export class WeaponSystem {
       const counterDmg = Math.round(85 * stats.attackMultiplier);
 
       this.emitSlash(onSlashVisual, 'COUNTER', primaryWeaponId, player.facingAngle, counterRadius, Math.PI * 2, 0xd97724, 0.28);
-      onHeavyHitStop(0.04);
+      onHeavyHitStop(HIT_FEEL_RULES.counterHitStop, 0.12, 5);
 
       const count = this.query(player.x, player.y, counterRadius + 30, this.scratchA);
       for (let i = 0; i < count; i++) {
@@ -320,7 +392,16 @@ export class WeaponSystem {
         if (!enemy.active) continue;
         if (Collision.checkCircleCircle(player.x, player.y, counterRadius, enemy.x, enemy.y, enemy.def.radius)) {
           const hitAngle = Math.atan2(enemy.y - player.y, enemy.x - player.x);
-          this.damageEnemy(enemy, counterDmg, 'NONE', hitAngle, true, false);
+          this.damageEnemy(
+            enemy,
+            counterDmg,
+            'NONE',
+            hitAngle,
+            true,
+            false,
+            HIT_FEEL_RULES.counterKnockback,
+            HIT_FEEL_RULES.counterStagger
+          );
         }
       }
     }
@@ -350,7 +431,7 @@ export class WeaponSystem {
     // 1. Primary Weapon Slash (Auto-Slash toward the facing direction OR Manual Left-Click)
     // Auto-slash never turns the swordsman: it only fires when an enemy is in range inside the
     // weapon's own forward cone (at least ±18° for the thin dagger line), so you aim by facing/moving.
-    const weapon = PRIMARY_WEAPONS[primaryWeaponId] || PRIMARY_WEAPONS.crimson_sword;
+    const weapon = PRIMARY_WEAPONS[primaryWeaponId] || PRIMARY_WEAPONS[DEFAULT_PRIMARY_WEAPON];
     let shouldAttack = player.isMouseDown;
     if (!shouldAttack && player.autoAttackEnabled && this.primaryCooldown <= 0) {
       const reach = weapon.range + 35;
@@ -373,18 +454,8 @@ export class WeaponSystem {
 
     if (shouldAttack && this.primaryCooldown <= 0 && this.comboLeft <= 0) {
       this.primaryCooldown = weapon.cooldown / stats.attackSpeedMultiplier;
-      // roll how many swings this attack bursts into (1~3)
-      const chances = PRIMARY_COMBO.hitChances;
-      let roll = Math.random();
-      let hits = chances.length;
-      for (let i = 0; i < chances.length; i++) {
-        roll -= chances[i];
-        if (roll < 0) {
-          hits = i + 1;
-          break;
-        }
-      }
-      this.comboLeft = hits;
+      // fixed 연타: rising cut → falling cut → finisher
+      this.comboLeft = PRIMARY_COMBO.damageSteps.length;
       this.comboStep = 0;
       this.comboTimer = 0;
     }
@@ -399,21 +470,30 @@ export class WeaponSystem {
       }
     }
 
-    // 2. Automatic Auxiliary Martial Arts (Max 3 slots, ★1 / ★2 / ★3 Evolution)
+    // 2. Auxiliary Martial Arts (max 3 slots, ★1 / ★2 / ★3). Each fires by its own behavior (AuxBehavior).
+    this.equipped = equippedSkills;
+    const wasHit = player.hitThisFrame;
+    player.hitThisFrame = false;
+    if (player.guardRemaining > 0) player.guardRemaining -= dt;
     for (let s = 0; s < equippedSkills.length; s++) {
       const eq = equippedSkills[s];
       const def = AUX_SKILL_BY_ID[eq.skillId];
       if (!def) continue;
 
       const remaining = (this.auxCooldowns.get(def.id) ?? 0) - dt;
-      if (remaining <= 0) {
-        const starSpeedBonus = eq.star === 3 ? 1.35 : eq.star === 2 ? 1.15 : 1.0;
-        const nextCd = def.cooldown / (stats.attackSpeedMultiplier * starSpeedBonus);
-        this.auxCooldowns.set(def.id, nextCd);
-        this.castAuxiliarySkill(def, eq.star);
-      } else {
+      if (remaining > 0) {
         this.auxCooldowns.set(def.id, remaining);
+        continue;
       }
+      this.auxCooldowns.set(def.id, 0);
+      // 매화검법 only fires from the primary finisher (primarySwing)
+      if (def.behavior === 'FINISHER_BURST') continue;
+      // 현무빙갑 waits, ready, until an enemy is close or the hero is hit
+      if (def.behavior === 'REACTIVE_NOVA' && !wasHit && !this.enemyWithin(player.x, player.y, def.evo?.triggerRange ?? 70)) {
+        continue;
+      }
+      this.auxCooldowns.set(def.id, this.auxCooldownFor(def, eq.star));
+      this.castAuxiliarySkill(def, eq.star);
     }
 
     // 2.5 Queued volleys, lingering burst ticks and echo waves
@@ -426,9 +506,35 @@ export class WeaponSystem {
       const def = q.def!;
       if (q.kind === 0) {
         this.fireProjectile(def, q.star, q.angle, q.damage, q.range, q.radius, q.pierce);
+      } else if (q.kind === 3) {
+        this.emitBurstAt(def, q.star, q.x, q.y, q.range, true);
+        this.emitEffect('PLUM', q.x, q.y, q.star === 3 ? 1 : 0, 0, q.range);
+        this.burstHit(def, q.star, q.damage, q.range, q.x, q.y);
       } else {
         if (q.kind === 2) this.emitBurstVisual(def, q.star, q.range, 0, true);
-        this.burstHit(def, q.star, q.damage, q.range);
+        this.burstHit(def, q.star, q.damage, q.range, player.x, player.y);
+      }
+    }
+
+    // 2.7 화염독장 burning pools (장판)
+    for (let i = 0; i < MAX_POOLS; i++) {
+      const z = this.pools[i];
+      if (!z.active) continue;
+      z.life -= dt;
+      if (z.life <= 0) {
+        z.active = false;
+        continue;
+      }
+      z.tick -= dt;
+      if (z.tick > 0) continue;
+      z.tick = z.interval;
+      this.emitEffect('POOL_TICK', z.x, z.y, 0, 0, z.radius);
+      const count = this.query(z.x, z.y, z.radius, this.scratchB);
+      for (let k = 0; k < count; k++) {
+        const enemy = enemyAI.pool[this.scratchB[k]];
+        if (!enemy.active) continue;
+        if (!Collision.checkCircleCircle(z.x, z.y, z.radius, enemy.x, enemy.y, enemy.def.radius * 0.5)) continue;
+        this.damageEnemy(enemy, z.damage, z.element, Math.atan2(enemy.y - z.y, enemy.x - z.x), false, false, 0);
       }
     }
 
@@ -436,6 +542,19 @@ export class WeaponSystem {
     for (let i = 0; i < this.maxProjectiles; i++) {
       const p = this.projectiles[i];
       if (!p.active) continue;
+
+      if (p.orbitT > 0) {
+        // 어검술: circling behind the hero, then launched at the nearest enemy
+        p.orbitT -= dt;
+        p.age += dt;
+        p.orbitA += ORBIT_SPIN * dt;
+        p.x = player.x + Math.cos(p.orbitA) * p.orbitR;
+        p.y = player.y - 18 + Math.sin(p.orbitA) * p.orbitR * ORBIT_SQUASH;
+        p.vx = -Math.sin(p.orbitA);
+        p.vy = Math.cos(p.orbitA) * ORBIT_SQUASH;
+        if (p.orbitT <= 0) this.launchOrbitSword(p);
+        continue;
+      }
 
       p.life -= dt;
       if (p.life <= 0) {
@@ -446,6 +565,7 @@ export class WeaponSystem {
       p.age += dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+      if (p.noContact) continue;
 
       const count = this.query(p.x, p.y, p.radius + 36, this.scratchA);
       for (let q = 0; q < count; q++) {
@@ -469,8 +589,7 @@ export class WeaponSystem {
             this.emitEffect('FREEZE', enemy.x, enemy.y, 0, 0, enemy.def.radius);
           }
           if (p.chain > 0) {
-            // 벽력섬 ★3: the bolt jumps on to nearby enemies
-            this.chainLightning(ex, ey, idx, p);
+            this.chainFrom(ex, ey, idx, p.chain, p.chainRange, p.chainRange, Math.round(p.damage * p.chainDamage), 1, 'THUNDER', 0);
           }
 
           if (p.pierce < PIERCE_ALL) {
@@ -487,75 +606,347 @@ export class WeaponSystem {
 
   // ───────────────────────────── auxiliary martial arts ─────────────────────────────
 
+  private auxCooldownFor(def: AuxiliarySkillDef, star: 1 | 2 | 3): number {
+    const starSpeedBonus = star === 3 ? 1.35 : star === 2 ? 1.15 : 1.0;
+    return def.cooldown / (this.stats.attackSpeedMultiplier * starSpeedBonus);
+  }
+
   private castAuxiliarySkill(def: AuxiliarySkillDef, star: 1 | 2 | 3): void {
-    const player = this.player;
-    const evo = def.evo;
     const s3 = star === 3;
     const starDmgMult = s3 ? 2.25 : star === 2 ? 1.45 : 1.0;
     const starRangeMult = s3 ? 1.38 : star === 2 ? 1.15 : 1.0;
     const damage = Math.round(def.damage * this.stats.attackMultiplier * starDmgMult);
-    const effectiveRange = def.range * starRangeMult;
+    const range = def.range * starRangeMult;
 
-    // Self-centred AoE bursts (projectileSpeed === 0), optionally lingering for several ticks
-    if (def.projectileSpeed === 0) {
-      const ticks = (s3 ? (evo?.ticks3 ?? evo?.ticks) : evo?.ticks) ?? 1;
-      const interval = evo?.tickInterval ?? 0;
-      this.emitBurstVisual(def, star, effectiveRange, ticks > 1 ? ticks * interval + 0.2 : 0, false);
-      this.burstHit(def, star, damage, effectiveRange);
-      for (let k = 1; k < ticks; k++) this.queue(1, k * interval, def, star, 0, damage, effectiveRange, 0, 0);
-      if (s3 && evo?.echoDelay3) this.queue(2, evo.echoDelay3, def, star, 0, damage, effectiveRange, 0, 0);
-      return;
+    switch (def.behavior) {
+      case 'AURA':
+        this.castBurst(def, star, damage, range);
+        return;
+      case 'REACTIVE_NOVA': {
+        this.castBurst(def, star, damage, range);
+        const evo = def.evo;
+        if (s3 && evo?.guardReduction3) {
+          // 현무빙갑 ★3: tortoise-shell guard
+          this.player.guardRemaining = evo.guardDuration3 ?? 3;
+          this.player.guardReduction = evo.guardReduction3;
+        }
+        return;
+      }
+      case 'FINISHER_BURST':
+        return; // cast from the primary finisher only
+      case 'LOB_POOL':
+        this.castLob(def, star, damage, range);
+        return;
+      case 'MOVE_LINE':
+        this.castLine(def, star, damage, range);
+        return;
+      case 'DISTINCT_VOLLEY':
+        this.castVolley(def, star, damage, range);
+        return;
+      case 'SKY_STRIKE':
+        this.castSky(def, star, damage, range);
+        return;
+      case 'CHAIN':
+        this.castChain(def, star, damage, range);
+        return;
+      case 'ORBIT_SWORDS':
+        this.castOrbit(def, star, damage, range);
+        return;
     }
+  }
 
-    // Aim at the nearest enemy in range, else straight ahead
-    let targetAngle = player.facingAngle;
-    let minDistSq = effectiveRange * effectiveRange;
-    for (let i = 0; i < this.enemyAI.maxEnemies; i++) {
-      const e = this.enemyAI.pool[i];
+  /** AURA / REACTIVE_NOVA: self-centred burst, optionally lingering for several ticks, ★3 echo. */
+  private castBurst(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    const evo = def.evo;
+    const s3 = star === 3;
+    const ticks = (s3 ? (evo?.ticks3 ?? evo?.ticks) : evo?.ticks) ?? 1;
+    const interval = evo?.tickInterval ?? 0;
+    this.emitBurstVisual(def, star, range, ticks > 1 ? ticks * interval + 0.2 : 0, false);
+    this.burstHit(def, star, damage, range, this.player.x, this.player.y);
+    for (let k = 1; k < ticks; k++) this.queue(1, k * interval, def, star, 0, damage, range, 0, 0, 0, 0);
+    if (s3 && evo?.echoDelay3) this.queue(2, evo.echoDelay3, def, star, 0, damage, range, 0, 0, 0, 0);
+  }
+
+  /**
+   * 이십사수매화검법: the primary finisher (3rd swing) connected at (x, y) — every ready
+   * FINISHER_BURST art blooms there.
+   */
+  private castFinisherLinked(x: number, y: number): void {
+    const eqs = this.equipped;
+    for (let s = 0; s < eqs.length; s++) {
+      const def = AUX_SKILL_BY_ID[eqs[s].skillId];
+      if (!def || def.behavior !== 'FINISHER_BURST') continue;
+      if ((this.auxCooldowns.get(def.id) ?? 0) > 0) continue;
+      const star = eqs[s].star;
+      this.auxCooldowns.set(def.id, this.auxCooldownFor(def, star));
+      const s3 = star === 3;
+      const damage = Math.round(def.damage * this.stats.attackMultiplier * (s3 ? 2.25 : star === 2 ? 1.45 : 1.0));
+      const range = def.range * (s3 ? 1.38 : star === 2 ? 1.15 : 1.0);
+      this.emitBurstAt(def, star, x, y, range, false);
+      this.emitEffect('PLUM', x, y, s3 ? 1 : 0, 0, range);
+      this.burstHit(def, star, damage, range, x, y);
+      const echo = def.evo?.echoDelay3;
+      if (s3 && echo) this.queue(3, echo, def, star, 0, damage, range * 1.25, 0, 0, x, y);
+    }
+  }
+
+  /** 화염독장: lob at the densest cluster in range; ★3 rains several lobs round it. */
+  private castLob(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    const player = this.player;
+    const evo = def.evo;
+    const s3 = star === 3;
+    const poolR = (s3 ? (evo?.poolRadius3 ?? evo?.poolRadius) : evo?.poolRadius) ?? 80;
+    let bestX = 0;
+    let bestY = 0;
+    let bestScore = -1;
+    let checked = 0;
+    const r2 = range * range;
+    const pool = this.enemyAI.pool;
+    for (let i = 0; i < this.enemyAI.maxEnemies && checked < 24; i++) {
+      const e = pool[i];
       if (!e.active) continue;
       const dx = e.x - player.x;
       const dy = e.y - player.y;
-      const dSq = dx * dx + dy * dy;
-      if (dSq < minDistSq) {
-        minDistSq = dSq;
-        targetAngle = Math.atan2(dy, dx);
+      const d2 = dx * dx + dy * dy;
+      if (d2 > r2) continue;
+      checked++;
+      const score = this.grid.queryRadius(e.x, e.y, poolR) - d2 * 0.000001;
+      if (score > bestScore) {
+        bestScore = score;
+        bestX = e.x;
+        bestY = e.y;
       }
     }
+    if (bestScore < 0) return;
+    const meteors = s3 ? (evo?.meteors3 ?? 3) : 1;
+    for (let m = 0; m < meteors; m++) {
+      let tx = bestX;
+      let ty = bestY;
+      if (m > 0) {
+        const a = (m / (meteors - 1)) * Math.PI * 2 + 0.6;
+        tx += Math.cos(a) * poolR * 0.9;
+        ty += Math.sin(a) * poolR * 0.9;
+      }
+      const dx = tx - player.x;
+      const dy = ty - player.y;
+      const dist = Math.max(20, Math.sqrt(dx * dx + dy * dy));
+      const angle = Math.atan2(dy, dx);
+      if (m === 0) this.emitCast(def, star, angle, 13);
+      const p = this.fireProjectile(def, star, angle, damage, dist, s3 ? 15 : 12, 1);
+      if (p) {
+        p.noContact = true;
+        p.poolRadius = poolR;
+        p.life = dist / def.projectileSpeed + m * 0.12;
+      }
+    }
+  }
 
-    const totalCount = s3 && evo?.count3 ? evo.count3 : def.count + (s3 ? 3 : star === 2 ? 1 : 0);
-    const pierce = s3 ? (evo?.pierce3 ?? 4) : (evo?.basePierce ?? 1) + (star === 2 ? 1 : 0);
+  /** 무영쾌검·일섬: a long piercing cut along the hero's facing (★2 twin cuts, ★3 a 十 cross). */
+  private castLine(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    const evo = def.evo;
+    const s3 = star === 3;
+    const base = this.player.facingAngle;
+    const dirs = s3 && evo?.cross3 ? 4 : 1;
+    const perDir = star === 2 ? 2 : 1;
+    const pierce = s3 ? (evo?.pierce3 ?? PIERCE_ALL) : (evo?.basePierce ?? 3) + (star === 2 ? 1 : 0);
+    const radius = s3 ? (evo?.radius3 ?? 15) : 12;
+    this.emitCast(def, star, base, radius);
+    for (let d = 0; d < dirs; d++) {
+      const a = base + d * (Math.PI / 2);
+      for (let c = 0; c < perDir; c++) {
+        this.fireProjectile(def, star, a + (c - (perDir - 1) * 0.5) * 0.09, damage, range, radius, pierce);
+      }
+    }
+  }
+
+  /** Fills pickIdx with up to `n` distinct enemies within `range` (nearest first); returns how many. */
+  private pickNearest(x: number, y: number, range: number, n: number, statusOnly: boolean, skipFirst: number): number {
+    const idx = this.pickIdx;
+    const dd = this.pickD;
+    let k = skipFirst;
+    const r2 = range * range;
+    const pool = this.enemyAI.pool;
+    for (let i = 0; i < this.enemyAI.maxEnemies; i++) {
+      const e = pool[i];
+      if (!e.active) continue;
+      if (statusOnly && e.statusEffect === 'NONE') continue;
+      let taken = false;
+      for (let j = 0; j < skipFirst; j++) if (idx[j] === i) taken = true;
+      if (taken) continue;
+      const dx = e.x - x;
+      const dy = e.y - y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 > r2) continue;
+      if (k < n) {
+        idx[k] = i;
+        dd[k] = d2;
+        k++;
+      } else {
+        // replace the farthest pick if this one is nearer
+        let far = skipFirst;
+        for (let j = skipFirst + 1; j < n; j++) if (dd[j] > dd[far]) far = j;
+        if (d2 < dd[far]) {
+          idx[far] = i;
+          dd[far] = d2;
+        }
+      }
+    }
+    return k;
+  }
+
+  /** 만천화우: one needle per different enemy (extra needles double up on the nearest). */
+  private castVolley(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    const player = this.player;
+    const evo = def.evo;
+    const s3 = star === 3;
+    const n = Math.min(MAX_CHAIN, s3 ? (evo?.count3 ?? 6) : def.count + (star === 2 ? 1 : 0));
+    const found = this.pickNearest(player.x, player.y, range, n, false, 0);
     const radius = s3 ? (evo?.radius3 ?? 13) : 10;
+    const pierce = s3 ? 2 : 1;
+    this.emitCast(def, star, found > 0 ? this.angleTo(this.pickIdx[0]) : player.facingAngle, radius);
+    for (let c = 0; c < n; c++) {
+      const angle =
+        found > 0
+          ? this.angleTo(this.pickIdx[c % found]) + (c >= found ? (Math.random() - 0.5) * 0.3 : 0)
+          : player.facingAngle + (c - (n - 1) * 0.5) * 0.2;
+      this.fireProjectile(def, star, angle, damage, range * 1.15, radius, pierce);
+    }
+  }
 
+  /** 구천뇌격: instant bolts from the sky, enemies carrying 내상 / 결빙 first (★3: three, each forking). */
+  private castSky(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    const player = this.player;
+    const evo = def.evo;
+    const s3 = star === 3;
+    const n = Math.min(MAX_CHAIN, s3 ? (evo?.count3 ?? 3) : star === 2 ? 2 : 1);
+    let found = this.pickNearest(player.x, player.y, range, n, true, 0);
+    if (found < n) found = this.pickNearest(player.x, player.y, range, n, false, found);
+    if (found === 0) return;
+    // copy: damage can run synergy queries that reuse nothing here, but chains reuse chainPicked
+    for (let t = 0; t < found; t++) {
+      const idx = this.pickIdx[t];
+      const target = this.enemyAI.pool[idx];
+      if (!target.active) continue;
+      const tx = target.x;
+      const ty = target.y;
+      this.emitEffect('SKY_BOLT', tx + 30, ty - 300, tx, ty, target.def.radius);
+      const isCrit = Math.random() < this.stats.critChance;
+      this.damageEnemy(
+        target,
+        isCrit ? Math.round(damage * COMBAT_RULES.critMultiplier) : damage,
+        'THUNDER',
+        Math.PI / 2,
+        isCrit,
+        false,
+        HIT_FEEL_RULES.defaultKnockback,
+        0.12
+      );
+      if (s3 && evo?.chain3) {
+        this.chainFrom(tx, ty, idx, evo.chain3, evo.chainRange ?? 170, evo.chainRange ?? 170, Math.round(damage * (evo.chainDamage ?? 0.6)), 1, 'THUNDER', 0.1);
+      }
+    }
+    this.emitCast(def, star, -Math.PI / 2, 0);
+  }
+
+  /** 백보신권·뇌전: lightning from the hero through the nearest enemies, hop by hop (★3: ends in a blast). */
+  private castChain(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    const evo = def.evo;
+    const s3 = star === 3;
+    const hops = s3 ? (evo?.jumps3 ?? 7) : (evo?.jumps ?? 4) + (star === 2 ? 1 : 0);
+    const hopRange = evo?.chainRange ?? 170;
+    const end = this.chainFrom(
+      this.player.x,
+      this.player.y - 20,
+      -1,
+      hops,
+      range,
+      hopRange,
+      damage,
+      evo?.chainDamage ?? 0.85,
+      def.element,
+      evo?.chainStagger ?? 0.15
+    );
+    if (end < 0) return;
+    this.emitCast(def, star, this.player.facingAngle, 10);
+    if (s3 && evo?.blastRadius3) {
+      // the blue thunder orb bursts out of the last enemy
+      this.blastAt(this.lastChainX, this.lastChainY, evo.blastRadius3, Math.round(damage * (evo.blastDamage3 ?? 0.8)), def.element);
+    }
+  }
+
+  /** 어검술·묵룡: swords circle the hero for a moment, then launch (launchOrbitSword). */
+  private castOrbit(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    const evo = def.evo;
+    const s3 = star === 3;
+    const n = s3 ? (evo?.count3 ?? 6) : def.count + (star === 2 ? 1 : 0);
+    const pierce = s3 ? (evo?.pierce3 ?? PIERCE_ALL) : (evo?.basePierce ?? 2) + (star === 2 ? 1 : 0);
+    const radius = s3 ? 14 : 11;
+    const orbitR = (evo?.orbitRadius ?? 54) * (s3 ? 1.25 : 1);
+    const orbitT = evo?.orbitTime ?? 0.9;
+    this.orbitPhase += 1.3;
+    this.emitCast(def, star, this.player.facingAngle, radius);
+    for (let k = 0; k < n; k++) {
+      const p = this.fireProjectile(def, star, 0, damage, range, radius, pierce);
+      if (!p) break;
+      p.orbitA = this.orbitPhase + (k / n) * Math.PI * 2;
+      p.orbitR = orbitR;
+      p.orbitT = orbitT + k * 0.07;
+      p.x = this.player.x + Math.cos(p.orbitA) * orbitR;
+      p.y = this.player.y - 18 + Math.sin(p.orbitA) * orbitR * ORBIT_SQUASH;
+    }
+  }
+
+  /** An orbiting sword leaves the circle toward the enemy nearest to it (else straight outward). */
+  private launchOrbitSword(p: ProjectileInstance): void {
+    p.orbitT = 0;
+    let angle = p.orbitA;
+    let best = (p.life * p.speed) * (p.life * p.speed);
+    const pool = this.enemyAI.pool;
+    for (let i = 0; i < this.enemyAI.maxEnemies; i++) {
+      const e = pool[i];
+      if (!e.active) continue;
+      const dx = e.x - p.x;
+      const dy = e.y - p.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < best) {
+        best = d2;
+        angle = Math.atan2(dy, dx);
+      }
+    }
+    p.vx = Math.cos(angle) * p.speed;
+    p.vy = Math.sin(angle) * p.speed;
+  }
+
+  private angleTo(idx: number): number {
+    const e = this.enemyAI.pool[idx];
+    return Math.atan2(e.y - this.player.y, e.x - this.player.x);
+  }
+
+  private enemyWithin(x: number, y: number, r: number): boolean {
+    const count = this.grid.queryRadius(x, y, r);
+    for (let i = 0; i < count; i++) {
+      const e = this.enemyAI.pool[this.grid.queryResult[i]];
+      if (!e.active) continue;
+      if (Collision.checkCircleCircle(x, y, r, e.x, e.y, e.def.radius)) return true;
+    }
+    return false;
+  }
+
+  /** Muzzle-style cast visual at the hero (projectile-type arts). */
+  private emitCast(def: AuxiliarySkillDef, star: 1 | 2 | 3, angle: number, radius: number): void {
     const cast = this.castEvent;
     cast.fx = def.fx;
-    cast.x = player.x;
-    cast.y = player.y;
+    cast.x = this.player.x;
+    cast.y = this.player.y;
     cast.star = star;
     cast.color = def.color;
     cast.accentColor = def.accentColor;
-    cast.angle = targetAngle;
+    cast.angle = angle;
     cast.radius = radius;
     cast.isBurst = false;
     cast.duration = 0;
     cast.isEcho = false;
     this.onSkillCast(cast);
-
-    if (s3 && evo?.volleyGap3) {
-      // 열화장 ★3: shots one after another down the same line
-      this.fireProjectile(def, star, targetAngle, damage, effectiveRange, radius, pierce);
-      for (let c = 1; c < totalCount; c++) {
-        this.queue(0, c * evo.volleyGap3, def, star, targetAngle, damage, effectiveRange, radius, pierce);
-      }
-      return;
-    }
-
-    const spreadStep = 0.18;
-    for (let c = 0; c < totalCount; c++) {
-      const angle = evo?.radial
-        ? targetAngle + (c / totalCount) * Math.PI * 2
-        : targetAngle + (c - (totalCount - 1) * 0.5) * spreadStep;
-      this.fireProjectile(def, star, angle, damage, effectiveRange, radius, pierce);
-    }
   }
 
   private queue(
@@ -567,7 +958,9 @@ export class WeaponSystem {
     damage: number,
     range: number,
     radius: number,
-    pierce: number
+    pierce: number,
+    x: number,
+    y: number
   ): void {
     for (let i = 0; i < MAX_PENDING; i++) {
       const q = this.pending[i];
@@ -582,15 +975,29 @@ export class WeaponSystem {
       q.range = range;
       q.radius = radius;
       q.pierce = pierce;
+      q.x = x;
+      q.y = y;
       return;
     }
   }
 
   private emitBurstVisual(def: AuxiliarySkillDef, star: 1 | 2 | 3, range: number, duration: number, echo: boolean): void {
+    this.emitBurstAt(def, star, this.player.x, this.player.y, range, echo, duration);
+  }
+
+  private emitBurstAt(
+    def: AuxiliarySkillDef,
+    star: 1 | 2 | 3,
+    x: number,
+    y: number,
+    range: number,
+    echo: boolean,
+    duration = 0
+  ): void {
     const cast = this.castEvent;
     cast.fx = def.fx;
-    cast.x = this.player.x;
-    cast.y = this.player.y;
+    cast.x = x;
+    cast.y = y;
     cast.star = star;
     cast.color = def.color;
     cast.accentColor = def.accentColor;
@@ -602,32 +1009,49 @@ export class WeaponSystem {
     this.onSkillCast(cast);
   }
 
-  /** One damage pulse of a self-centred burst, with its ★3 knockback / root. */
-  private burstHit(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
-    const player = this.player;
+  /** One damage pulse of a burst centred on (cx, cy), with its ★3 knockback / root / projectile deflect. */
+  private burstHit(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number, cx: number, cy: number): void {
     const s3 = star === 3;
     const knock = s3 ? (def.evo?.knockback3 ?? 0) : 0;
     const root = s3 ? (def.evo?.root3 ?? 0) : 0;
     let rootVisuals = 0;
-    const count = this.query(player.x, player.y, range, this.scratchA);
+    const count = this.query(cx, cy, range, this.scratchA);
     for (let i = 0; i < count; i++) {
       const enemy = this.enemyAI.pool[this.scratchA[i]];
       if (!enemy.active) continue;
-      if (!Collision.checkCircleCircle(player.x, player.y, range, enemy.x, enemy.y, enemy.def.radius)) continue;
-      const angle = Math.atan2(enemy.y - player.y, enemy.x - player.x);
+      if (!Collision.checkCircleCircle(cx, cy, range, enemy.x, enemy.y, enemy.def.radius)) continue;
+      const angle = Math.atan2(enemy.y - cy, enemy.x - cx);
       const isCrit = Math.random() < this.stats.critChance;
-      this.damageEnemy(enemy, isCrit ? Math.round(damage * COMBAT_RULES.critMultiplier) : damage, def.element, angle, isCrit, false);
+      // ★3 knockback3 (px) becomes an extra slide of the same total distance
+      const slide = HIT_FEEL_RULES.defaultKnockback + knock * HIT_FEEL_RULES.knockbackDecay;
+      this.damageEnemy(
+        enemy,
+        isCrit ? Math.round(damage * COMBAT_RULES.critMultiplier) : damage,
+        def.element,
+        angle,
+        isCrit,
+        false,
+        slide
+      );
       if (!enemy.active) continue;
-      if (knock > 0 && !enemy.def.isBoss) {
-        enemy.x += Math.cos(angle) * knock;
-        enemy.y += Math.sin(angle) * knock;
-      }
       if (root > 0) {
         enemy.rootTimer = Math.max(enemy.rootTimer, WeaponSystem.ccFor(enemy, root));
         if (rootVisuals < 10) {
           rootVisuals++;
           this.emitEffect('ROOT', enemy.x, enemy.y, 0, 0, enemy.def.radius);
         }
+      }
+    }
+    if (s3 && def.evo?.deflect3) {
+      // 태극혜검진 ★3: the qi wall swallows enemy shots inside it
+      const shots = this.enemyAI.enemyProjectiles;
+      const r2 = range * range;
+      for (let i = 0; i < shots.length; i++) {
+        const sp = shots[i];
+        if (!sp.active) continue;
+        const dx = sp.x - cx;
+        const dy = sp.y - cy;
+        if (dx * dx + dy * dy <= r2) sp.active = false;
       }
     }
   }
@@ -640,17 +1064,19 @@ export class WeaponSystem {
     range: number,
     radius: number,
     pierce: number
-  ): void {
+  ): ProjectileInstance | null {
     const s3 = star === 3;
     const evo = def.evo;
+    const speed = def.projectileSpeed > 0 ? def.projectileSpeed : 600;
     for (let i = 0; i < this.maxProjectiles; i++) {
       const p = this.projectiles[i];
       if (p.active) continue;
       p.active = true;
       p.x = this.player.x;
       p.y = this.player.y;
-      p.vx = Math.cos(angle) * def.projectileSpeed;
-      p.vy = Math.sin(angle) * def.projectileSpeed;
+      p.vx = Math.cos(angle) * speed;
+      p.vy = Math.sin(angle) * speed;
+      p.speed = speed;
       p.radius = radius;
       p.damage = damage;
       p.element = def.element;
@@ -660,49 +1086,101 @@ export class WeaponSystem {
       p.star = star;
       p.age = 0;
       p.seed = Math.random();
-      p.life = range / def.projectileSpeed;
+      p.life = range / speed;
       p.pierce = pierce;
       p.freeze = s3 ? (evo?.freeze3 ?? 0) : 0;
-      p.chain = s3 ? (evo?.chain3 ?? 0) : 0;
+      p.chain = 0;
       p.chainRange = evo?.chainRange ?? 0;
       p.chainDamage = evo?.chainDamage ?? 0;
-      p.blastRadius = s3 ? (evo?.blastRadius3 ?? 0) : 0;
-      p.blastDamage = evo?.blastDamage3 ?? 0;
+      p.blastRadius = 0;
+      p.blastDamage = 0;
       p.hitCount = 0;
+      p.noContact = false;
+      p.poolRadius = 0;
+      p.orbitT = 0;
+      p.orbitA = 0;
+      p.orbitR = 0;
+      return p;
+    }
+    return null;
+  }
+
+  /** Removes a projectile: a 화염독장 lob explodes and opens a burning pool where it lands. */
+  private endProjectile(p: ProjectileInstance): void {
+    p.active = false;
+    if (p.poolRadius > 0) {
+      this.blastAt(p.x, p.y, p.poolRadius * 0.85, p.damage, p.element);
+      this.openPool(p);
+      return;
+    }
+    if (p.blastRadius > 0) this.blastAt(p.x, p.y, p.blastRadius, Math.round(p.damage * p.blastDamage), p.element);
+  }
+
+  private openPool(p: ProjectileInstance): void {
+    const def = AUX_SKILL_BY_ID.fire_palm;
+    const evo = def?.evo;
+    for (let i = 0; i < MAX_POOLS; i++) {
+      const z = this.pools[i];
+      if (z.active) continue;
+      z.active = true;
+      z.x = p.x;
+      z.y = p.y;
+      z.radius = p.poolRadius;
+      z.life = evo?.poolDuration ?? 2.2;
+      z.interval = evo?.poolTick ?? 0.4;
+      z.tick = z.interval;
+      z.damage = Math.max(1, Math.round(p.damage * (evo?.poolTickDamage ?? 0.35)));
+      z.element = p.element;
+      this.emitEffect('POOL', z.x, z.y, z.life, 0, z.radius);
       return;
     }
   }
 
-  /** Removes a projectile, bursting it first if it carries a ★3 end-of-flight blast. */
-  private endProjectile(p: ProjectileInstance): void {
-    p.active = false;
-    if (p.blastRadius <= 0) return;
-    // 뇌전연환 ★3: the orb detonates where it stops
-    const r = p.blastRadius;
-    const dmg = Math.round(p.damage * p.blastDamage);
-    this.emitEffect('ORB_BLAST', p.x, p.y, 0, 0, r);
-    const count = this.query(p.x, p.y, r, this.scratchB);
+  /** Round explosion damaging everything inside (orb blast / lob impact). */
+  private blastAt(x: number, y: number, r: number, dmg: number, element: ElementType): void {
+    this.emitEffect('ORB_BLAST', x, y, element === 'BURN' ? 1 : 0, 0, r);
+    const count = this.query(x, y, r, this.scratchB);
     for (let i = 0; i < count; i++) {
       const enemy = this.enemyAI.pool[this.scratchB[i]];
       if (!enemy.active) continue;
-      if (Collision.checkCircleCircle(p.x, p.y, r, enemy.x, enemy.y, enemy.def.radius)) {
-        this.damageEnemy(enemy, dmg, p.element, Math.atan2(enemy.y - p.y, enemy.x - p.x), false, false);
+      if (Collision.checkCircleCircle(x, y, r, enemy.x, enemy.y, enemy.def.radius)) {
+        this.damageEnemy(enemy, dmg, element, Math.atan2(enemy.y - y, enemy.x - x), false, false);
       }
     }
   }
 
-  /** 벽력섬 ★3: hop from enemy to nearest enemy, `p.chain` times, each hit THUNDER (so it can trigger synergies). */
-  private chainLightning(x: number, y: number, fromIdx: number, p: ProjectileInstance): void {
+  private lastChainX = 0;
+  private lastChainY = 0;
+
+  /**
+   * Lightning hopping from (x, y) to the nearest unhit enemy, `hops` times (first hop within
+   * `firstRange`, then `range`), damage × `falloff` per hop. Returns the last enemy index (-1 if none);
+   * its position is left in lastChainX / lastChainY.
+   */
+  private chainFrom(
+    x: number,
+    y: number,
+    fromIdx: number,
+    hops: number,
+    firstRange: number,
+    range: number,
+    damage: number,
+    falloff: number,
+    element: ElementType,
+    stagger: number
+  ): number {
     const picked = this.chainPicked;
-    const n = Math.min(MAX_CHAIN, p.chain);
+    const n = Math.min(MAX_CHAIN, hops);
     let cx = x;
     let cy = y;
     let pickedCount = 0;
-    const dmg = Math.round(p.damage * p.chainDamage);
+    let dmg = damage;
+    let last = -1;
     for (let hop = 0; hop < n; hop++) {
+      const r = hop === 0 ? firstRange : range;
       let best = -1;
-      let bestD = p.chainRange * p.chainRange;
-      const count = this.grid.queryRadius(cx, cy, p.chainRange);
+      let bestD = r * r;
+      const count = this.grid.queryRadius(cx, cy, r);
       for (let i = 0; i < count; i++) {
         const idx = this.grid.queryResult[i];
         if (idx === fromIdx) continue;
@@ -719,15 +1197,20 @@ export class WeaponSystem {
           best = idx;
         }
       }
-      if (best < 0) return;
+      if (best < 0) break;
       picked[pickedCount++] = best;
       const target = this.enemyAI.pool[best];
       this.emitEffect('CHAIN', cx, cy, target.x, target.y, 0);
       const angle = Math.atan2(target.y - cy, target.x - cx);
       cx = target.x;
       cy = target.y;
-      this.damageEnemy(target, dmg, 'THUNDER', angle, false, false);
+      last = best;
+      this.lastChainX = cx;
+      this.lastChainY = cy;
+      this.damageEnemy(target, Math.max(1, Math.round(dmg)), element, angle, false, false, HIT_FEEL_RULES.defaultKnockback, stagger);
+      dmg *= falloff;
     }
+    return last;
   }
 
   // ───────────────────────────── helpers ─────────────────────────────
@@ -757,14 +1240,26 @@ export class WeaponSystem {
     stats: CombatStatModifiers,
     enemyAI: EnemyAI,
     onSlashVisual: (ev: SlashVisualEvent) => void,
-    onHeavyHitStop: (duration: number) => void
+    onHeavyHitStop: (duration: number, shakeDuration: number, shakeIntensity: number) => void
   ): void {
     const player = this.player;
-    this.slashEvent.comboStep = this.comboStep;
+    const steps = PRIMARY_COMBO.damageSteps;
+    const step = Math.min(this.comboStep, steps.length - 1);
+    const isFinisher = step === steps.length - 1;
+    const feel = PRIMARY_HIT_FEEL[weapon.id] || PRIMARY_HIT_FEEL[DEFAULT_PRIMARY_WEAPON];
+    const knock = isFinisher ? feel.finisherKnockback : feel.knockback;
+    const stagger = isFinisher ? feel.finisherStagger : feel.stagger;
+
+    this.slashEvent.comboStep = step;
     this.emitSlash(onSlashVisual, 'PRIMARY', weapon.id, player.facingAngle, weapon.range, weapon.arcAngle, weapon.color, 0.22);
 
     const count = this.query(player.x, player.y, weapon.range + 45, this.scratchA);
     let hitCrit = false;
+    let hitAny = false;
+    let sumX = 0;
+    let sumY = 0;
+    let hits = 0;
+    this.finisherActive = isFinisher;
     for (let i = 0; i < count; i++) {
       const enemy = enemyAI.pool[this.scratchA[i]];
       if (!enemy.active) continue;
@@ -779,13 +1274,34 @@ export class WeaponSystem {
         enemy.def.radius
       );
       if (hit) {
+        hitAny = true;
+        sumX += enemy.x;
+        sumY += enemy.y;
+        hits++;
         const isCrit = Math.random() < stats.critChance;
         if (isCrit) hitCrit = true;
-        const dmg = Math.round(weapon.damage * stats.attackMultiplier * (isCrit ? COMBAT_RULES.critMultiplier : 1.0));
-        this.damageEnemy(enemy, dmg, 'NONE', player.facingAngle, isCrit, false);
+        const dmg = Math.round(
+          weapon.damage * steps[step] * stats.attackMultiplier * (isCrit ? COMBAT_RULES.critMultiplier : 1.0)
+        );
+        // push straight away from the swordsman so the crowd fans out from the blade
+        const away = Math.atan2(enemy.y - player.y, enemy.x - player.x);
+        this.damageEnemy(enemy, dmg, 'NONE', away, isCrit, false, knock, stagger);
       }
     }
-    if (hitCrit) onHeavyHitStop(0.03);
+    this.finisherActive = false;
+
+    if (hitAny) {
+      let freeze = isFinisher ? feel.finisherHitStop : feel.hitStop;
+      if (hitCrit) freeze = Math.max(freeze, HIT_FEEL_RULES.critHitStop);
+      // camera shake only on the 3rd (finisher) swing; 1·2타 and crits just freeze
+      if (isFinisher) {
+        onHeavyHitStop(freeze, feel.finisherShake[0], feel.finisherShake[1]);
+        // 이십사수매화검법: blooms where the finisher landed
+        this.castFinisherLinked(sumX / hits, sumY / hits);
+      } else {
+        onHeavyHitStop(freeze, 0, 0);
+      }
+    }
   }
 
   private emitSlash(
@@ -812,7 +1328,7 @@ export class WeaponSystem {
   }
 
   private emitEffect(
-    kind: 'FREEZE' | 'ROOT' | 'CHAIN' | 'ORB_BLAST',
+    kind: EffectVisualKind,
     x: number,
     y: number,
     x2: number,
@@ -835,7 +1351,9 @@ export class WeaponSystem {
     element: ElementType,
     hitAngle: number,
     isCrit: boolean,
-    isProjectile: boolean
+    isProjectile: boolean,
+    knockback: number = HIT_FEEL_RULES.defaultKnockback,
+    stagger = 0
   ): void {
     const player = this.player;
     let finalDamage = damage;
@@ -852,9 +1370,20 @@ export class WeaponSystem {
     enemy.hitFlashTimer = 0.1;
     player.addQi(1.4);
 
-    if (!enemy.def.isBoss) {
-      enemy.x += Math.cos(hitAngle) * 11;
-      enemy.y += Math.sin(hitAngle) * 11;
+    // 타격 밀림 + 경직: a decaying slide (EnemyAI integrates it) instead of an instant teleport
+    const knockScale = enemy.def.isBoss ? HIT_FEEL_RULES.bossKnockbackScale : (enemy.def.knockbackScale ?? 1);
+    if (knockback > 0 && knockScale > 0) {
+      const speed = knockback * knockScale;
+      const vx = Math.cos(hitAngle) * speed;
+      const vy = Math.sin(hitAngle) * speed;
+      // keep the stronger push when hits overlap, never cancel a slide
+      if (vx * vx + vy * vy > enemy.knockVx * enemy.knockVx + enemy.knockVy * enemy.knockVy) {
+        enemy.knockVx = vx;
+        enemy.knockVy = vy;
+      }
+    }
+    if (stagger > 0 && !enemy.def.isBoss && stagger > enemy.staggerTimer) {
+      enemy.staggerTimer = stagger;
     }
 
     SynergyResolver.applyElementAndCheckSynergy(
@@ -883,6 +1412,7 @@ export class WeaponSystem {
     hit.isCrit = isCrit;
     hit.isKill = killed;
     hit.element = element;
+    hit.isFinisher = this.finisherActive;
     this.onHitVisual(hit);
   }
 }

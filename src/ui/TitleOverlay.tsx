@@ -4,18 +4,21 @@ import { PRIMARY_WEAPONS } from '@/data/martialArts';
 import { SoundSynth } from '@/effects/SoundSynth';
 
 /**
- * Main Title Screen (`혈검행 / 血劍行: Path of the Blood Blade`)
+ * Main Title Screen (`무명검록 / 無名劍錄`)
  * Plays a sequential intro animation (background -> calligraphy -> seal -> crimson slash -> menu reveal after intro completes).
  */
 export const TitleOverlay: React.FC = () => {
   const { phase, primaryWeaponId, muted, setPrimaryWeapon, startGameFromTitle, toggleMute } = useGameStore();
   const [introDone, setIntroDone] = useState(false);
   const [slashTriggered, setSlashTriggered] = useState(false);
+  // 'title': logo + small "게임 시작" button; 'select': weapon picker & 출진 sheet
+  const [screen, setScreen] = useState<'title' | 'select'>('title');
 
   useEffect(() => {
     if (phase !== 'TITLE') {
       setIntroDone(false);
       setSlashTriggered(false);
+      setScreen('title');
       return;
     }
 
@@ -52,9 +55,9 @@ export const TitleOverlay: React.FC = () => {
       {/* Animated Title Illustration Layer */}
       <div className="title-cinematic-stage">
         <img
-          src="./title-bg.gif"
-          alt="혈검행 (血劍行: Path of the Blood Blade) 메인 타이틀"
-          className="title-bg-gif title-anim-poster"
+          src="./title-bg-pixel.png"
+          alt=""
+          className="title-bg-gif title-bg-pixel title-anim-poster"
           draggable={false}
         />
 
@@ -96,19 +99,55 @@ export const TitleOverlay: React.FC = () => {
 
       {/* Bottom Interactive Weapon Selector & Start Action — Only Appears AFTER Intro Finishes */}
       <div className="title-content-wrapper">
-        <div />
+        {/* Logo is HTML text: the pixel background art carries no lettering */}
+        <header className="title-logo" aria-label="무명검록 (無名劍錄) — 강호의 모든 무공이 내 검 끝에 깃든다">
+          <div className="title-logo-row">
+            <h1 className="title-logo-main" aria-hidden="true">무명검록</h1>
+            <span className="title-logo-seal" aria-hidden="true">無名劍錄</span>
+          </div>
+          <p className="title-logo-sub" aria-hidden="true">강호의 모든 무공이 내 검 끝에 깃든다</p>
+        </header>
+        {/* Title screen: only a small start button */}
         <div
-          className={`title-action-panel ${introDone ? 'menu-visible' : 'menu-hidden'}`}
+          className={`title-action-panel ${introDone && screen === 'title' ? 'menu-visible' : 'menu-hidden'}`}
           onClick={(e) => e.stopPropagation()}
         >
           <button
             type="button"
-            className="title-mute-btn"
-            aria-pressed={!muted}
-            onClick={toggleMute}
+            className="title-enter-btn"
+            disabled={!introDone || screen !== 'title'}
+            onClick={() => setScreen('select')}
           >
-            {muted ? '소리 꺼짐' : '소리 켜짐'}
+            게임 시작
           </button>
+        </div>
+      </div>
+
+      {/* Select screen: dimmed background + bottom sheet with weapon picker & 출진 */}
+      <div
+        className={`title-select-screen ${screen === 'select' ? 'open' : ''}`}
+        aria-hidden={screen !== 'select'}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="title-select-sheet" role="dialog" aria-label="주무기 선택">
+          <div className="title-select-header">
+            <button type="button" className="title-back-btn" onClick={() => setScreen('title')}>
+              ← 돌아가기
+            </button>
+            <button
+              type="button"
+              className="title-mute-btn"
+              aria-pressed={!muted}
+              onClick={toggleMute}
+            >
+              {muted ? '소리 꺼짐' : '소리 켜짐'}
+            </button>
+          </div>
+
+          <h2 className="title-select-heading">
+            <span className="title-select-hanja">主武器</span>
+            주무기 선택
+          </h2>
 
           <div className="title-weapon-picker">
             {Object.values(PRIMARY_WEAPONS).map((w) => (
@@ -118,7 +157,7 @@ export const TitleOverlay: React.FC = () => {
                 className={`title-weapon-chip ${primaryWeaponId === w.id ? 'selected' : ''}`}
                 onClick={() => setPrimaryWeapon(w.id)}
               >
-                <span className="chip-hanja">{w.hanja}</span>
+                <span className="chip-hanja">{w.school}</span>
                 <span className="chip-name">{w.name}</span>
               </button>
             ))}
@@ -128,11 +167,11 @@ export const TitleOverlay: React.FC = () => {
           <button
             type="button"
             className="title-start-btn"
-            disabled={!introDone}
+            disabled={screen !== 'select'}
             onClick={startGameFromTitle}
           >
             <span className="start-seal-mark">出陣</span>
-            <span className="start-main-text">강호 출진 (터치하여 시작)</span>
+            <span className="start-main-text">강호 출진</span>
           </button>
         </div>
       </div>

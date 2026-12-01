@@ -1,6 +1,7 @@
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { TextureFactory } from '@/core/TextureFactory';
 import type { ElementType, MartialFxKind, SynergyId } from '@/data/martialArts';
+import type { EffectVisualKind } from '@/systems/WeaponSystem';
 import type { EnemyArchetypeId } from '@/data/enemies';
 import { EnemyAnimator } from './EnemyAnimator';
 import { BakedFx, PixelFxBank, PixelFxKey } from './PixelFxBank';
@@ -47,9 +48,9 @@ const CHAIN_ARC_LIFE = 0.22;
 /** pixelfx melee arcs per primary weapon, and the native reach each was baked with. */
 // `squash` narrows the arc across the swing direction so the drawn crescent matches the weapon's hit cone
 const PRIMARY_SLASH: Readonly<Record<string, { key: PixelFxKey; reach: number; squash: number }>> = {
-  crimson_sword: { key: 'slashCrimson', reach: 82, squash: 0.55 },
-  heavy_saber: { key: 'slashHeavy', reach: 96, squash: 0.6 },
-  hidden_dagger: { key: 'thrustSteel', reach: 140, squash: 0.8 },
+  saber: { key: 'slashHeavy', reach: 96, squash: 0.6 },
+  fist: { key: 'punchBlood', reach: 70, squash: 0.8 },
+  spear: { key: 'thrustSteel', reach: 140, squash: 0.8 },
 };
 
 /** Projectile skills drawn with pixelfx loops (묵혼검진 keeps its ink sword). */
@@ -79,9 +80,9 @@ const ALWAYS_PIXEL: readonly PixelFxKey[] = [
   'hitSpark',
   'critHit',
   'zapHit',
-  'slashCrimson',
   'slashHeavy',
   'thrustSteel',
+  'punchBlood',
   'spinCounter',
 ];
 
@@ -280,7 +281,7 @@ export class MartialArtFX {
     for (const k of kinds) {
       const pk = PROJ_PIXEL[k];
       if (pk) this.pixel.get(pk);
-      if (k === 'FLAME_LOTUS') this.pixel.get('fireRing');
+      if (k === 'FLAME_LOTUS' || k === 'FIREBALL') this.pixel.get('fireRing');
       if (k === 'WHIRLWIND') this.pixel.prepare(LEAF_STORM_KEYS);
       if (k === 'FROST_NOVA') this.pixel.prepare(['frostNova', 'iceRoot']);
       if (k === 'ICE_NEEDLE') this.pixel.get('freeze');
@@ -386,19 +387,70 @@ export class MartialArtFX {
       return true;
     }
     if (kind !== 'PRIMARY') return false;
-    const s = PRIMARY_SLASH[weaponId] ?? PRIMARY_SLASH.crimson_sword;
+    const s = PRIMARY_SLASH[weaponId] ?? PRIMARY_SLASH.saber;
     const fx = this.pixel.get(s.key);
-    // facing left, mirror the swing instead of turning it upside down; the 연타's second swing (falling
-    // cut) sweeps back the other way, the third (lunge) reaches a little further
+    // facing left, mirror the swing instead of turning it upside down; the 연타's second swing
+    // sweeps back the other way, the third (finisher) reaches a little further
     const mirror = (Math.cos(angle) < 0) !== (comboStep === 1);
     const rot = mirror ? angle - Math.PI + fx.aimAngle : angle - fx.aimAngle;
     this.pixel.play(s.key, x, y, (radius / s.reach) * (comboStep === 2 ? 1.12 : 1), 0.3, rot, mirror, false, 0, 0, false, s.squash, angle);
+    if (weaponId === 'fist' && comboStep === 2) {
+      // 정권 finisher: the 권풍 bursts at the end of its reach
+      const ex = x + Math.cos(angle) * radius * 0.85;
+      const ey = y + Math.sin(angle) * radius * 0.85;
+      this.pixel.play('critHit', ex, ey, 1.1, 0.4);
+    }
     return true;
   }
 
   /** ★3 side effects: freeze, root, chain lightning, orb blast. */
-  public spawnEffect(kind: 'FREEZE' | 'ROOT' | 'CHAIN' | 'ORB_BLAST', x: number, y: number, x2: number, y2: number, radius: number): void {
+  public spawnEffect(kind: EffectVisualKind, x: number, y: number, x2: number, y2: number, radius: number): void {
     switch (kind) {
+      case 'SKY_BOLT': {
+        // 구천뇌격: a jagged violet bolt from the sky onto the target, with a crackling knot
+        const k = this.chainCursor * 5;
+        this.chainCursor = (this.chainCursor + 1) % MAX_CHAIN_ARCS;
+        this.chainArcs[k] = x;
+        this.chainArcs[k + 1] = y;
+        this.chainArcs[k + 2] = x2;
+        this.chainArcs[k + 3] = y2;
+        this.chainArcs[k + 4] = 0.0001;
+        this.pixel.play('zapHit', x2, y2, 0.95, 0.35);
+        for (let i = 0; i < 5; i++) {
+          const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4;
+          const sp = 80 + Math.random() * 120;
+          this.emit(TEX_GLOW, x2, y2, Math.cos(a) * sp, Math.sin(a) * sp, 0.25, 0.4, 0.05, i % 2 ? THUNDER_WHITE : 0x7b4b94, 0.95, 0.88, 0, 0);
+        }
+        return;
+      }
+      case 'POOL':
+        // 화염독장: the burning poison pool spreading on the floor, lasting its whole life (x2 = seconds)
+        this.pixel.play('fireRing', x, y, radius / 92, Math.max(0.8, x2), 0, false, false, 0, 0, true);
+        return;
+      case 'POOL_TICK':
+        // embers and dark poison smoke boiling up inside the pool
+        for (let i = 0; i < 5; i++) {
+          const a = Math.random() * TAU;
+          const d = Math.random() * radius * 0.85;
+          const px = x + Math.cos(a) * d;
+          const py = y + Math.sin(a) * d * 0.55;
+          const ember = i % 3 !== 2;
+          this.emit(ember ? TEX_GLOW : TEX_INK, px, py, (Math.random() - 0.5) * 16, -40 - Math.random() * 40, 0.5 + Math.random() * 0.3, ember ? 0.38 : 0.3, 0.06, ember ? (i % 2 ? 0xb81d13 : EMBER_GOLD) : 0x2a1414, 0.85, 0.96, -20, 0);
+        }
+        return;
+      case 'PLUM': {
+        // 매화검법: plum petals scattering (x2 = 1: ★3 blossoming tree — more, bigger, a bright core)
+        const big = x2 === 1;
+        const n = big ? 26 : 14;
+        for (let i = 0; i < n; i++) {
+          const a = Math.random() * TAU;
+          const sp = radius * (1.4 + Math.random() * 1.6);
+          const col = i % 3 === 0 ? PAPER_WHITE : i % 3 === 1 ? 0xffb3c0 : 0xc41d21;
+          this.emit(TEX_GLOW, x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.7, 0.4 + Math.random() * 0.2, big ? 0.42 : 0.32, 0.08, col, 0.95, 0.86, 60, (Math.random() - 0.5) * 10);
+        }
+        if (big) this.pixel.play('critHit', x, y, 1.3, 0.45);
+        return;
+      }
       case 'FREEZE':
         // an ice block crystallising round the target, standing on its feet
         this.pixel.play('freeze', x, y + radius * 0.8, (radius / 15) * 0.55, 0.8);
@@ -407,6 +459,11 @@ export class MartialArtFX {
         this.pixel.play('iceRoot', x - radius * 1.1, y + radius * 0.8, radius / 22, 0.9, 0, false, false, 0, 0, true);
         break;
       case 'ORB_BLAST': {
+        if (x2 === 1) {
+          // fire lob impact (화염독장): a quick ring of flame
+          this.pixel.play('fireRing', x, y, radius / 92, 0.45, 0, false, false, 0, 0, true);
+          break;
+        }
         const fx = this.pixel.get('plasmaBlast');
         this.pixel.play('plasmaBlast', x, y, (radius * 2.2) / fx.width, 0.45);
         break;

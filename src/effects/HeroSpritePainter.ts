@@ -32,6 +32,7 @@ import {
   taper,
   wraps,
 } from './EnemySpritePainter';
+import type { HeroWeaponStyle } from '@/data/martialArts';
 
 export type HeroClip = 'IDLE' | 'WALK' | 'DASH' | 'ATK0' | 'ATK1' | 'ATK2' | 'SKILL' | 'HURT';
 export type HeroView = 'FRONT' | 'SIDE' | 'BACK';
@@ -96,7 +97,13 @@ const GUARD = '#5b4a2c';
 const BUILD = { thigh: 21, shin: 21, torso: 28, upperArm: 15, foreArm: 15, headR: 7.5 };
 const LEG = BUILD.thigh + BUILD.shin;
 const TAU = Math.PI * 2;
-const SWORD_LEN = 44;
+/** Weapon length ahead of the near hand: 대도 / 창 (blade end) / 권 (a virtual reach for smears). */
+const WEAPON_LEN: Readonly<Record<HeroWeaponStyle, number>> = { SABER: 48, SPEAR: 60, FIST: 16 };
+/** Spear shaft behind the near hand (the far hand grips it here). */
+const SPEAR_BUTT = 36;
+const SPEAR_GRIP = 22;
+const WOOD = '#4a3424';
+const WOOD_L = '#6b4c32';
 /** Vertical squash of ground-plane depth (oblique top-down camera). */
 const K = 0.5;
 const HIP_LAT = 4.5;
@@ -165,7 +172,175 @@ function newPose(clip: HeroClip, f: number): HeroPose {
   };
 }
 
-function heroPose(clip: HeroClip, f: number): HeroPose {
+type Smear = 'NONE' | 'ARC' | 'THRUST';
+
+/** Which swing smear each weapon's attack clip paints. */
+function smearOf(w: HeroWeaponStyle, clip: HeroClip): Smear {
+  if (clip !== 'ATK0' && clip !== 'ATK1' && clip !== 'ATK2') return 'NONE';
+  if (w === 'SABER') return 'ARC';
+  if (w === 'SPEAR') return clip === 'ATK1' ? 'ARC' : 'THRUST';
+  return 'THRUST';
+}
+
+function heroPose(clip: HeroClip, f: number, w: HeroWeaponStyle): HeroPose {
+  const p = basePose(clip, f);
+  if (w === 'SABER' && clip === 'ATK2') {
+    // 도법 finisher: overhead cleave (raised behind the head → chopped down in front)
+    p.hipX = [-1, 6, 8, 4][f];
+    p.hipY = -LEG * [0.9, 0.84, 0.76, 0.82][f];
+    p.lean = [-0.15, 0.35, 0.65, 0.4][f];
+    p.tilt = [0.05, -0.1, -0.2, -0.1][f];
+    p.fFx = [10, 18, 22, 18][f];
+    p.fBx = [-12, -13, -14, -12][f];
+    p.hFx = [0, 18, 24, 18][f];
+    p.hFy = [-26, -14, 10, 14][f];
+    p.hFl = [2, 1, 0, 0][f];
+    p.hBx = [2, 14, 18, 12][f];
+    p.hBy = [-22, -10, 12, 16][f];
+    p.hBl = [6, 6, 6, 4][f];
+    p.wA = [-1.95, -0.6, 1.0, 1.15][f];
+    p.wB = [-1.95, -1.95, -0.6, 1.15][f];
+    p.wY = [0.1, 0.1, 0.1, 0.1][f];
+    p.wY0 = [0.1, 0.1, 0.1, 0.1][f];
+    p.smear = [0, 1, 0.7, 0][f];
+    p.flut = [0.2, -0.6, -1, -0.5][f];
+  } else if (w === 'SPEAR') {
+    spearPose(p, clip, f);
+  } else if (w === 'FIST') {
+    fistPose(p, clip, f);
+  }
+  return p;
+}
+
+/** 창법: the spear is held two-handed and thrusts / sweeps along its own axis. */
+function spearPose(p: HeroPose, clip: HeroClip, f: number): void {
+  switch (clip) {
+    case 'IDLE':
+    case 'WALK':
+      p.hFx = 10;
+      p.hFy = 6 + (clip === 'IDLE' ? p.flut * 0.6 : 0);
+      p.wA = -0.35;
+      p.wY = 0.1;
+      break;
+    case 'ATK0': // quick straight thrust
+      p.hipX = [-2, 6, 6, 2][f];
+      p.lean = [0.05, 0.4, 0.38, 0.15][f];
+      p.fFx = [10, 20, 20, 14][f];
+      p.hFx = [0, 26, 24, 12][f];
+      p.hFy = [8, 2, 3, 8][f];
+      p.hFl = [2, 0, 0, 1][f];
+      p.wA = [0.1, 0.02, 0.03, 0.12][f];
+      p.wY = [0.05, 0.02, 0.02, 0.05][f];
+      p.smear = [0, 1, 0.5, 0][f];
+      p.flut = [0.2, -0.8, -0.9, -0.2][f];
+      break;
+    case 'ATK1': // flat sweep of the shaft, near side → far side
+      p.hipX = [0, 4, 5, 3][f];
+      p.lean = [0.05, 0.3, 0.3, 0.15][f];
+      p.fFx = [12, 16, 17, 13][f];
+      p.hFx = [-2, 16, 12, 10][f];
+      p.hFy = [2, 0, 2, 6][f];
+      p.hFl = [10, 4, -10, -4][f];
+      p.wA = [0.15, 0.12, 0.15, 0.3][f];
+      p.wB = [0.15, 0.15, 0.12, 0.3][f];
+      p.wY = [1.7, 0.2, -1.25, -0.6][f];
+      p.wY0 = [1.7, 1.7, 0.2, -0.6][f];
+      p.smear = [0, 1, 0.65, 0][f];
+      p.flut = [0.4, -0.8, -1, -0.3][f];
+      break;
+    case 'ATK2': // 탈명 finisher: deep lunge, the whole body behind the point
+      p.hipX = [-5, 12, 13, 6][f];
+      p.hipY = -LEG * [0.9, 0.76, 0.76, 0.84][f];
+      p.lean = [-0.1, 0.6, 0.65, 0.3][f];
+      p.tilt = [0, -0.3, -0.32, -0.1][f];
+      p.fFx = [10, 26, 26, 18][f];
+      p.fBx = [-14, -16, -16, -12][f];
+      p.hFx = [-10, 30, 32, 16][f];
+      p.hFy = [6, 0, 0, 6][f];
+      p.hFl = [2, -1, -1, 0][f];
+      p.wA = [0.05, 0.0, 0.0, 0.08][f];
+      p.wY = [0.05, 0.0, 0.0, 0.05][f];
+      p.smear = [0, 1, 0.7, 0][f];
+      p.flut = [0.3, -1, -1, -0.3][f];
+      break;
+    case 'SKILL':
+      p.wA = [0.2, -1.4, -1.2, 0.1][f];
+      break;
+    default:
+      break;
+  }
+}
+
+/** 권법: bare bandaged fists — guard stance, jab, cross, then a body-weighted straight. */
+function fistPose(p: HeroPose, clip: HeroClip, f: number): void {
+  switch (clip) {
+    case 'IDLE':
+    case 'WALK':
+      p.hFx = 14;
+      p.hFy = 7 + (clip === 'IDLE' ? p.flut * 0.6 : 0);
+      p.hFl = 1;
+      p.hBx = 9;
+      p.hBy = 8;
+      p.hBl = 5;
+      break;
+    case 'DASH':
+      p.hFx = [10, 8, 8, 12][f];
+      p.hFy = [-2, 0, 0, -2][f];
+      p.hBx = [4, -4, -4, 6][f];
+      p.hBy = [2, 6, 6, 2][f];
+      break;
+    case 'ATK0': // jab with the near fist
+      p.hipX = [0, 5, 5, 2][f];
+      p.lean = [0.1, 0.35, 0.3, 0.15][f];
+      p.fFx = [12, 16, 16, 13][f];
+      p.hFx = [12, 31, 29, 15][f];
+      p.hFy = [7, 6, 6, 7][f];
+      p.hFl = [1, -1, -1, 1][f];
+      p.hBx = [9, 7, 7, 9][f];
+      p.hBy = [8, 8, 8, 8][f];
+      p.hBl = [5, 5, 5, 5][f];
+      p.smear = [0, 1, 0.5, 0][f];
+      p.flut = [0.2, -0.6, -0.7, -0.2][f];
+      break;
+    case 'ATK1': // cross with the far fist, the near one pulled back to the chest
+      p.hipX = [0, 6, 6, 2][f];
+      p.lean = [0.05, 0.45, 0.4, 0.15][f];
+      p.tilt = [0, -0.1, -0.1, 0][f];
+      p.fFx = [12, 17, 17, 13][f];
+      p.hFx = [14, 6, 7, 12][f];
+      p.hFy = [7, 10, 10, 7][f];
+      p.hBx = [9, 32, 30, 11][f];
+      p.hBy = [8, 6, 6, 8][f];
+      p.hBl = [5, 12, 12, 5][f];
+      p.smear = [0, 1, 0.5, 0][f];
+      p.flut = [0.2, -0.7, -0.8, -0.2][f];
+      break;
+    case 'ATK2': // 정권: hips drop, full-body straight with a blood-qi fist
+      p.hipX = [-4, 10, 11, 4][f];
+      p.hipY = -LEG * [0.88, 0.76, 0.76, 0.85][f];
+      p.lean = [-0.15, 0.55, 0.6, 0.25][f];
+      p.tilt = [0.05, -0.25, -0.28, -0.1][f];
+      p.fFx = [10, 24, 24, 16][f];
+      p.fBx = [-12, -16, -16, -12][f];
+      p.hFx = [-4, 33, 33, 16][f];
+      p.hFy = [10, 5, 5, 8][f];
+      p.hFl = [2, -2, -2, 1][f];
+      p.hBx = [10, -6, -6, 6][f];
+      p.hBy = [0, 6, 6, 2][f];
+      p.hBl = [5, 4, 4, 5][f];
+      p.glow = [0.3, 1.4, 1.1, 0.3][f];
+      p.smear = [0, 1, 0.7, 0][f];
+      p.flut = [0.3, -1, -1, -0.3][f];
+      break;
+    case 'SKILL':
+      p.wA = 0.4;
+      break;
+    default:
+      break;
+  }
+}
+
+function basePose(clip: HeroClip, f: number): HeroPose {
   const p = newPose(clip, f);
   switch (clip) {
     case 'IDLE': {
@@ -393,11 +568,13 @@ interface Part {
   draw: () => void;
 }
 
-function makePainter(view: View): Painter {
-  return (ctx, r, pose, fx) => paintHero(ctx, r, pose as HeroPose, view, fx);
+function makePainter(view: View, w: HeroWeaponStyle): Painter {
+  return (ctx, r, pose, fx) => paintHero(ctx, r, pose as HeroPose, view, fx, w);
 }
 
-function paintHero(ctx: CanvasRenderingContext2D, r: Rig, p: HeroPose, v: View, fx: boolean): void {
+function paintHero(ctx: CanvasRenderingContext2D, r: Rig, p: HeroPose, v: View, fx: boolean, w: HeroWeaponStyle): void {
+  const SWORD_LEN = WEAPON_LEN[w];
+  const smearKind = smearOf(w, p.clip as HeroClip);
   const fl = p.flut;
   const back = v.name === 'BACK';
   const P = (o: Pt, lat: number): Pt => proj(v, o, lat);
@@ -423,19 +600,29 @@ function paintHero(ctx: CanvasRenderingContext2D, r: Rig, p: HeroPose, v: View, 
   const tip = P(tip3, tipLat);
 
   if (fx) {
-    // crimson blood-qi haze along the blade, with two thin curls
-    for (let i = 0; i < 3; i++) {
-      const t = (14 + i * 11) / SWORD_LEN;
-      glowDot(ctx, lerp(hF.x, tip.x, t), lerp(hF.y, tip.y, t), 7, '190,30,34', 0.16);
+    if (w !== 'FIST') {
+      // crimson blood-qi haze along the blade, with two thin curls
+      for (let i = 0; i < 3; i++) {
+        const t = Math.min(1, (14 + i * 11) / SWORD_LEN);
+        glowDot(ctx, lerp(hF.x, tip.x, t), lerp(hF.y, tip.y, t), 7, '190,30,34', 0.16);
+      }
+      for (let i = 0; i < 2; i++) {
+        const t = Math.min(1, (20 + i * 14) / SWORD_LEN);
+        const bx = lerp(hF.x, tip.x, t);
+        const by = lerp(hF.y, tip.y, t);
+        const rise = 10 + hash(i + p.f * 3) * 6;
+        taper(ctx, bx, by, bx + windX * (6 + fl * 3), by - rise * 0.5, bx + windX * (2 + fl * 4), by - rise, 1.6, 'rgba(176,26,30,0.3)');
+      }
+    } else {
+      // 권법: blood-qi smouldering round both fists
+      glowDot(ctx, hF.x, hF.y, 8, '190,30,34', 0.2);
+      glowDot(ctx, hB.x, hB.y, 6, '190,30,34', 0.14);
+      if (p.glow > 0 && p.clip === 'ATK2') {
+        glowDot(ctx, hF.x, hF.y, 10 + p.glow * 9, '220,40,30', 0.55 * Math.min(1, p.glow));
+        dot(ctx, hF.x, hF.y, 2 + p.glow, `rgba(255,220,200,${Math.min(1, p.glow * 0.6)})`);
+      }
     }
-    for (let i = 0; i < 2; i++) {
-      const t = (20 + i * 14) / SWORD_LEN;
-      const bx = lerp(hF.x, tip.x, t);
-      const by = lerp(hF.y, tip.y, t);
-      const rise = 10 + hash(i + p.f * 3) * 6;
-      taper(ctx, bx, by, bx + windX * (6 + fl * 3), by - rise * 0.5, bx + windX * (2 + fl * 4), by - rise, 1.6, 'rgba(176,26,30,0.3)');
-    }
-    if (p.smear > 0 && (p.clip === 'ATK0' || p.clip === 'ATK1')) {
+    if (p.smear > 0 && smearKind === 'ARC') {
       // blade-tip arc around the sword shoulder, projected (an ellipse for the flat sweep)
       const N = 16;
       const outer: Pt[] = [];
@@ -463,13 +650,29 @@ function paintHero(ctx: CanvasRenderingContext2D, r: Rig, p: HeroPose, v: View, 
       ctx.stroke();
       ctx.restore();
     }
-    if (p.smear > 0 && p.clip === 'ATK2') {
-      const ex = tip.x + (tip.x - hF.x) * 0.25;
-      const ey = tip.y + (tip.y - hF.y) * 0.25;
-      const sx = hF.x - (tip.x - hF.x) * 0.7;
-      const sy = hF.y - (tip.y - hF.y) * 0.7;
-      taper(ctx, sx, sy, hF.x, hF.y, ex, ey, 7, `rgba(180,24,28,${0.55 * p.smear})`);
-      taper(ctx, (sx + hF.x) * 0.5, (sy + hF.y) * 0.5, hF.x, hF.y, ex, ey, 2.4, `rgba(255,240,230,${0.8 * p.smear})`);
+    if (p.smear > 0 && smearKind === 'THRUST') {
+      // straight streak along the strike: the spear point, or the punching fist (cross = far fist)
+      let hx = hF.x;
+      let hy = hF.y;
+      let ex = tip.x + (tip.x - hF.x) * 0.25;
+      let ey = tip.y + (tip.y - hF.y) * 0.25;
+      if (w === 'FIST') {
+        const fist = p.clip === 'ATK1' ? hB : hF;
+        const sh = p.clip === 'ATK1' ? sB : sF;
+        hx = fist.x;
+        hy = fist.y;
+        const dx = fist.x - sh.x;
+        const dy = fist.y - sh.y;
+        const dl = Math.sqrt(dx * dx + dy * dy) || 1;
+        const reach = p.clip === 'ATK2' ? 26 : 14;
+        ex = fist.x + (dx / dl) * reach;
+        ey = fist.y + (dy / dl) * reach;
+      }
+      const sx = hx - (ex - hx) * 0.7;
+      const sy = hy - (ey - hy) * 0.7;
+      const width = w === 'FIST' ? (p.clip === 'ATK2' ? 9 : 6) : 7;
+      taper(ctx, sx, sy, hx, hy, ex, ey, width, `rgba(180,24,28,${0.55 * p.smear})`);
+      taper(ctx, (sx + hx) * 0.5, (sy + hy) * 0.5, hx, hy, ex, ey, 2.4, `rgba(255,240,230,${0.8 * p.smear})`);
     }
     if (p.clip === 'DASH' && p.smear > 0) {
       // ink speed lines streaming behind along the projected travel axis
@@ -541,11 +744,27 @@ function paintHero(ctx: CanvasRenderingContext2D, r: Rig, p: HeroPose, v: View, 
     const b = A(r.hip, 3, -4, back ? -6 : 5);
     rag(ctx, a, b, 40, windX * (6 + fl * 5), 6, 1100 + p.f, back ? ROBE_D : ROBE);
   };
+  /** 창법: the far hand grips the shaft behind the near hand (elbow bent between). */
+  const spearGrip = (): Pt => {
+    const g3 = pt(r.handF.x - bd.x * SPEAR_GRIP, r.handF.y - bd.y * SPEAR_GRIP);
+    return P(g3, hFl - bd.l * SPEAR_GRIP);
+  };
   const farArm = (): void => {
-    bone(ctx, sB, eB, 8, 7, ROBE_D);
-    bone(ctx, eB, hB, 6.2, 5.2, BANDAGE_D);
-    wraps(ctx, eB, hB, 3.1, 3, INK2);
-    dot(ctx, hB.x, hB.y, 3, SKIN_D);
+    let hand = hB;
+    let elbow = eB;
+    if (w === 'SPEAR' && p.clip !== 'SKILL' && p.clip !== 'HURT') {
+      hand = spearGrip();
+      elbow = pt((sB.x + hand.x) * 0.5, Math.max(sB.y, hand.y) + 5);
+    }
+    bone(ctx, sB, elbow, 8, 7, ROBE_D);
+    bone(ctx, elbow, hand, 6.2, 5.2, BANDAGE_D);
+    wraps(ctx, elbow, hand, 3.1, 3, INK2);
+    if (w === 'FIST') {
+      dot(ctx, hand.x, hand.y, 5, BANDAGE_D);
+      line(ctx, pt(hand.x - 3, hand.y - 1), pt(hand.x + 3, hand.y + 1), 0.9, INK2);
+    } else {
+      dot(ctx, hand.x, hand.y, 3, SKIN_D);
+    }
   };
   const legOf = (hip: Pt, knee: Pt, foot: Pt, lat: number, near: boolean): void => {
     const h = P(hip, lat);
@@ -683,44 +902,93 @@ function paintHero(ctx: CanvasRenderingContext2D, r: Rig, p: HeroPose, v: View, 
     ctx.lineWidth = 2.4;
     for (let i = 1; i < front.length; i++) line(ctx, front[i - 1], front[i], 2.4, HAT);
   };
-  const sword = (): void => {
-    // jian: flat double-edged blade tapering to a point, gilt crossguard, wrapped grip, tasselled pommel
+  /** 대도: broad single-edged blade, swelling toward a clipped tip, ring pommel, red cloth. */
+  const saber = (): void => {
     const at3 = (d: number): Pt => P(pt(r.handF.x + bd.x * d, r.handF.y + bd.y * d), hFl + bd.l * d);
-    const pommel = at3(-9);
-    const gripEnd = at3(-7);
-    const guard = at3(3.5);
+    const pommel = at3(-10);
+    const gripEnd = at3(-8);
+    const guard = at3(3);
     const ax = tip.x - guard.x;
     const ay = tip.y - guard.y;
     const al = Math.sqrt(ax * ax + ay * ay) || 1;
-    // blade width shrinks a little when the blade points at / away from the camera
-    const fore = Math.min(1, al / (SWORD_LEN - 3.5));
+    const fore = Math.min(1, al / (SWORD_LEN - 3));
+    let nx = -ay / al;
+    let ny = ax / al;
+    // the edge faces down/forward: put the swollen back toward the screen's top
+    if (ny > 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const s = 0.6 + 0.4 * fore;
+    const back0 = 2.4 * s;
+    const belly = 5.4 * s;
+    const p1 = pt(guard.x + ax * 0.7, guard.y + ay * 0.7);
+    const p2 = pt(guard.x + ax * 0.92, guard.y + ay * 0.92);
+    taper(ctx, pommel.x, pommel.y, pommel.x + windX * (3 + fl), pommel.y + 5, pommel.x + windX * (6 + fl * 2), pommel.y + 13, 3.2, SASH);
+    poly(
+      ctx,
+      [
+        pt(guard.x + nx * back0, guard.y + ny * back0),
+        pt(p1.x + nx * back0, p1.y + ny * back0),
+        pt(tip.x + nx * 1.2, tip.y + ny * 1.2),
+        pt(p2.x - nx * belly * 0.7, p2.y - ny * belly * 0.7),
+        pt(p1.x - nx * belly, p1.y - ny * belly),
+        pt(guard.x - nx * 2.2 * s, guard.y - ny * 2.2 * s),
+      ],
+      STEEL
+    );
+    // thick back ridge in ink, bright cutting edge
+    line(ctx, pt(guard.x + nx * back0, guard.y + ny * back0), pt(p1.x + nx * back0, p1.y + ny * back0), 1.3, '#4a4744');
+    line(ctx, pt(guard.x - nx * 2 * s + ax * 0.15, guard.y - ny * 2 * s + ay * 0.15), pt(p1.x - nx * belly * 0.9, p1.y - ny * belly * 0.9), 0.9, '#f4efe4');
+    bone(ctx, gripEnd, guard, 3.8, 3.6, INK);
+    ctx.strokeStyle = GUARD;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(pommel.x, pommel.y, 3, 0, TAU);
+    ctx.stroke();
+    // round disc guard
+    dot(ctx, guard.x, guard.y, 4.2 * (0.7 + 0.3 * fore), GUARD);
+    dot(ctx, guard.x, guard.y, 1.4, '#c49a3c');
+  };
+  /** 장창: long wooden shaft gripped two-handed, leaf-shaped head with a red tassel. */
+  const spear = (): void => {
+    const at3 = (d: number): Pt => P(pt(r.handF.x + bd.x * d, r.handF.y + bd.y * d), hFl + bd.l * d);
+    const butt = at3(-SPEAR_BUTT);
+    const neck = at3(SWORD_LEN - 12);
+    bone(ctx, butt, neck, 3, 2.6, WOOD);
+    line(ctx, at3(-SPEAR_BUTT + 2), at3(SWORD_LEN - 14), 0.8, WOOD_L);
+    dot(ctx, butt.x, butt.y, 2, INK);
+    const ax = tip.x - neck.x;
+    const ay = tip.y - neck.y;
+    const al = Math.sqrt(ax * ax + ay * ay) || 1;
     const nx = -ay / al;
     const ny = ax / al;
-    const w0 = 2.6 * (0.6 + 0.4 * fore);
-    const w1 = 1.9 * (0.6 + 0.4 * fore);
-    const sh = pt(guard.x + ax * 0.84, guard.y + ay * 0.84);
-    taper(ctx, pommel.x, pommel.y, pommel.x + windX * (3 + fl), pommel.y + 5, pommel.x + windX * (5 + fl * 2), pommel.y + 12, 2.8, SASH);
-    poly(ctx, [pt(guard.x + nx * w0, guard.y + ny * w0), pt(sh.x + nx * w1, sh.y + ny * w1), tip, pt(sh.x - nx * w1, sh.y - ny * w1), pt(guard.x - nx * w0, guard.y - ny * w0)], STEEL);
-    // dark fuller down the middle, bright edge on one side
-    line(ctx, pt(guard.x + ax * 0.04, guard.y + ay * 0.04), pt(guard.x + ax * 0.8, guard.y + ay * 0.8), 0.9, '#6f6c66');
-    line(ctx, pt(guard.x + ax * 0.1 + nx * w0 * 0.7, guard.y + ay * 0.1 + ny * w0 * 0.7), pt(guard.x + ax * 0.82 + nx * w1 * 0.6, guard.y + ay * 0.82 + ny * w1 * 0.6), 0.8, '#f4efe4');
-    // grip with two cord bands, pommel ring
-    bone(ctx, gripEnd, guard, 3.4, 3.2, INK);
-    const gb1 = at3(-3);
-    const gb2 = at3(0.5);
-    line(ctx, pt(gb1.x + nx * 1.8, gb1.y + ny * 1.8), pt(gb1.x - nx * 1.8, gb1.y - ny * 1.8), 1, SASH_D);
-    line(ctx, pt(gb2.x + nx * 1.8, gb2.y + ny * 1.8), pt(gb2.x - nx * 1.8, gb2.y - ny * 1.8), 1, SASH_D);
-    dot(ctx, pommel.x, pommel.y, 2.3, GUARD);
-    // crossguard: short swept bar
-    const cg = 5.5 * (0.7 + 0.3 * fore);
-    poly(ctx, [pt(guard.x + nx * cg - ax / al, guard.y + ny * cg - ay / al), pt(guard.x + ax / al * 1.6, guard.y + ay / al * 1.6), pt(guard.x - nx * cg - ax / al, guard.y - ny * cg - ay / al), pt(guard.x - ax / al * 1.4, guard.y - ay / al * 1.4)], GUARD);
-    dot(ctx, guard.x, guard.y, 1.3, '#c49a3c');
+    const mid = pt(neck.x + ax * 0.4, neck.y + ay * 0.4);
+    const hw = 3.2 * Math.min(1, 0.5 + al / 16);
+    poly(ctx, [neck, pt(mid.x + nx * hw, mid.y + ny * hw), tip, pt(mid.x - nx * hw, mid.y - ny * hw)], STEEL);
+    line(ctx, neck, tip, 0.8, '#6f6c66');
+    // 홍영 (red horsehair tassel) streaming behind the head
+    for (let i = 0; i < 3; i++) {
+      const o = (i - 1) * 1.6;
+      taper(ctx, neck.x, neck.y, neck.x + windX * (5 + fl * 2) + o, neck.y + 4 + i, neck.x + windX * (9 + fl * 3) + o, neck.y + 9 + i * 2, 2.4, i === 1 ? SASH_D : SASH);
+    }
+    bone(ctx, at3(-1.5), at3(1.5), 3.6, 3.6, GUARD);
+  };
+  const weapon = (): void => {
+    if (w === 'SABER') saber();
+    else if (w === 'SPEAR') spear();
   };
   const nearArm = (): void => {
     bone(ctx, sF, eF, 8.5, 7.5, ROBE_L);
     bone(ctx, eF, hF, 6.6, 5.6, BANDAGE);
     wraps(ctx, eF, hF, 3.2, 3, BANDAGE_D);
-    dot(ctx, hF.x, hF.y, 3.4, SKIN);
+    if (w === 'FIST') {
+      dot(ctx, hF.x, hF.y, 5.6, BANDAGE);
+      line(ctx, pt(hF.x - 3.4, hF.y - 1.2), pt(hF.x + 3.4, hF.y + 1.2), 1, BANDAGE_D);
+      line(ctx, pt(hF.x - 3, hF.y + 1.6), pt(hF.x + 3, hF.y + 2.8), 0.8, BANDAGE_D);
+    } else {
+      dot(ctx, hF.x, hF.y, 3.4, SKIN);
+    }
   };
 
   // ── depth-ordered composition ──
@@ -731,7 +999,7 @@ function paintHero(ctx: CanvasRenderingContext2D, r: Rig, p: HeroPose, v: View, 
     behind.push({ d: -4, draw: scarfTails }, { d: -3, draw: hair }, { d: -2, draw: sashTails }, { d: -1, draw: backCoat });
   }
   behind.push({ d: 0, draw: farArm });
-  if (swordBehind) behind.push({ d: 0.5, draw: sword });
+  if (swordBehind) behind.push({ d: 0.5, draw: weapon });
   behind.push({ d: 1, draw: farLeg }, { d: 2, draw: nearLeg }, { d: 3, draw: frontSkirt });
   for (const part of behind) part.draw();
   torso();
@@ -741,7 +1009,7 @@ function paintHero(ctx: CanvasRenderingContext2D, r: Rig, p: HeroPose, v: View, 
   }
   head();
   if (back) scarfTails();
-  if (!swordBehind) sword();
+  if (!swordBehind) weapon();
   nearArm();
 }
 
@@ -751,7 +1019,7 @@ function paintHero(ctx: CanvasRenderingContext2D, r: Rig, p: HeroPose, v: View, 
  * Paints all hero frames: three view blocks (FRONT, SIDE, BACK) of FRAMES_PER_VIEW frames each,
  * frame i at column i % cols, row i / cols.
  */
-export function buildHeroSheet(): HTMLCanvasElement {
+export function buildHeroSheet(weapon: HeroWeaponStyle): HTMLCanvasElement {
   const { cellW, cellH, footX, footY, cols, frameCount } = HERO_SHEET;
   const sheet = document.createElement('canvas');
   sheet.width = cellW * cols;
@@ -770,12 +1038,12 @@ export function buildHeroSheet(): HTMLCanvasElement {
   const rim = mk();
   const rctx = rim.getContext('2d')!;
   for (let vi = 0; vi < HERO_VIEWS.length; vi++) {
-    const painter = makePainter(VIEWS[HERO_VIEWS[vi]]);
+    const painter = makePainter(VIEWS[HERO_VIEWS[vi]], weapon);
     for (const clip of ORDER) {
       const { start, count } = HERO_CLIPS[clip];
       for (let f = 0; f < count; f++) {
         const idx = vi * FRAMES_PER_VIEW + start + f;
-        const pose = heroPose(clip, f);
+        const pose = heroPose(clip, f, weapon);
         const rig = solve(pose, BUILD);
         cctx.clearRect(0, 0, cellW, cellH);
         compositeFigure(cctx, scratch, sil, painter, rig, pose, footX, footY, 1, 9000 + idx * 17, 1.4);

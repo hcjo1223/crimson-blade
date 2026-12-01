@@ -24,6 +24,8 @@ export interface EnemyDef {
   isBoss?: boolean;
   dashSpeed?: number;
   frontShieldReduction?: number; // e.g., 0.7 for 70% frontal projectile reduction
+  /** Heavy units slide less when hit (1 = normal, 0 = immovable). Bosses use HIT_FEEL_RULES. */
+  knockbackScale?: number;
   isBomber?: boolean;
   isRangedArcher?: boolean;
   isBloodMage?: boolean;
@@ -88,6 +90,7 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     recoverTime: 0.65,
     coinDrop: 7,
     frontShieldReduction: 0.7,
+    knockbackScale: 0.45,
   },
   ENM_BOMBER: {
     id: 'ENM_BOMBER',
