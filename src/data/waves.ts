@@ -10,6 +10,9 @@ export interface WaveDef {
   bossId?: EnemyArchetypeId;
 }
 
+/** Seconds a boss wave keeps running after the boss falls, so its death animation can play out. */
+export const BOSS_DEATH_GRACE = 1.8;
+
 export const WAVE_DEFS: WaveDef[] = [
   {
     wave: 1,
