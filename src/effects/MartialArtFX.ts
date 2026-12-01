@@ -33,13 +33,21 @@ export interface StatusRenderView {
 
 // ── Particle textures ──
 const TEX_GLOW = 0;
-const TEX_LEAF = 1;
-const TEX_SHARD = 2;
-const TEX_SNOW = 3;
-const TEX_INK = 5;
+const TEX_SHARD = 1;
+const TEX_SNOW = 2;
+const TEX_INK = 3;
 
 // ── Burst (area effect) kinds ──
 const B_MUZZLE = 3; // 투사체 발출 섬광
+const MAX_CHAIN_ARCS = 24;
+const CHAIN_ARC_LIFE = 0.22;
+
+/** pixelfx melee arcs per primary weapon, and the native reach each was baked with. */
+const PRIMARY_SLASH: Readonly<Record<string, { key: PixelFxKey; reach: number }>> = {
+  crimson_sword: { key: 'slashCrimson', reach: 82 },
+  heavy_saber: { key: 'slashHeavy', reach: 96 },
+  hidden_dagger: { key: 'thrustSteel', reach: 140 },
+};
 
 /** Projectile skills drawn with pixelfx loops (묵혼검진 keeps its ink sword). */
 const PROJ_PIXEL: Readonly<Partial<Record<MartialFxKind, PixelFxKey>>> = {
@@ -64,7 +72,15 @@ const PROJ_PIXEL_SCALE: Readonly<Partial<Record<MartialFxKind, number>>> = {
   THUNDER_ORB: 0.75,
 };
 /** Hits and synergies are always possible, so they are baked when combat starts. */
-const ALWAYS_PIXEL: readonly PixelFxKey[] = ['hitSpark', 'critHit', 'zapHit'];
+const ALWAYS_PIXEL: readonly PixelFxKey[] = [
+  'hitSpark',
+  'critHit',
+  'zapHit',
+  'slashCrimson',
+  'slashHeavy',
+  'thrustSteel',
+  'spinCounter',
+];
 
 // Visual-only palette (not balance data)
 const INK = 0x1a1817;
@@ -141,6 +157,9 @@ export class MartialArtFX {
 
   /** Scratch buffers for jagged lightning polylines and thunder-orb chaining */
   private readonly boltPts = new Float32Array(32);
+  /** 벽력섬 ★3 chain arcs: x1, y1, x2, y2, age per slot */
+  private readonly chainArcs = new Float32Array(MAX_CHAIN_ARCS * 5);
+  private chainCursor = 0;
   private readonly orbIdx: Int16Array;
 
   private particleCursor = 0;
@@ -159,10 +178,8 @@ export class MartialArtFX {
 
     this.particleTextures = [
       Texture.from(TextureFactory.getGlowCanvas()),
-      Texture.from(TextureFactory.getLeafCanvas()),
       Texture.from(TextureFactory.getShardCanvas()),
       Texture.from(TextureFactory.getSnowflakeCanvas()),
-      Texture.from(TextureFactory.getPetalCanvas()),
       Texture.from(TextureFactory.getInkDropCanvas()),
     ];
 
@@ -262,7 +279,9 @@ export class MartialArtFX {
       if (pk) this.pixel.get(pk);
       if (k === 'FLAME_LOTUS') this.pixel.get('fireRing');
       if (k === 'WHIRLWIND') this.pixel.get('tornado');
-      if (k === 'FROST_NOVA') this.pixel.get('frostNova');
+      if (k === 'FROST_NOVA') this.pixel.prepare(['frostNova', 'iceRoot']);
+      if (k === 'ICE_NEEDLE') this.pixel.get('freeze');
+      if (k === 'THUNDER_ORB') this.pixel.get('plasmaBlast');
     }
     if (has('BURN') && has('WIND')) this.pixel.prepare(['fireTornado', 'fireRing']);
     if (has('CHILL') && has('THUNDER')) this.pixel.get('iceShatter');
@@ -280,47 +299,34 @@ export class MartialArtFX {
     radius: number,
     star: number,
     color: number,
-    accent: number
+    accent: number,
+    duration = 0,
+    isEcho = false
   ): void {
     const big = star === 3;
     switch (fx) {
       case 'FLAME_LOTUS': {
-        // pixelfx fire ring racing out along the floor to the skill's radius
-        this.pixel.play('fireRing', x, y, radius / 92, big ? 0.95 : 0.8, 0, false, false, 0, 0, true);
+        // pixelfx fire ring racing out along the floor to the skill's radius (★3: a second ring follows)
+        this.pixel.play('fireRing', x, y, (radius / 92) * (isEcho ? 1.12 : 1), big ? 0.95 : 0.8, 0, false, false, 0, 0, true);
+        if (isEcho) return;
         break;
       }
 
       case 'WHIRLWIND': {
         // pixelfx tornado riding on the hero, with the ink leaves still orbiting it
-        this.pixel.play('tornado', x, y + 6, (radius * 1.3) / 151, big ? 0.95 : 0.8, 0, false, true, this.playerX, this.playerY);
-        const leaves = big ? 18 : 11;
-        for (let i = 0; i < leaves; i++) {
-          const p = this.emit(
-            TEX_LEAF,
-            x,
-            y,
-            0,
-            0,
-            0.6 + Math.random() * 0.35,
-            0.7 + Math.random() * 0.4,
-            0.4,
-            i % 3 === 0 ? accent : color,
-            0.95,
-            1,
-            0,
-            8
-          );
-          if (p) {
-            p.mode = 1;
-            p.cx = x;
-            p.cy = y;
-            p.orbitR = radius * (0.3 + Math.random() * 0.5);
-            p.orbitA = Math.random() * TAU;
-            p.orbitW = 8 + Math.random() * 4;
-            p.orbitGrow = radius * 0.5;
-            p.followPlayer = true;
-          }
-        }
+        // lasts as long as the whirl keeps hitting; ★3 is the big typhoon
+        this.pixel.play(
+          'tornado',
+          x,
+          y + 6,
+          (radius * (big ? 1.9 : 1.6)) / 151,
+          Math.max(0.7, duration),
+          0,
+          false,
+          true,
+          this.playerX,
+          this.playerY
+        );
         break;
       }
 
@@ -338,9 +344,7 @@ export class MartialArtFX {
         const tex =
           fx === 'FIREBALL'
             ? TEX_GLOW
-            : fx === 'WIND_CRESCENT'
-              ? TEX_LEAF
-              : fx === 'ICE_NEEDLE'
+            : fx === 'ICE_NEEDLE'
                 ? TEX_SNOW
                 : fx === 'INK_SWORD'
                   ? TEX_INK
@@ -364,6 +368,54 @@ export class MartialArtFX {
             (Math.random() - 0.5) * 8
           );
         }
+        break;
+      }
+    }
+  }
+
+  /**
+   * Primary weapon swing / just-dodge counter as a pixelfx melee arc, turned to face `angle`.
+   * Returns false for kinds without one (the overdrive aura keeps its brush trail).
+   */
+  public spawnSlash(kind: 'PRIMARY' | 'COUNTER' | 'AURA', weaponId: string, x: number, y: number, angle: number, radius: number): boolean {
+    if (kind === 'COUNTER') {
+      this.pixel.play('spinCounter', x, y, radius / 62, 0.42, 0, false, true, this.playerX, this.playerY);
+      return true;
+    }
+    if (kind !== 'PRIMARY') return false;
+    const s = PRIMARY_SLASH[weaponId] ?? PRIMARY_SLASH.crimson_sword;
+    const fx = this.pixel.get(s.key);
+    // facing left, mirror the swing instead of turning it upside down
+    const left = Math.cos(angle) < 0;
+    const rot = left ? angle - Math.PI + fx.aimAngle : angle - fx.aimAngle;
+    this.pixel.play(s.key, x, y, radius / s.reach, 0.3, rot, left);
+    return true;
+  }
+
+  /** ★3 side effects: freeze, root, chain lightning, orb blast. */
+  public spawnEffect(kind: 'FREEZE' | 'ROOT' | 'CHAIN' | 'ORB_BLAST', x: number, y: number, x2: number, y2: number, radius: number): void {
+    switch (kind) {
+      case 'FREEZE':
+        // an ice block crystallising round the target, standing on its feet
+        this.pixel.play('freeze', x, y + radius * 0.8, (radius / 15) * 0.55, 0.8);
+        break;
+      case 'ROOT':
+        this.pixel.play('iceRoot', x - radius * 1.1, y + radius * 0.8, radius / 22, 0.9, 0, false, false, 0, 0, true);
+        break;
+      case 'ORB_BLAST': {
+        const fx = this.pixel.get('plasmaBlast');
+        this.pixel.play('plasmaBlast', x, y, (radius * 2.2) / fx.width, 0.45);
+        break;
+      }
+      case 'CHAIN': {
+        const k = this.chainCursor * 5;
+        this.chainCursor = (this.chainCursor + 1) % MAX_CHAIN_ARCS;
+        this.chainArcs[k] = x;
+        this.chainArcs[k + 1] = y;
+        this.chainArcs[k + 2] = x2;
+        this.chainArcs[k + 3] = y2;
+        this.chainArcs[k + 4] = 0.0001;
+        this.pixel.play('zapHit', x2, y2, 0.5, 0.3);
         break;
       }
     }
@@ -453,25 +505,6 @@ export class MartialArtFX {
         this.sparkBurst(x, y, 7, Math.random() < 0.5 ? THUNDER_WHITE : THUNDER_VIOLET);
         break;
       case 'WIND':
-        for (let i = 0; i < 3; i++) {
-          const a = angle + (Math.random() - 0.5) * 1.2;
-          const sp = 140 + Math.random() * 120;
-          this.emit(
-            TEX_LEAF,
-            x,
-            y,
-            Math.cos(a) * sp,
-            Math.sin(a) * sp,
-            0.35 + Math.random() * 0.2,
-            0.7,
-            0.35,
-            i === 0 ? 0xcfe8d4 : 0x3b7a57,
-            0.95,
-            0.9,
-            0,
-            (Math.random() - 0.5) * 14
-          );
-        }
         break;
       default:
         break;
@@ -499,6 +532,7 @@ export class MartialArtFX {
       this.projSprites[i].visible = false;
     }
     this.pixel.clear();
+    this.chainArcs.fill(0);
     this.trailGfx.clear();
   }
 
@@ -519,6 +553,7 @@ export class MartialArtFX {
     g.clear();
 
     this.updateProjectiles(projectiles);
+    this.updateChainArcs(dt);
     this.updateStatusAmbience(dt, enemies);
     this.updateBursts(dt);
     this.updateParticles(dt);
@@ -637,6 +672,39 @@ export class MartialArtFX {
         this.strokePolyline(pts, segs, 1.6, pa.accentColor, 0.9);
         links++;
       }
+    }
+  }
+
+  /** 벽력섬 ★3 chain: jagged violet bolts between hopped targets, re-jittered each frame, fading fast. */
+  private updateChainArcs(dt: number): void {
+    const a = this.chainArcs;
+    for (let i = 0; i < MAX_CHAIN_ARCS; i++) {
+      const k = i * 5;
+      if (a[k + 4] <= 0) continue;
+      a[k + 4] += dt;
+      const life = a[k + 4];
+      if (life >= CHAIN_ARC_LIFE) {
+        a[k + 4] = 0;
+        continue;
+      }
+      const fade = 1 - life / CHAIN_ARC_LIFE;
+      const x0 = a[k];
+      const y0 = a[k + 1];
+      const dx = a[k + 2] - x0;
+      const dy = a[k + 3] - y0;
+      const d = Math.sqrt(dx * dx + dy * dy) || 1;
+      const nx = -dy / d;
+      const ny = dx / d;
+      const pts = this.boltPts;
+      const segs = 7;
+      for (let sgi = 0; sgi <= segs; sgi++) {
+        const f = sgi / segs;
+        const jit = sgi === 0 || sgi === segs ? 0 : (Math.random() - 0.5) * 22;
+        pts[sgi * 2] = x0 + dx * f + nx * jit;
+        pts[sgi * 2 + 1] = y0 + dy * f + ny * jit;
+      }
+      this.strokePolyline(pts, segs, 7, 0x7b4b94, 0.4 * fade);
+      this.strokePolyline(pts, segs, 2, THUNDER_WHITE, 0.95 * fade);
     }
   }
 

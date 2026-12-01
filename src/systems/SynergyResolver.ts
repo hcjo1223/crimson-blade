@@ -1,4 +1,4 @@
-import { ElementType, SYNERGY_RULES, SynergyRule } from '@/data/martialArts';
+import { COMBAT_RULES, ElementType, SYNERGY_RULES, SynergyRule } from '@/data/martialArts';
 import { Collision } from '@/core/Collision';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
 import { EnemyAI, EnemyInstance } from './EnemyAI';
@@ -38,7 +38,7 @@ export class SynergyResolver {
     // Applying base status effects (BURN or CHILL)
     if (incomingElement === 'BURN' || incomingElement === 'CHILL') {
       target.statusEffect = incomingElement;
-      target.statusTimer = 4.5;
+      target.statusTimer = COMBAT_RULES.statusDuration;
       return;
     }
 
@@ -82,8 +82,12 @@ export class SynergyResolver {
                 )
               ) {
                 neighbor.hp -= baseSynergyDmg;
-                neighbor.statusEffect = 'BURN';
-                neighbor.statusTimer = 4.5;
+                // spread 내상 to the others only: re-burning the detonated target would let every
+                // following wind hit set off another blast (an endless chain)
+                if (neighbor.index !== target.index) {
+                  neighbor.statusEffect = 'BURN';
+                  neighbor.statusTimer = COMBAT_RULES.statusDuration;
+                }
                 neighbor.hitFlashTimer = 0.14;
                 if (neighbor.hp <= 0) {
                   neighbor.active = false;
@@ -116,7 +120,10 @@ export class SynergyResolver {
                     ? baseSynergyDmg + hpPercentBonus
                     : baseSynergyDmg;
                 neighbor.hp -= dmg;
-                neighbor.stunTimer = 1.2;
+                const stun = neighbor.def.isBoss
+                  ? COMBAT_RULES.shatterStun * COMBAT_RULES.bossCcMultiplier
+                  : COMBAT_RULES.shatterStun;
+                neighbor.stunTimer = Math.max(neighbor.stunTimer, stun);
                 neighbor.hitFlashTimer = 0.16;
                 if (neighbor.hp <= 0) {
                   neighbor.active = false;

@@ -33,6 +33,58 @@ export const LIGHTFOOT_DASH = {
   minCooldown: 0.2,
 };
 
+/** Crowd control & critical hits (data-driven so balance passes stay in one place). */
+export const COMBAT_RULES = {
+  /** Critical hits (primary weapon and auxiliary martial arts) deal this multiple. */
+  critMultiplier: 1.8,
+  /** Bosses only feel this fraction of any stun / freeze / root, so they can't be locked down. */
+  bossCcMultiplier: 0.25,
+  /** 빙뢰파쇄 stun on every enemy in the blast. */
+  shatterStun: 1.2,
+  /** Status (내상·결빙) duration applied by fire / ice hits. */
+  statusDuration: 4.5,
+};
+
+/**
+ * ★3 초식 진화 (and a few always-on traits) per auxiliary martial art. Anything left out uses the
+ * generic star scaling in WeaponSystem (damage ×1.45/×2.25, range ×1.15/×1.38, +1/+3 projectiles,
+ * pierce 1/2/4, cooldown ÷1.15/÷1.35).
+ */
+export interface SkillEvolution {
+  /** Pierce at ★1 (★2 adds one). */
+  basePierce?: number;
+  /** Pierce at ★3; 99 = passes through everything. */
+  pierce3?: number;
+  /** Total projectiles at ★3 (instead of count + 3). */
+  count3?: number;
+  /** ★3 fires its projectiles one after another down the same line, this many seconds apart. */
+  volleyGap3?: number;
+  /** Projectile radius at ★3 (instead of 13). */
+  radius3?: number;
+  /** Projectiles fan out evenly all around the hero instead of in a narrow spread. */
+  radial?: boolean;
+  /** Burst skills: damage ticks per cast (★1/★2) and at ★3, `tickInterval` seconds apart, following the hero. */
+  ticks?: number;
+  ticks3?: number;
+  tickInterval?: number;
+  /** ★3 pushes enemies outward this many px per hit. */
+  knockback3?: number;
+  /** ★3 burst repeats once more after this many seconds (a second wave). */
+  echoDelay3?: number;
+  /** ★3 hits freeze (stun) the target for this long. */
+  freeze3?: number;
+  /** ★3 hits root the target (no movement, can still attack) for this long. */
+  root3?: number;
+  /** ★3 hits chain lightning to this many nearby enemies… */
+  chain3?: number;
+  /** …within this range, for this fraction of the damage. */
+  chainRange?: number;
+  chainDamage?: number;
+  /** ★3 projectiles burst when they end (spent or out of range): radius and damage fraction. */
+  blastRadius3?: number;
+  blastDamage3?: number;
+}
+
 export interface PrimaryWeaponDef {
   id: string;
   name: string;
@@ -62,6 +114,7 @@ export interface AuxiliarySkillDef {
   accentColor: number;
   fx: MartialFxKind;
   cost: number;
+  evo?: SkillEvolution;
 }
 
 export const PRIMARY_WEAPONS: Record<string, PrimaryWeaponDef> = {
@@ -117,6 +170,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     accentColor: 0xffb347,
     fx: 'FIREBALL',
     cost: 30,
+    evo: { count3: 3, volleyGap3: 0.14, radius3: 17, pierce3: 99 },
   },
   {
     id: 'fire_lotus',
@@ -126,7 +180,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     description: '주변에 폭발하는 붉은 연꽃 화염을 피워 내상(內傷)을 부여합니다.',
     evolutionDesc: '★3 초식 진화: 반경이 40% 확대되고 이중 홍련 화염진이 연속 폭발합니다.',
     cooldown: 2.5,
-    damage: 75,
+    damage: 100,
     range: 185,
     projectileSpeed: 0,
     count: 1,
@@ -134,6 +188,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     accentColor: 0xff7b3a,
     fx: 'FLAME_LOTUS',
     cost: 40,
+    evo: { echoDelay3: 0.35 },
   },
   {
     id: 'wind_blade',
@@ -151,23 +206,25 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     accentColor: 0xcfe8d4,
     fx: 'WIND_CRESCENT',
     cost: 30,
+    evo: { basePierce: 2, pierce3: 99 },
   },
   {
     id: 'wind_vortex',
     name: '회풍낙엽',
     hanja: '廻風落葉',
     element: 'WIND',
-    description: '몸 주위를 휘감는 선풍을 일으켜 접근하는 적을 베어냅니다.',
-    evolutionDesc: '★3 초식 진화: 거대한 태풍 검강이 주변 적을 밀어내고 난도질합니다.',
+    description: '몸 주위를 휘감는 선풍을 잠시 일으켜 접근하는 적을 연속으로 베어냅니다.',
+    evolutionDesc: '★3 초식 진화: 거대한 태풍 검강이 오래 머물며 주변 적을 밀어내고 난도질합니다.',
     cooldown: 2.1,
-    damage: 46,
-    range: 155,
+    damage: 30,
+    range: 165,
     projectileSpeed: 0,
-    count: 2,
+    count: 1,
     color: 0x2e5a44,
     accentColor: 0x9cc79f,
     fx: 'WHIRLWIND',
     cost: 35,
+    evo: { ticks: 3, ticks3: 6, tickInterval: 0.2, knockback3: 26 },
   },
   {
     id: 'ice_needle',
@@ -175,7 +232,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     hanja: '氷魄銀針',
     element: 'CHILL',
     description: '차갑게 얼어붙는 은침을 흩뿌려 결빙(結氷) 둔화를 부여합니다.',
-    evolutionDesc: '★3 초식 진화: 6발의 만년한빙 침이 적들을 꿰뚫으며 즉시 동결시킵니다.',
+    evolutionDesc: '★3 초식 진화: 6발의 만년한빙 침이 적들을 꿰뚫으며 맞은 적을 즉시 동결시킵니다.',
     cooldown: 1.45,
     damage: 30,
     range: 360,
@@ -185,6 +242,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     accentColor: 0xdff1ff,
     fx: 'ICE_NEEDLE',
     cost: 30,
+    evo: { count3: 6, freeze3: 0.8 },
   },
   {
     id: 'ice_prison',
@@ -192,9 +250,9 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     hanja: '玄氷眞氣',
     element: 'CHILL',
     description: '한기를 폭발시켜 주변 적들을 결빙(結氷) 상태로 만듭니다.',
-    evolutionDesc: '★3 초식 진화: 극한의 한빙 영역이 넓게 퍼지며 적의 발을 묶습니다.',
+    evolutionDesc: '★3 초식 진화: 극한의 한빙 영역이 넓게 퍼지며 적의 발을 묶어 움직이지 못하게 합니다.',
     cooldown: 2.8,
-    damage: 58,
+    damage: 78,
     range: 175,
     projectileSpeed: 0,
     count: 1,
@@ -202,6 +260,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     accentColor: 0xc9e6ff,
     fx: 'FROST_NOVA',
     cost: 40,
+    evo: { root3: 1.6 },
   },
   {
     id: 'lightning_step',
@@ -209,7 +268,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     hanja: '霹靂閃',
     element: 'THUNDER',
     description: '적에게 뇌전(雷電)을 날려 빙뢰파쇄·뇌화폭렬을 일으킵니다.',
-    evolutionDesc: '★3 초식 진화: 천둥 벼락이 다수의 적을 연쇄 관통하며 감전시킵니다.',
+    evolutionDesc: '★3 초식 진화: 적중한 벼락이 주변 적 3명에게 연쇄로 튀어 감전시킵니다.',
     cooldown: 1.7,
     damage: 54,
     range: 400,
@@ -219,6 +278,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     accentColor: 0xf1e4ff,
     fx: 'LIGHTNING_BOLT',
     cost: 35,
+    evo: { chain3: 3, chainRange: 170, chainDamage: 0.7 },
   },
   {
     id: 'lightning_chain',
@@ -226,7 +286,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     hanja: '雷電連環',
     element: 'THUNDER',
     description: '다수의 적을 관통하며 흐르는 자색 뇌전 검기를 방출합니다.',
-    evolutionDesc: '★3 초식 진화: 4줄기 자하뇌전이 전장을 가로지르며 폭렬합니다.',
+    evolutionDesc: '★3 초식 진화: 4줄기 자하뇌전이 전장을 가로지른 끝에서 폭렬합니다.',
     cooldown: 2.3,
     damage: 50,
     range: 410,
@@ -236,14 +296,15 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     accentColor: 0xe7d4ff,
     fx: 'THUNDER_ORB',
     cost: 40,
+    evo: { basePierce: 2, count3: 4, blastRadius3: 90, blastDamage3: 0.6 },
   },
   {
     id: 'ink_shadow',
     name: '묵혼검진',
     hanja: '墨魂劍陣',
     element: 'NONE',
-    description: '순수한 먹물 어검을 소환하여 사방의 적을 꿰뚫습니다.',
-    evolutionDesc: '★3 초식 진화: 6자루의 묵혼신검이 전방위 적을 끝까지 관통합니다.',
+    description: '순수한 먹물 어검을 사방으로 날려 주위의 적을 꿰뚫습니다.',
+    evolutionDesc: '★3 초식 진화: 6자루의 묵혼신검이 전방위로 날아 적을 끝까지 관통합니다.',
     cooldown: 1.9,
     damage: 64,
     range: 380,
@@ -253,6 +314,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     accentColor: 0xb81d13,
     fx: 'INK_SWORD',
     cost: 45,
+    evo: { radial: true, pierce3: 99 },
   },
 ];
 

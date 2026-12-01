@@ -7,6 +7,7 @@ import { PlayerController } from '@/systems/PlayerController';
 import { EnemyAI } from '@/systems/EnemyAI';
 import {
   HitVisualEvent,
+  EffectVisualEvent,
   SkillCastVisualEvent,
   SlashVisualEvent,
   WeaponSystem,
@@ -264,19 +265,18 @@ export const App: React.FC = () => {
           } else {
             swordsmanAnimator.triggerSlash(ev.angle);
           }
-          swordTrail.spawnSlash(
-            ev.x,
-            ev.y,
-            ev.angle,
-            ev.radius,
-            ev.arcAngle,
-            ev.color,
-            ev.duration
-          );
+          // weapon swings and the counter are pixelfx arcs; the overdrive aura keeps its brush trail
+          if (!martialFx.spawnSlash(ev.kind, ev.weaponId, ev.x, ev.y, ev.angle, ev.radius)) {
+            swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius, ev.arcAngle, ev.color, ev.duration);
+          }
+        };
+
+        const handleEffectVisual = (ev: EffectVisualEvent) => {
+          martialFx.spawnEffect(ev.kind, ev.x, ev.y, ev.x2, ev.y2, ev.radius);
         };
 
         const handleSkillCast = (ev: SkillCastVisualEvent) => {
-          if (ev.isBurst) {
+          if (ev.isBurst && !ev.isEcho) {
             SoundSynth.playSlash();
             swordsmanAnimator.triggerSkillCast();
           }
@@ -288,7 +288,9 @@ export const App: React.FC = () => {
             ev.radius,
             ev.star,
             ev.color,
-            ev.accentColor
+            ev.accentColor,
+            ev.duration,
+            ev.isEcho
           );
         };
 
@@ -355,7 +357,8 @@ export const App: React.FC = () => {
           handleEnemyKilled,
           handleHeavyHitStop,
           handleSynergyTriggered,
-          handleSkillCast
+          handleSkillCast,
+          handleEffectVisual
         );
 
         enemyAI.update(

@@ -23,7 +23,14 @@ export type PixelFxKey =
   | 'blizzard'
   | 'zapHit'
   | 'hitSpark'
-  | 'critHit';
+  | 'critHit'
+  | 'slashCrimson'
+  | 'slashHeavy'
+  | 'thrustSteel'
+  | 'spinCounter'
+  | 'freeze'
+  | 'iceRoot'
+  | 'plasmaBlast';
 
 interface BakeSpec {
   key: PixelFxKey;
@@ -38,6 +45,13 @@ interface BakeSpec {
   light: number;
   /** Anchor on the centre of the drawn pixels instead of the effect's origin (hits, floating orbs). */
   centre?: boolean;
+  /** Bake into a frame of this size with the origin here (when bigger options need more room). */
+  size?: [number, number];
+  origin?: [number, number];
+  /** Rotation pivot, as an offset from the origin (melee arcs turn around the swing's centre). */
+  pivot?: [number, number];
+  /** Measure which way the drawn pixels lie from the pivot (so a swing can be turned to face its target). */
+  aim?: boolean;
 }
 
 export interface BakedFx {
@@ -48,6 +62,8 @@ export interface BakedFx {
   anchorY: number;
   /** Frame width in native pixels (for sizing against gameplay radii). */
   width: number;
+  /** Direction (radians) the drawn pixels lie in from the pivot; subtract it to face a target. */
+  aimAngle: number;
 }
 
 const SPECS: readonly BakeSpec[] = [
@@ -70,6 +86,66 @@ const SPECS: readonly BakeSpec[] = [
   { key: 'zapHit', mod: pfx.zapHit, opts: { palette: pfx.PAL.arcane }, t0: 0.03, t1: 0.6, fps: 24, light: 0.5, centre: true },
   { key: 'hitSpark', mod: pfx.hitSpark, t0: 0, t1: 0.45, fps: 30, light: 0.5, centre: true },
   { key: 'critHit', mod: pfx.critHit, t0: 0, t1: 0.55, fps: 24, light: 0.5, centre: true },
+  // primary weapons & counter (melee arcs grown to the weapons' reach)
+  {
+    key: 'slashCrimson',
+    mod: pfx.swordSlash,
+    opts: { palette: pfx.PAL.blood, radius: 78 },
+    size: [250, 200],
+    origin: [96, 156],
+    pivot: [6, -26],
+    aim: true,
+    t0: 0,
+    t1: 0.5,
+    fps: 30,
+    light: 0.45,
+  },
+  {
+    key: 'slashHeavy',
+    mod: pfx.swordSlash,
+    opts: {
+      palette: ['#0a0808', '#1a1817', '#3a2422', '#6a1a18', '#a3241a', '#e0481c', '#ffd0a0'],
+      radius: 92,
+      seed: 7,
+    },
+    size: [280, 220],
+    origin: [106, 172],
+    pivot: [6, -26],
+    aim: true,
+    t0: 0,
+    t1: 0.55,
+    fps: 30,
+    light: 0.4,
+  },
+  {
+    key: 'thrustSteel',
+    mod: pfx.thrust,
+    opts: { palette: pfx.PAL.ice, reach: 128 },
+    size: [230, 80],
+    origin: [24, 62],
+    pivot: [9, -20],
+    aim: true,
+    t0: 0,
+    t1: 0.45,
+    fps: 30,
+    light: 0.45,
+  },
+  {
+    key: 'spinCounter',
+    mod: pfx.spinSlash,
+    opts: { palette: pfx.PAL.gold, radius: 62 },
+    size: [220, 110],
+    origin: [110, 88],
+    pivot: [0, -17],
+    t0: 0,
+    t1: 0.6,
+    fps: 30,
+    light: 0.45,
+  },
+  // ★3 evolutions
+  { key: 'freeze', mod: pfx.freeze, t0: 0.35, t1: 1.6, fps: 14, light: 0.4 },
+  { key: 'iceRoot', mod: pfx.iceSpikes, opts: { reach: 44, height: 30 }, t0: 0.15, t1: 1.4, fps: 14, light: 0.4 },
+  { key: 'plasmaBlast', mod: pfx.plasmaExplosion, opts: { accent: pfx.PAL.arcane.slice(0, 5), palette: pfx.PAL.arcane }, t0: 0.03, t1: 0.75, fps: 20, light: 0.45, centre: true },
 ];
 
 const SIM_STEP = 1 / 60;
@@ -223,8 +299,8 @@ export class PixelFxBank {
 
   private static bake(spec: BakeSpec): { fx: BakedFx; pixels: number } {
     const meta = spec.mod.meta;
-    const [w, h] = meta.size;
-    const [ox, oy] = meta.origin;
+    const [w, h] = spec.size ?? meta.size;
+    const [ox, oy] = spec.origin ?? meta.origin;
     const frame = pfx.createFrame(w, h);
     const inst = pfx.createFx(spec.mod, { ...(spec.opts ?? {}), x: ox, y: oy, actor: false });
     const D = meta.duration;
@@ -250,6 +326,10 @@ export class PixelFxBank {
     let minY = h;
     let maxX = -1;
     let maxY = -1;
+    const px = ox + (spec.pivot?.[0] ?? 0);
+    const py = oy + (spec.pivot?.[1] ?? 0);
+    let sumX = 0;
+    let sumY = 0;
     for (let i = 0; i < count; i++) {
       pfx.clearFrame(frame);
       inst.draw(frame);
@@ -258,7 +338,12 @@ export class PixelFxBank {
       const d = img.data;
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
-          if (d[(y * w + x) * 4 + 3] > 8) {
+          const a = d[(y * w + x) * 4 + 3];
+          if (a > 8) {
+            if (spec.aim) {
+              sumX += (x - px) * a;
+              sumY += (y - py) * a;
+            }
             if (x < minX) minX = x;
             if (x > maxX) maxX = x;
             if (y < minY) minY = y;
@@ -302,10 +387,10 @@ export class PixelFxBank {
         new Texture({ source, frame: new Rectangle((i % cols) * cw, Math.floor(i / cols) * ch, cw, ch) })
       );
     }
-    const ax = spec.centre ? 0.5 : (ox - minX) / cw;
-    const ay = spec.centre ? 0.5 : (oy - minY) / ch;
+    const ax = spec.centre ? 0.5 : (px - minX) / cw;
+    const ay = spec.centre ? 0.5 : (py - minY) / ch;
     return {
-      fx: { frames, fps: spec.fps, loop, anchorX: ax, anchorY: ay, width: cw },
+      fx: { frames, fps: spec.fps, loop, anchorX: ax, anchorY: ay, width: cw, aimAngle: spec.aim ? Math.atan2(sumY, sumX) : 0 },
       pixels: atlas.width * atlas.height,
     };
   }

@@ -84,7 +84,7 @@ export const AUGMENT_POOL: AugmentDef[] = [
     id: 'aug_mind_eye',
     name: '심안개안',
     hanja: '心眼開眼',
-    description: '치명타 확률이 +15% 증가합니다 (치명타 시 1.8배 피해).',
+    description: '주무기·보조 무공의 치명타 확률이 +15% 증가합니다 (치명타 시 1.8배 피해).',
     statKey: 'critChance',
     value: 0.15,
     maxStacks: 2,
