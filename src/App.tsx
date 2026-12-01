@@ -356,6 +356,7 @@ export const App: React.FC = () => {
           },
           () => {
             SoundSynth.playHit(false);
+            swordsmanAnimator.triggerHurt();
             gameLoop?.triggerHitStop(0.04);
             triggerCameraShake(0.2, 8);
             inkPool.spawnBurst(player.x, player.y, 0xb81d13, 14, 0, Math.PI * 2, 90, 250, true);
