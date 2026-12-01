@@ -41,6 +41,23 @@ export class SoundSynth {
     } catch {}
   }
 
+  private static lastFinisherAt = 0;
+
+  /**
+   * 마무리 일격 (3rd swing of the 연타): deep thud with a metallic tail.
+   * Throttled so a finisher that hits many enemies plays one impact, not a pile-up.
+   */
+  public static playFinisher(): void {
+    if (this.muted) return;
+    const now = performance.now();
+    if (now - this.lastFinisherAt < 70) return;
+    this.lastFinisherAt = now;
+    try {
+      zzfx(...[0.7, 0.04, 95, 0.005, 0.07, 0.22, 3, 2.8, -4, 0, 0, 0, 0, 1.2, 0, 0.35, 0.02, 0.9, 0.03]);
+      zzfx(...[0.25, 0.05, 620, 0.005, 0.03, 0.12, 2, 1.6, -10, 0, 0, 0, 0, 0.3, 0, 0, 0, 0.6, 0.02]);
+    } catch {}
+  }
+
   /**
    * Lightfoot dash / 경공(대시) wind whoosh
    */

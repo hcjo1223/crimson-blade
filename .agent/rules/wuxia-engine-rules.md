@@ -1,4 +1,4 @@
-# 혈검행 (血劍行: Ink & Blade) - Wuxia Engine Rules
+# 무명검록 (無名劍錄) - Wuxia Engine Rules
 
 ## 1. 아키텍처 분리 원칙
 - **Core & Systems (`src/core/`, `src/systems/`)**: 순수 TypeScript로 작성하며 React 컴포넌트에 직접 의존하지 않습니다.

@@ -18,7 +18,7 @@ import { InkParticlePool } from '@/effects/InkParticlePool';
 import { SwordTrail } from '@/effects/SwordTrail';
 import { MartialArtFX } from '@/effects/MartialArtFX';
 import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
-import { AUXILIARY_SKILLS } from '@/data/martialArts';
+import { AUXILIARY_SKILLS, DEFAULT_PRIMARY_WEAPON, PRIMARY_WEAPONS } from '@/data/martialArts';
 import type { ElementType, MartialFxKind } from '@/data/martialArts';
 import { BossAnimator } from '@/effects/BossAnimator';
 import { EnemyAnimator } from '@/effects/EnemyAnimator';
@@ -159,6 +159,10 @@ export const App: React.FC = () => {
 
       const onUpdate = (dt: number) => {
         const store = useGameStore.getState();
+        // Repaint the hero when the primary weapon changes (no-op otherwise). Picking happens on the
+        // title / tavern screens, so the one-off repaint never lands mid-fight.
+        const weaponDef = PRIMARY_WEAPONS[store.primaryWeaponId] || PRIMARY_WEAPONS[DEFAULT_PRIMARY_WEAPON];
+        swordsmanAnimator.setWeapon(weaponDef.heroStyle);
         if (store.phase !== 'COMBAT' || store.paused) {
           // Outside combat (tavern, title, result): force a full arena reload when combat resumes,
           // so a restart into the same chapter number still resets the field.
@@ -300,18 +304,26 @@ export const App: React.FC = () => {
         };
 
         const handleHitVisual = (ev: HitVisualEvent) => {
-          SoundSynth.playHit(ev.isCrit);
-          martialFx.spawnHit(ev.x, ev.y, ev.angle, ev.element, ev.isCrit);
+          if (ev.isFinisher) {
+            SoundSynth.playFinisher();
+          } else {
+            SoundSynth.playHit(ev.isCrit);
+          }
+          martialFx.spawnHit(ev.x, ev.y, ev.angle, ev.element, ev.isCrit || ev.isFinisher);
           inkPool.spawnBurst(ev.x, ev.y, 0xb81d13, 6, ev.angle, Math.PI * 0.55, 80, 260, true);
           inkPool.spawnBurst(ev.x, ev.y, 0x1a1817, 4, ev.angle, Math.PI * 0.7, 60, 200, true);
+          if (ev.isFinisher) {
+            // 마무리 일격: a long blood spray along the push direction
+            inkPool.spawnBurst(ev.x, ev.y, 0xb81d13, 10, ev.angle, Math.PI * 0.35, 180, 420, true);
+          }
           if (ev.isKill) {
             inkPool.spawnBurst(ev.x, ev.y, 0xb81d13, 14, ev.angle, Math.PI, 100, 340, true);
           }
         };
 
-        const handleHeavyHitStop = (duration: number) => {
+        const handleHeavyHitStop = (duration: number, shakeDuration: number, shakeIntensity: number) => {
           gameLoop?.triggerHitStop(duration);
-          triggerCameraShake(0.12, 5);
+          if (shakeDuration > 0) triggerCameraShake(shakeDuration, shakeIntensity);
         };
 
         const handleSynergyTriggered = (ev: SynergyBurstEvent) => {
@@ -630,9 +642,9 @@ export const App: React.FC = () => {
       }
       if (useGameStore.getState().paused) return;
       player.onKeyDown(e.code);
-      if (e.code === 'Digit1') useGameStore.getState().setPrimaryWeapon('crimson_sword');
-      if (e.code === 'Digit2') useGameStore.getState().setPrimaryWeapon('heavy_saber');
-      if (e.code === 'Digit3') useGameStore.getState().setPrimaryWeapon('hidden_dagger');
+      if (e.code === 'Digit1') useGameStore.getState().setPrimaryWeapon('saber');
+      if (e.code === 'Digit2') useGameStore.getState().setPrimaryWeapon('fist');
+      if (e.code === 'Digit3') useGameStore.getState().setPrimaryWeapon('spear');
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {

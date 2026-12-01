@@ -1,4 +1,5 @@
 import { ENEMY_DEFS, EnemyArchetypeId, EnemyDef } from '@/data/enemies';
+import { HIT_FEEL_RULES } from '@/data/martialArts';
 import { Collision } from '@/core/Collision';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
 import { PlayerController } from './PlayerController';
@@ -27,6 +28,11 @@ export interface EnemyInstance {
   rootTimer: number;
   hitFlashTimer: number;
   patternCounter: number;
+  /** Knockback slide velocity (px/s), decays every frame (HIT_FEEL_RULES.knockbackDecay). */
+  knockVx: number;
+  knockVy: number;
+  /** 경직: no movement and attack timers pause while > 0 (short, from melee hits). */
+  staggerTimer: number;
 }
 
 export interface EnemyProjectile {
@@ -99,6 +105,9 @@ export class EnemyAI {
         rootTimer: 0,
         hitFlashTimer: 0,
         patternCounter: 0,
+        knockVx: 0,
+        knockVy: 0,
+        staggerTimer: 0,
       });
     }
 
@@ -172,6 +181,9 @@ export class EnemyAI {
       e.rootTimer = 0;
       e.hitFlashTimer = 0;
       e.patternCounter = 0;
+      e.knockVx = 0;
+      e.knockVy = 0;
+      e.staggerTimer = 0;
       this.activeCount++;
       return e;
     }
@@ -272,6 +284,25 @@ export class EnemyAI {
         if (e.statusTimer <= 0) {
           e.statusEffect = 'NONE';
         }
+      }
+
+      // Knockback slide (타격 밀림): exponential decay, keeps sliding even while stunned / staggered
+      if (e.knockVx !== 0 || e.knockVy !== 0) {
+        e.x += e.knockVx * dt;
+        e.y += e.knockVy * dt;
+        const decay = Math.exp(-HIT_FEEL_RULES.knockbackDecay * dt);
+        e.knockVx *= decay;
+        e.knockVy *= decay;
+        if (e.knockVx * e.knockVx + e.knockVy * e.knockVy < 64) {
+          e.knockVx = 0;
+          e.knockVy = 0;
+        }
+      }
+
+      // 경직 (hit stagger): frozen in place, attack timers paused
+      if (e.staggerTimer > 0) {
+        e.staggerTimer -= dt;
+        continue;
       }
 
       // Stun check (from Ice-Thunder Shatter 빙뢰파쇄)

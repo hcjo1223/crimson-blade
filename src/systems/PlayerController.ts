@@ -17,6 +17,11 @@ export class PlayerController {
 
   public hp = 150;
   public maxHp = 150;
+  /** 현무빙갑 ★3: damage taken is cut by guardReduction while guardRemaining > 0 (WeaponSystem ticks it). */
+  public guardRemaining = 0;
+  public guardReduction = 0;
+  /** Set when an attack lands on the hero; WeaponSystem consumes it (reactive martial arts). */
+  public hitThisFrame = false;
   public qi = 50; // Overdrive gauge (0 ~ 100)
   public readonly maxQi = 100;
 
@@ -301,8 +306,10 @@ export class PlayerController {
       return 'INVULNERABLE';
     }
 
-    this.hp = Math.max(0, this.hp - damage);
+    const taken = this.guardRemaining > 0 ? Math.max(1, Math.round(damage * (1 - this.guardReduction))) : damage;
+    this.hp = Math.max(0, this.hp - taken);
     this.invulnerableRemaining = 0.35;
+    this.hitThisFrame = true;
     return 'HIT';
   }
 }

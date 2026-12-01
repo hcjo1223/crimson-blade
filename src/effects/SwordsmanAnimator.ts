@@ -1,4 +1,5 @@
 import { Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
+import type { HeroWeaponStyle } from '@/data/martialArts';
 import { HERO_CLIPS, HERO_SHEET, HeroClip, buildHeroSheet } from './HeroSpritePainter';
 
 /** View blocks in the sheet (HERO_VIEWS order). */
@@ -41,7 +42,9 @@ interface GhostAfterimage {
  */
 export class SwordsmanAnimator {
   public readonly root: Container;
-  public readonly spriteSheetCanvas: HTMLCanvasElement;
+  public spriteSheetCanvas: HTMLCanvasElement;
+  /** Weapon the current sheet was painted with (도 / 권 / 창). */
+  private weapon: HeroWeaponStyle;
 
   private readonly frames: Texture[] = [];
   private readonly afterimageLayer: Container;
@@ -61,7 +64,7 @@ export class SwordsmanAnimator {
   private view = VIEW_SIDE;
   private afterimageSpawnTimer = 0;
 
-  constructor(parentLayer: Container, afterimageParentLayer: Container) {
+  constructor(parentLayer: Container, afterimageParentLayer: Container, weapon: HeroWeaponStyle = 'SABER') {
     this.root = new Container();
     this.afterimageLayer = afterimageParentLayer;
 
@@ -69,13 +72,10 @@ export class SwordsmanAnimator {
     this.auraGfx = new Graphics();
     this.slashOverlayGfx = new Graphics();
 
-    this.spriteSheetCanvas = buildHeroSheet();
-    const source = Texture.from(this.spriteSheetCanvas).source;
-    const { cellW, cellH, cols, frameCount, footX, footY } = HERO_SHEET;
-    for (let i = 0; i < frameCount; i++) {
-      const rect = new Rectangle((i % cols) * cellW, Math.floor(i / cols) * cellH, cellW, cellH);
-      this.frames.push(new Texture({ source, frame: rect }));
-    }
+    this.weapon = weapon;
+    this.spriteSheetCanvas = buildHeroSheet(weapon);
+    this.sliceFrames();
+    const { cellW, cellH, footX, footY } = HERO_SHEET;
 
     const ax = footX / cellW;
     const ay = footY / cellH;
@@ -96,6 +96,36 @@ export class SwordsmanAnimator {
       this.afterimageLayer.addChild(sp);
       this.afterimages.push({ sprite: sp, active: false, life: 0, maxLife: 0.24 });
     }
+  }
+
+  /** Cuts the current sheet canvas into frame textures (replacing the old ones in place). */
+  private sliceFrames(): void {
+    const source = Texture.from(this.spriteSheetCanvas).source;
+    const { cellW, cellH, cols, frameCount } = HERO_SHEET;
+    for (let i = 0; i < frameCount; i++) {
+      const rect = new Rectangle((i % cols) * cellW, Math.floor(i / cols) * cellH, cellW, cellH);
+      this.frames[i] = new Texture({ source, frame: rect });
+    }
+  }
+
+  /**
+   * Repaints the hero for another primary weapon (도 / 권 / 창). Init-time cost: only call it when the
+   * weapon actually changes (outside the per-frame path), e.g. when a run starts.
+   */
+  public setWeapon(weapon: HeroWeaponStyle): void {
+    if (weapon === this.weapon) return;
+    this.weapon = weapon;
+    const oldSource = this.frames.length > 0 ? this.frames[0].source : null;
+    this.spriteSheetCanvas = buildHeroSheet(weapon);
+    this.sliceFrames();
+    const idle = this.frames[this.view * HERO_SHEET.framesPerView + HERO_CLIPS.IDLE.start];
+    this.bodySprite.texture = idle;
+    for (let i = 0; i < this.afterimages.length; i++) {
+      this.afterimages[i].active = false;
+      this.afterimages[i].sprite.visible = false;
+      this.afterimages[i].sprite.texture = idle;
+    }
+    oldSource?.destroy();
   }
 
   /** `step` picks the swing of a 연타 (0 rising cut, 1 falling cut, 2 lunge); omitted, the clips just cycle. */

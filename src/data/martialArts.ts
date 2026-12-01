@@ -14,15 +14,15 @@ export const ELEMENT_LABELS: Record<ElementType, string> = {
  * `effects/MartialArtFX.ts` maps each kind to its own procedural ink-wash rendering.
  */
 export type MartialFxKind =
-  | 'FIREBALL' // 열화장: 화염 장력 혜성
-  | 'FLAME_LOTUS' // 홍련검화: 피어나는 홍련 꽃잎 폭발
-  | 'WIND_CRESCENT' // 질풍검기: 초승달 바람 칼날
-  | 'WHIRLWIND' // 회풍낙엽: 낙엽이 휘도는 선풍
-  | 'ICE_NEEDLE' // 빙백은침: 은빛 빙침
-  | 'FROST_NOVA' // 현빙진기: 방사형 빙결 가시
-  | 'LIGHTNING_BOLT' // 벽력섬: 지그재그 벼락
-  | 'THUNDER_ORB' // 뇌전연환: 뇌전 구슬과 연쇄 전류
-  | 'INK_SWORD'; // 묵혼검진: 먹물 비검
+  | 'FIREBALL' // 화염독장: 독화 장력 (착탄 장판)
+  | 'FLAME_LOTUS' // 이십사수매화검법: 마무리 일격 매화 폭발
+  | 'WIND_CRESCENT' // 무영쾌검·일섬: 직선 수묵 섬광
+  | 'WHIRLWIND' // 태극혜검진: 몸 주위 상시 회전 검기
+  | 'ICE_NEEDLE' // 만천화우: 한빙 은침
+  | 'FROST_NOVA' // 현무빙갑: 반응형 서리 파동
+  | 'LIGHTNING_BOLT' // 구천뇌격: 하늘 벼락
+  | 'THUNDER_ORB' // 백보신권·뇌전: 연쇄 번개
+  | 'INK_SWORD'; // 어검술·묵룡: 공전 먹물 비검
 
 /**
  * 경공(대시) 재사용 대기시간.
@@ -83,28 +83,163 @@ export interface SkillEvolution {
   /** ★3 projectiles burst when they end (spent or out of range): radius and damage fraction. */
   blastRadius3?: number;
   blastDamage3?: number;
+
+  // ── LOB_POOL (화염독장) ──
+  /** Lingering ground pool left where the lob lands: radius (★3 radius), seconds, tick interval, tick damage fraction. */
+  poolRadius?: number;
+  poolRadius3?: number;
+  poolDuration?: number;
+  poolTick?: number;
+  poolTickDamage?: number;
+  /** ★3: this many lobs land at once (the best cluster and spots round it). */
+  meteors3?: number;
+
+  // ── MOVE_LINE (무영쾌검·일섬) ──
+  /** ★3: also cuts backward and to both sides (a 十 cross). */
+  cross3?: boolean;
+
+  // ── AURA (태극혜검진) ──
+  /** ★3: the aura destroys enemy projectiles inside it. */
+  deflect3?: boolean;
+
+  // ── REACTIVE_NOVA (현무빙갑) ──
+  /** Fires when an enemy comes this close (px) or the hero is hit (cooldown permitting). */
+  triggerRange?: number;
+  /** ★3: damage taken is reduced by this fraction for this many seconds after it fires. */
+  guardReduction3?: number;
+  guardDuration3?: number;
+
+  // ── CHAIN (백보신권·뇌전) ──
+  /** Enemies the bolt hops through (★1, ★3; ★2 adds one). */
+  jumps?: number;
+  jumps3?: number;
+  /** 감전 경직 per hop (s). */
+  chainStagger?: number;
+
+  // ── ORBIT_SWORDS (어검술·묵룡) ──
+  orbitRadius?: number;
+  /** Seconds the swords circle before they launch. */
+  orbitTime?: number;
 }
+
+/**
+ * How an auxiliary martial art fires (WeaponSystem dispatches on this):
+ * - LOB_POOL: lobs at the densest cluster, leaves a burning pool (장판)
+ * - FINISHER_BURST: no cooldown cast — bursts where the primary 3rd swing (마무리 일격) lands
+ * - MOVE_LINE: a long piercing cut along the hero's facing / movement
+ * - AURA: always-on spin round the hero (back-to-back damage ticks)
+ * - DISTINCT_VOLLEY: one projectile per different enemy
+ * - REACTIVE_NOVA: fires when enemies get close or the hero is hit
+ * - SKY_STRIKE: instant bolt from the sky, preferring enemies with 내상/결빙 (synergy detonator)
+ * - CHAIN: lightning hopping from enemy to enemy
+ * - ORBIT_SWORDS: swords circle the hero, then launch at the nearest enemies
+ */
+export type AuxBehavior =
+  | 'LOB_POOL'
+  | 'FINISHER_BURST'
+  | 'MOVE_LINE'
+  | 'AURA'
+  | 'DISTINCT_VOLLEY'
+  | 'REACTIVE_NOVA'
+  | 'SKY_STRIKE'
+  | 'CHAIN'
+  | 'ORBIT_SWORDS';
+
+/** How the hero is painted and animated for a primary weapon (HeroSpritePainter). */
+export type HeroWeaponStyle = 'SABER' | 'FIST' | 'SPEAR';
 
 export interface PrimaryWeaponDef {
   id: string;
   name: string;
   hanja: string;
+  /** 도법 / 권법 / 창법 */
+  school: string;
+  heroStyle: HeroWeaponStyle;
   description: string;
   cooldown: number;
   damage: number;
   range: number;
   arcAngle: number; // radians
   color: number;
-  /** Seconds between the swings of one 연타 (1~3 hits, see PRIMARY_COMBO). */
+  /** Seconds between the swings of one 3-hit 연타 (see PRIMARY_COMBO). */
   comboGap: number;
 }
 
 /**
- * Each primary attack bursts into 1, 2 or 3 swings (rising cut → falling cut → lunge), rolled per attack
- * with these chances. The weapon's cooldown starts with the first swing; a new attack waits for the burst.
+ * Every primary attack is a fixed 3-swing 연타 (two quick blows → finisher; the moves differ per weapon).
+ * `damageSteps` scales the weapon damage per swing; the sum (1.75) matches the old random 1~3 hit
+ * average, so DPS stays the same while the finisher carries the weight.
+ * The weapon's cooldown starts with the first swing; a new attack waits for the burst.
  */
 export const PRIMARY_COMBO = {
-  hitChances: [0.45, 0.35, 0.2] as readonly number[],
+  damageSteps: [0.45, 0.45, 0.85] as readonly number[],
+};
+
+/**
+ * 타격감 (hit feel) per primary weapon. Applied once per swing that connects.
+ * - hitStop: freeze frame in seconds (역경직)
+ * - knockback: initial slide speed in px/s; it decays with HIT_FEEL_RULES.knockbackDecay
+ *   (total slide ≈ knockback / decay px)
+ * - stagger: seconds the enemy stops moving and its attack timers pause (경직)
+ * - finisher*: the 3rd swing of the 연타; finisherShake = [duration s, intensity px]
+ */
+export interface PrimaryHitFeel {
+  hitStop: number;
+  knockback: number;
+  stagger: number;
+  finisherHitStop: number;
+  finisherKnockback: number;
+  finisherStagger: number;
+  finisherShake: readonly [number, number];
+}
+
+export const PRIMARY_HIT_FEEL: Record<string, PrimaryHitFeel> = {
+  // 도법: slow, heavy cleaves — the biggest freeze and push
+  saber: {
+    hitStop: 0.04,
+    knockback: 320,
+    stagger: 0.18,
+    finisherHitStop: 0.1,
+    finisherKnockback: 720,
+    finisherStagger: 0.42,
+    finisherShake: [0.18, 7],
+  },
+  // 권법: fast short jabs that pin enemies in place (long stagger, little push) until the last blow
+  fist: {
+    hitStop: 0.02,
+    knockback: 90,
+    stagger: 0.22,
+    finisherHitStop: 0.08,
+    finisherKnockback: 820,
+    finisherStagger: 0.35,
+    finisherShake: [0.14, 5],
+  },
+  // 창법: long thrusts that drive the line straight back
+  spear: {
+    hitStop: 0.025,
+    knockback: 280,
+    stagger: 0.12,
+    finisherHitStop: 0.07,
+    finisherKnockback: 620,
+    finisherStagger: 0.3,
+    finisherShake: [0.12, 4],
+  },
+};
+
+/** Shared hit-feel rules for every damage source. */
+export const HIT_FEEL_RULES = {
+  /** Knockback velocity decay per second (exponential). */
+  knockbackDecay: 12,
+  /** Slide speed for hits without their own knockback (보조 무공·검강·반격): ≈ 11 px total. */
+  defaultKnockback: 130,
+  /** Bosses slide this fraction and are never staggered (they only flash). */
+  bossKnockbackScale: 0,
+  /** Crit swings freeze at least this long. */
+  critHitStop: 0.045,
+  /** Just Dodge counter wave: freeze, knockback, stagger. */
+  counterHitStop: 0.04,
+  counterKnockback: 520,
+  counterStagger: 0.35,
 };
 
 export interface AuxiliarySkillDef {
@@ -123,211 +258,241 @@ export interface AuxiliarySkillDef {
   /** Secondary highlight color for the effect (불꽃 심지, 서리 광택 등) */
   accentColor: number;
   fx: MartialFxKind;
+  behavior: AuxBehavior;
+  /** 문파 motif, shown in the shop. */
+  sect: string;
   cost: number;
   evo?: SkillEvolution;
 }
 
+/** Default primary weapon (also the fallback for unknown / old saved ids). */
+export const DEFAULT_PRIMARY_WEAPON = 'saber';
+
 export const PRIMARY_WEAPONS: Record<string, PrimaryWeaponDef> = {
-  crimson_sword: {
-    id: 'crimson_sword',
-    name: '혈영검법',
-    hanja: '血影劍法',
-    description: '빠르고 날카로운 초승달 형태의 혈검기를 전방으로 휘두릅니다.',
-    cooldown: 1.0,
-    damage: 44,
-    range: 200,
-    arcAngle: Math.PI * 0.35,
-    color: 0xb81d13,
-    comboGap: 0.17,
-  },
-  heavy_saber: {
-    id: 'heavy_saber',
+  saber: {
+    id: 'saber',
     name: '패왕광도',
     hanja: '霸王狂刀',
-    description: '묵직한 흑먹 도기를 크게 휘둘러 넓은 범위의 적을 분쇄합니다.',
-    cooldown: 1.75,
-    damage: 90,
-    range: 240,
-    arcAngle: Math.PI * 0.5,
+    school: '도법',
+    heroStyle: 'SABER',
+    description: '대도를 크게 휘둘러 넓은 범위를 쓸어버립니다. 마지막 내려찍기가 적을 멀리 날려 보냅니다.',
+    cooldown: 1.6,
+    damage: 84,
+    range: 230,
+    arcAngle: Math.PI * 0.55,
     color: 0x1a1817,
-    comboGap: 0.22,
+    comboGap: 0.2,
   },
-  hidden_dagger: {
-    id: 'hidden_dagger',
-    name: '추혼비도',
-    hanja: '追魂飛刀',
-    description: '좁고 긴 직선 궤적으로 관통하는 비도를 연속 투척합니다.',
-    cooldown: 0.67,
-    damage: 32,
-    range: 340,
-    arcAngle: Math.PI * 0.12,
+  fist: {
+    id: 'fist',
+    name: '금강나한권',
+    hanja: '金剛羅漢拳',
+    school: '권법',
+    heroStyle: 'FIST',
+    description: '짧고 빠른 연타로 적을 붙잡아 두고, 마지막 정권으로 권풍을 터뜨립니다.',
+    cooldown: 0.55,
+    damage: 26,
+    range: 120,
+    arcAngle: Math.PI * 0.5,
+    color: 0xb81d13,
+    comboGap: 0.09,
+  },
+  spear: {
+    id: 'spear',
+    name: '탈명십삼창',
+    hanja: '奪命十三槍',
+    school: '창법',
+    heroStyle: 'SPEAR',
+    description: '긴 창으로 멀리 찔러 일직선의 적을 꿰뚫고 밀어냅니다. 가장 먼 거리에서 싸웁니다.',
+    cooldown: 1.05,
+    damage: 48,
+    range: 320,
+    arcAngle: Math.PI * 0.16,
     color: 0x2b5b84,
-    comboGap: 0.13,
+    comboGap: 0.15,
   },
 };
 
 export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
   {
     id: 'fire_palm',
-    name: '열화장',
-    hanja: '烈火掌',
+    name: '화염독장',
+    hanja: '火焰毒掌',
+    sect: '사천당가',
     element: 'BURN',
-    description: '적에게 화염 장력을 날려 내상(內傷)을 입힙니다.',
-    evolutionDesc: '★3 초식 진화: 거대한 삼매진화 화염구를 3연발로 방출하며 관통합니다.',
-    cooldown: 1.35,
-    damage: 45,
-    range: 350,
-    projectileSpeed: 480,
-    count: 1,
-    color: 0xd94814,
-    accentColor: 0xffb347,
-    fx: 'FIREBALL',
-    cost: 30,
-    evo: { count3: 3, volleyGap3: 0.14, radius3: 17, pierce3: 99 },
-  },
-  {
-    id: 'fire_lotus',
-    name: '홍련검화',
-    hanja: '紅蓮劍花',
-    element: 'BURN',
-    description: '주변에 폭발하는 붉은 연꽃 화염을 피워 내상(內傷)을 부여합니다.',
-    evolutionDesc: '★3 초식 진화: 반경이 40% 확대되고 이중 홍련 화염진이 연속 폭발합니다.',
-    cooldown: 2.5,
-    damage: 100,
-    range: 185,
-    projectileSpeed: 0,
+    behavior: 'LOB_POOL',
+    description: '적이 가장 많이 모인 곳에 독화 장력을 던져, 끓어오르는 화독 장판을 남깁니다 (밟은 적 내상).',
+    evolutionDesc: '★3 초식 진화: 업화 유성 3발이 연달아 떨어져 거대한 홍련업화 장판을 펼칩니다.',
+    cooldown: 2.4,
+    damage: 40,
+    range: 380,
+    projectileSpeed: 520,
     count: 1,
     color: 0xb81d13,
     accentColor: 0xff7b3a,
+    fx: 'FIREBALL',
+    cost: 30,
+    evo: { poolRadius: 82, poolRadius3: 110, poolDuration: 2.2, poolTick: 0.4, poolTickDamage: 0.35, meteors3: 3 },
+  },
+  {
+    id: 'fire_lotus',
+    name: '이십사수매화검법',
+    hanja: '二十四手梅花劍法',
+    sect: '화산파',
+    element: 'BURN',
+    behavior: 'FINISHER_BURST',
+    description: '주무기 마무리 일격(3타)이 적중하면 그 자리에서 매화 검기가 흩날리며 폭발해 내상을 남깁니다.',
+    evolutionDesc: '★3 초식 진화: 만개한 매화나무 환영과 함께 꽃보라가 두 번 연쇄 폭발합니다.',
+    cooldown: 0.6,
+    damage: 60,
+    range: 130,
+    projectileSpeed: 0,
+    count: 1,
+    color: 0xc41d21,
+    accentColor: 0xffb3c0,
     fx: 'FLAME_LOTUS',
     cost: 40,
-    evo: { echoDelay3: 0.35 },
+    evo: { echoDelay3: 0.25 },
   },
   {
     id: 'wind_blade',
-    name: '질풍검기',
-    hanja: '疾風劍氣',
+    name: '무영쾌검·일섬',
+    hanja: '無影快劍·一閃',
+    sect: '북검',
     element: 'WIND',
-    description: '적을 관통하는 바람 칼날을 날려 화풍연환·빙풍한파를 격발합니다.',
-    evolutionDesc: '★3 초식 진화: 5방향 폭풍 검기를 동시에 사출하고 모든 적을 관통합니다.',
-    cooldown: 1.5,
-    damage: 38,
-    range: 430,
-    projectileSpeed: 560,
-    count: 2,
-    color: 0x3b7a57,
-    accentColor: 0xcfe8d4,
+    behavior: 'MOVE_LINE',
+    description: '이동하는 방향으로 공간을 가르는 수묵 섬광을 날려 일직선의 적을 꿰뚫어 벱니다.',
+    evolutionDesc: '★3 초식 진화: 앞뒤 좌우로 십자(十) 참격이 동시에 뻗어 모든 적을 관통합니다.',
+    cooldown: 1.6,
+    damage: 42,
+    range: 520,
+    projectileSpeed: 900,
+    count: 1,
+    color: 0x1a1817,
+    accentColor: 0xf2ece1,
     fx: 'WIND_CRESCENT',
     cost: 30,
-    evo: { basePierce: 2, pierce3: 99 },
+    evo: { basePierce: 4, pierce3: 99, radius3: 16, cross3: true },
   },
   {
     id: 'wind_vortex',
-    name: '회풍낙엽',
-    hanja: '廻風落葉',
+    name: '태극혜검진',
+    hanja: '太極慧劍陣',
+    sect: '무당파',
     element: 'WIND',
-    description: '몸 주위를 휘감는 선풍을 잠시 일으켜 접근하는 적을 연속으로 베어냅니다.',
-    evolutionDesc: '★3 초식 진화: 거대한 태풍 검강이 오래 머물며 주변 적을 밀어내고 난도질합니다.',
-    cooldown: 2.1,
-    damage: 30,
-    range: 165,
+    behavior: 'AURA',
+    description: '태극 검기가 몸 주위를 끊임없이 휘돌며 다가오는 적을 베고 밀어냅니다.',
+    evolutionDesc: '★3 초식 진화: 회전 반경이 넓어지고 기류막이 적의 투사체를 튕겨 냅니다.',
+    cooldown: 1.2,
+    damage: 11,
+    range: 120,
     projectileSpeed: 0,
     count: 1,
     color: 0x2e5a44,
-    accentColor: 0x9cc79f,
+    accentColor: 0xe8f1ea,
     fx: 'WHIRLWIND',
     cost: 35,
-    evo: { ticks: 3, ticks3: 6, tickInterval: 0.2, knockback3: 26 },
+    evo: { ticks: 4, ticks3: 4, tickInterval: 0.3, knockback3: 18, deflect3: true },
   },
   {
     id: 'ice_needle',
-    name: '빙백은침',
-    hanja: '氷魄銀針',
+    name: '만천화우',
+    hanja: '滿天花雨',
+    sect: '사천당가',
     element: 'CHILL',
-    description: '차갑게 얼어붙는 은침을 흩뿌려 결빙(結氷) 둔화를 부여합니다.',
-    evolutionDesc: '★3 초식 진화: 6발의 만년한빙 침이 적들을 꿰뚫으며 맞은 적을 즉시 동결시킵니다.',
-    cooldown: 1.45,
-    damage: 30,
-    range: 360,
-    projectileSpeed: 530,
+    behavior: 'DISTINCT_VOLLEY',
+    description: '허공에 펼친 한빙 은침이 서로 다른 적에게 하나씩 꽂혀 결빙을 퍼뜨립니다.',
+    evolutionDesc: '★3 초식 진화: 6발의 거대 빙침이 꽂힌 적을 얼음 조각상으로 즉시 동결시킵니다.',
+    cooldown: 1.6,
+    damage: 38,
+    range: 380,
+    projectileSpeed: 620,
     count: 3,
     color: 0x2b5b84,
     accentColor: 0xdff1ff,
     fx: 'ICE_NEEDLE',
     cost: 30,
-    evo: { count3: 6, freeze3: 0.8 },
+    evo: { count3: 6, freeze3: 0.8, radius3: 14 },
   },
   {
     id: 'ice_prison',
-    name: '현빙진기',
-    hanja: '玄氷眞氣',
+    name: '현무빙갑',
+    hanja: '玄武氷甲',
+    sect: '북해빙궁',
     element: 'CHILL',
-    description: '한기를 폭발시켜 주변 적들을 결빙(結氷) 상태로 만듭니다.',
-    evolutionDesc: '★3 초식 진화: 극한의 한빙 영역이 넓게 퍼지며 적의 발을 묶어 움직이지 못하게 합니다.',
-    cooldown: 2.8,
-    damage: 78,
-    range: 175,
+    behavior: 'REACTIVE_NOVA',
+    description: '적이 바짝 붙거나 피격당하면 얼음 방패와 서리 파동이 터져 나가 주변을 결빙시킵니다.',
+    evolutionDesc: '★3 초식 진화: 발밑에 현무 결빙진이 깔려 적을 속박하고, 3초간 받는 피해가 40% 줄어듭니다.',
+    cooldown: 3.0,
+    damage: 70,
+    range: 150,
     projectileSpeed: 0,
     count: 1,
     color: 0x4a89bc,
     accentColor: 0xc9e6ff,
     fx: 'FROST_NOVA',
     cost: 40,
-    evo: { root3: 1.6 },
+    evo: { triggerRange: 70, root3: 1.6, guardReduction3: 0.4, guardDuration3: 3 },
   },
   {
     id: 'lightning_step',
-    name: '벽력섬',
-    hanja: '霹靂閃',
+    name: '구천뇌격',
+    hanja: '九天雷擊',
+    sect: '곤륜파',
     element: 'THUNDER',
-    description: '적에게 뇌전(雷電)을 날려 빙뢰파쇄·뇌화폭렬을 일으킵니다.',
-    evolutionDesc: '★3 초식 진화: 적중한 벼락이 주변 적 3명에게 연쇄로 튀어 감전시킵니다.',
-    cooldown: 1.7,
-    damage: 54,
-    range: 400,
-    projectileSpeed: 760,
+    behavior: 'SKY_STRIKE',
+    description: '내상·결빙이 걸린 적을 먼저 노려 하늘에서 자색 벼락을 내리꽂아 오행 상생을 터뜨립니다.',
+    evolutionDesc: '★3 초식 진화: 벼락 3줄기가 떨어지고, 떨어진 자리마다 세 갈래 뇌전이 주변 적에게 튑니다.',
+    cooldown: 1.8,
+    damage: 80,
+    range: 420,
+    projectileSpeed: 0,
     count: 1,
     color: 0x7b4b94,
     accentColor: 0xf1e4ff,
     fx: 'LIGHTNING_BOLT',
     cost: 35,
-    evo: { chain3: 3, chainRange: 170, chainDamage: 0.7 },
+    evo: { count3: 3, chain3: 3, chainRange: 170, chainDamage: 0.6 },
   },
   {
     id: 'lightning_chain',
-    name: '뇌전연환',
-    hanja: '雷電連環',
+    name: '백보신권·뇌전',
+    hanja: '百步神拳·雷電',
+    sect: '소림사',
     element: 'THUNDER',
-    description: '다수의 적을 관통하며 흐르는 자색 뇌전 검기를 방출합니다.',
-    evolutionDesc: '★3 초식 진화: 4줄기 자하뇌전이 전장을 가로지른 끝에서 폭렬합니다.',
-    cooldown: 2.3,
-    damage: 50,
-    range: 410,
-    projectileSpeed: 650,
-    count: 2,
-    color: 0x9b5de5,
-    accentColor: 0xe7d4ff,
+    behavior: 'CHAIN',
+    description: '권풍에 실린 푸른 뇌전이 적의 몸을 타고 4명까지 튕기며 감전 경직을 일으킵니다.',
+    evolutionDesc: '★3 초식 진화: 7명까지 튕기고, 마지막 적의 몸에서 푸른 뇌구가 폭발합니다.',
+    cooldown: 1.7,
+    damage: 52,
+    range: 260,
+    projectileSpeed: 0,
+    count: 1,
+    color: 0x3a6fd8,
+    accentColor: 0xe0ecff,
     fx: 'THUNDER_ORB',
     cost: 40,
-    evo: { basePierce: 2, count3: 4, blastRadius3: 90, blastDamage3: 0.6 },
+    evo: { jumps: 4, jumps3: 7, chainRange: 170, chainDamage: 0.85, chainStagger: 0.18, blastRadius3: 90, blastDamage3: 0.8 },
   },
   {
     id: 'ink_shadow',
-    name: '묵혼검진',
-    hanja: '墨魂劍陣',
+    name: '어검술·묵룡',
+    hanja: '御劍術·墨龍',
+    sect: '만검종',
     element: 'NONE',
-    description: '순수한 먹물 어검을 사방으로 날려 주위의 적을 꿰뚫습니다.',
-    evolutionDesc: '★3 초식 진화: 6자루의 묵혼신검이 전방위로 날아 적을 끝까지 관통합니다.',
-    cooldown: 1.9,
-    damage: 64,
-    range: 380,
-    projectileSpeed: 560,
+    behavior: 'ORBIT_SWORDS',
+    description: '먹물로 빚은 비검 3자루가 몸 주위를 공전하다가 가까운 적들을 꿰뚫으며 날아갑니다.',
+    evolutionDesc: '★3 초식 진화: 6자루의 묵검이 용처럼 굽이치며 날아 모든 적을 관통합니다.',
+    cooldown: 2.6,
+    damage: 56,
+    range: 420,
+    projectileSpeed: 640,
     count: 3,
     color: 0x1a1817,
     accentColor: 0xb81d13,
     fx: 'INK_SWORD',
     cost: 45,
-    evo: { radial: true, pierce3: 99 },
+    evo: { count3: 6, basePierce: 2, pierce3: 99, orbitRadius: 54, orbitTime: 0.9 },
   },
 ];
 
