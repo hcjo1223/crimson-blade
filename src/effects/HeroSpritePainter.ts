@@ -83,8 +83,11 @@ const BANDAGE = '#b9b0a2';
 const BANDAGE_D = '#857d71';
 const SKIN = '#b48b6a';
 const SKIN_D = '#87634a';
-const SASH = '#a3191c';
-const SASH_D = '#6e1215';
+/** The hero owns the brightest crimson on screen (enemies use muted reds). */
+const SASH = '#c41d21';
+const SASH_D = '#8a1418';
+/** Paper-coloured rim baked around every hero frame so he lifts off the crowd. */
+const RIM = '#fbf3e2';
 const HAT = '#1d1918';
 const HAT_L = '#3a3330';
 const STEEL = '#b9b6ae';
@@ -358,6 +361,31 @@ function rag(
   poly(ctx, pts, color);
 }
 
+/**
+ * Cloth ribbon through screen points: keeps most of its width to the end (cut, not pointed),
+ * so scarf and sash tails read as fabric rather than brush spikes.
+ */
+function ribbon(ctx: CanvasRenderingContext2D, pts: readonly Pt[], w0: number, w1: number, color: string): void {
+  const n = pts.length;
+  const left: Pt[] = [];
+  const right: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)];
+    const b = pts[Math.min(n - 1, i + 1)];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const l = Math.sqrt(dx * dx + dy * dy) || 1;
+    const w = lerp(w0, w1, i / (n - 1)) * 0.5;
+    left.push(pt(pts[i].x - (dy / l) * w, pts[i].y + (dx / l) * w));
+    right.push(pt(pts[i].x + (dy / l) * w, pts[i].y - (dx / l) * w));
+  }
+  // slanted cut at the free end
+  const e = pts[n - 1];
+  const pre = pts[n - 2];
+  left[n - 1] = pt(e.x + (e.x - pre.x) * 0.35, e.y + (e.y - pre.y) * 0.35 + w1 * 0.3);
+  poly(ctx, left.concat(right.reverse()), color);
+}
+
 // ───────────────────────────── Painter ─────────────────────────────
 
 interface Part {
@@ -472,22 +500,41 @@ function paintHero(ctx: CanvasRenderingContext2D, r: Rig, p: HeroPose, v: View, 
   // ── parts ──
   const hair = (): void => {
     const o = A(r.head, 1, -5, 0);
-    for (let i = 0; i < 7; i++) {
-      const len = 14 + hash(i + 2) * 9;
-      const lat = (i - 3) * 1.6;
+    for (let i = 0; i < 8; i++) {
+      const len = 20 + hash(i + 2) * 12;
+      const lat = (i - 3.5) * 1.6;
       const m = proj(v, pt(r.head.x - len * 0.5, r.head.y + 2 + i * 1.5 + fl * 2), lat);
       const e = proj(v, pt(r.head.x - len, r.head.y + 5 + i * 2.6 + fl * 3.5), lat * 1.4);
-      taper(ctx, o.x + lat * v.rx * 0.5, o.y + i * 1.1, m.x, m.y, e.x, e.y, 2.8, i % 2 ? INK : INK2);
+      taper(ctx, o.x + lat * v.rx * 0.5, o.y + i * 1.1, m.x, m.y, e.x, e.y, 3.3, i % 2 ? INK : INK2);
     }
   };
   const sashTails = (): void => {
-    const so = A(r.hip, 4, -9, 2);
-    const m1 = proj(v, pt(r.hip.x - 20 - fl * 4, r.hip.y + 2), 3);
-    const e1 = proj(v, pt(r.hip.x - 30 - fl * 8, r.hip.y + 12 + fl * 2), 4);
-    const m2 = proj(v, pt(r.hip.x - 16 - fl * 3, r.hip.y + 6), 0);
-    const e2 = proj(v, pt(r.hip.x - 23 - fl * 6, r.hip.y + 20), -1);
-    taper(ctx, so.x, so.y, m1.x, m1.y, e1.x, e1.y, 5, SASH_D);
-    taper(ctx, so.x, so.y + 1, m2.x, m2.y, e2.x, e2.y, 4, SASH);
+    const tail = (len: number, drop: number, lat: number, phase: number, w0: number, w1: number, color: string): void => {
+      const pts: Pt[] = [A(r.hip, 4, -9, lat)];
+      for (let i = 1; i <= 6; i++) {
+        const t = i / 6;
+        const sway = Math.sin(t * Math.PI * 1.5 + phase + p.f * 0.8) * 3 * t;
+        pts.push(proj(v, pt(r.hip.x - 9 - (len + fl * 8) * t, r.hip.y + 2 + drop * t + sway), lat + t * 2));
+      }
+      ribbon(ctx, pts, w0, w1, color);
+    };
+    tail(30, 12, 2, 0.5, 5, 3.6, SASH_D);
+    tail(24, 22, -1, 2, 4.4, 3.2, SASH);
+  };
+  /** Signature long crimson scarf: two tails streaming from the back of the neck. */
+  const scarfTails = (): void => {
+    const o = r.chest;
+    const tail = (len: number, drop: number, lat0: number, lat1: number, phase: number, w0: number, w1: number, color: string): void => {
+      const pts: Pt[] = [A(r.chest, 0, -4, lat0 * 0.3)];
+      for (let i = 1; i <= 8; i++) {
+        const t = i / 8;
+        const sway = Math.sin(t * Math.PI * 1.7 + phase + p.f * 0.9) * 4 * t;
+        pts.push(proj(v, pt(o.x - 4 - (len + fl * 8) * t, o.y - 2 + (drop + fl * 4) * t * t + sway), lerp(lat0, lat1, t)));
+      }
+      ribbon(ctx, pts, w0, w1, color);
+    };
+    tail(40, 14, 1, 5, 0, 6, 4.4, SASH);
+    tail(32, 22, -1, -3, 1.6, 5, 3.6, SASH_D);
   };
   const backCoat = (): void => {
     const a = A(r.chest, -2, -8, back ? 6 : -5);
@@ -560,6 +607,9 @@ function paintHero(ctx: CanvasRenderingContext2D, r: Rig, p: HeroPose, v: View, 
       line(ctx, A(r.chest, 3, -8.5, 0), A(r.hip, 8, -9, 0), 1.2, ROBE_L);
     }
     void mid;
+    // scarf wrapped around the neck
+    bone(ctx, A(r.chest, 1, -5, -6), A(r.chest, 1, 4, 6), 6, 6, SASH);
+    line(ctx, A(r.chest, 0, -4, -5), A(r.chest, 0, 3.5, 5), 1, SASH_D);
   };
   const head = (): void => {
     const neckA = A(r.chest, -1, 0.5, 0);
@@ -678,7 +728,7 @@ function paintHero(ctx: CanvasRenderingContext2D, r: Rig, p: HeroPose, v: View, 
   const swordBehind = bladeDepth < -3;
   const behind: Part[] = [];
   if (!back) {
-    behind.push({ d: -3, draw: hair }, { d: -2, draw: sashTails }, { d: -1, draw: backCoat });
+    behind.push({ d: -4, draw: scarfTails }, { d: -3, draw: hair }, { d: -2, draw: sashTails }, { d: -1, draw: backCoat });
   }
   behind.push({ d: 0, draw: farArm });
   if (swordBehind) behind.push({ d: 0.5, draw: sword });
@@ -690,6 +740,7 @@ function paintHero(ctx: CanvasRenderingContext2D, r: Rig, p: HeroPose, v: View, 
     sashTails();
   }
   head();
+  if (back) scarfTails();
   if (!swordBehind) sword();
   nearArm();
 }
@@ -716,6 +767,8 @@ export function buildHeroSheet(): HTMLCanvasElement {
   const cctx = cell.getContext('2d')!;
   const scratch = mk();
   const sil = mk();
+  const rim = mk();
+  const rctx = rim.getContext('2d')!;
   for (let vi = 0; vi < HERO_VIEWS.length; vi++) {
     const painter = makePainter(VIEWS[HERO_VIEWS[vi]]);
     for (const clip of ORDER) {
@@ -726,6 +779,21 @@ export function buildHeroSheet(): HTMLCanvasElement {
         const rig = solve(pose, BUILD);
         cctx.clearRect(0, 0, cellW, cellH);
         compositeFigure(cctx, scratch, sil, painter, rig, pose, footX, footY, 1, 9000 + idx * 17, 1.4);
+        // paper-light rim behind the ink outline
+        rctx.globalCompositeOperation = 'source-over';
+        rctx.clearRect(0, 0, cellW, cellH);
+        rctx.drawImage(cell, 0, 0);
+        rctx.globalCompositeOperation = 'source-in';
+        rctx.fillStyle = RIM;
+        rctx.fillRect(0, 0, cellW, cellH);
+        cctx.globalCompositeOperation = 'destination-over';
+        cctx.globalAlpha = 0.9;
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * TAU;
+          cctx.drawImage(rim, Math.cos(a) * 2.4, Math.sin(a) * 2.4);
+        }
+        cctx.globalAlpha = 1;
+        cctx.globalCompositeOperation = 'source-over';
         ctx.drawImage(cell, (idx % cols) * cellW, Math.floor(idx / cols) * cellH);
       }
     }

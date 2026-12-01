@@ -21,7 +21,8 @@ const STATE_FPS: Readonly<Record<HeroAnimState, number>> = {
 };
 const ATTACK_CLIPS: readonly HeroClip[] = ['ATK0', 'ATK1', 'ATK2'];
 /** On-screen scale of the painted figure. */
-const HERO_SCALE = 0.95;
+/** Drawn ~20% larger than the rank-and-file (졸개 0.9) so the hero reads at a glance. */
+const HERO_SCALE = 1.1;
 
 interface GhostAfterimage {
   sprite: Sprite;
@@ -235,8 +236,14 @@ export class SwordsmanAnimator {
     frameIdx: number
   ): void {
     this.shadowGfx.clear();
-    this.shadowGfx.ellipse(0, 2, 24, 9);
+    this.shadowGfx.ellipse(0, 2, 26, 10);
     this.shadowGfx.fill({ color: 0x1a1817, alpha: 0.35 });
+    // 'this is you' marker: a faint crimson qi ring breathing under the hero's feet
+    const breath = 1 + Math.sin(this.animTime * 3.2) * 0.06;
+    this.shadowGfx.ellipse(0, 2, 32 * breath, 13 * breath);
+    this.shadowGfx.fill({ color: 0xb81d13, alpha: 0.08 });
+    this.shadowGfx.ellipse(0, 2, 32 * breath, 13 * breath);
+    this.shadowGfx.stroke({ width: 1.8, color: 0xc41d21, alpha: 0.42 });
 
     this.auraGfx.clear();
     if (overdriveActive || justDodgeActive) {
