@@ -186,6 +186,7 @@ export const App: React.FC = () => {
           martialFx.clear();
           waveSpawner.startWave(store.currentWave, enemyAI, player, ARENA_WIDTH, ARENA_HEIGHT);
           bossAnimator.prepare(waveSpawner.currentWaveDef.bossId);
+          enemyAnimator.prepare(waveSpawner.currentWaveDef.enemyPool);
           // Bake the pixelfx skill effects this loadout can show, behind the chapter transition
           prepKinds.length = 0;
           prepElements.length = 0;
