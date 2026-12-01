@@ -175,10 +175,12 @@ export const App: React.FC = () => {
             inkPool.clearDecals();
           }
           enemyAnimator.clearCorpses();
+          bossAnimator.clear();
           player.reset(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5, store.maxHp, store.hp);
           weaponSystem.clearProjectiles();
           martialFx.clear();
           waveSpawner.startWave(store.currentWave, enemyAI, player, ARENA_WIDTH, ARENA_HEIGHT);
+          bossAnimator.prepare(waveSpawner.currentWaveDef.bossId);
         }
 
         player.maxHp = store.maxHp;
@@ -383,22 +385,8 @@ export const App: React.FC = () => {
         );
         swordsmanAnimator.root.zIndex = player.y;
 
-        const animBoss = waveSpawner.activeBoss;
-        if (animBoss && animBoss.active) {
-          bossAnimator.update(
-            dt,
-            true,
-            animBoss.def.id,
-            animBoss.x,
-            animBoss.y,
-            animBoss.facingAngle,
-            animBoss.state,
-            animBoss.hp / animBoss.maxHp,
-            animBoss.hitFlashTimer > 0
-          );
-        } else {
-          bossAnimator.update(dt, false, null, 0, 0, 0, 'CHASE', 1, false);
-        }
+        // Passed even after the boss falls, so its death clip can play out
+        bossAnimator.update(dt, waveSpawner.activeBoss);
         enemyAnimator.update(dt, enemyAI.pool);
 
         inkPool.update(dt);

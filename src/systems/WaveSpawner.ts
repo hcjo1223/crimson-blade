@@ -1,4 +1,4 @@
-import { WAVE_DEFS, WaveDef } from '@/data/waves';
+import { BOSS_DEATH_GRACE, WAVE_DEFS, WaveDef } from '@/data/waves';
 import { EnemyAI, EnemyInstance } from './EnemyAI';
 import { PlayerController } from './PlayerController';
 
@@ -11,6 +11,8 @@ export class WaveSpawner {
   public timeRemaining = 25;
   private spawnTimer = 0;
   public activeBoss: EnemyInstance | null = null;
+  /** Time since the boss fell (boss waves hold the clear for BOSS_DEATH_GRACE). */
+  private bossDownTime = 0;
 
   public startWave(
     waveNumber: number,
@@ -24,6 +26,7 @@ export class WaveSpawner {
     this.timeRemaining = this.currentWaveDef.duration;
     this.spawnTimer = 0.25;
     this.activeBoss = null;
+    this.bossDownTime = 0;
 
     enemyAI.clearAll();
 
@@ -69,6 +72,8 @@ export class WaveSpawner {
       const bossDown = !this.activeBoss || !this.activeBoss.active;
       if (!bossDown) return false;
       if (this.timeRemaining > 0) this.timeRemaining = 0;
+      this.bossDownTime += dt;
+      if (this.bossDownTime < BOSS_DEATH_GRACE) return false;
     }
 
     return this.timeRemaining <= 0 && enemyAI.activeCount === 0;

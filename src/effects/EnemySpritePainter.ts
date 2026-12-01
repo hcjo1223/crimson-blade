@@ -36,7 +36,7 @@ export const LIVE_FRAMES = 20;
 
 // ───────────────────────────── Palette ─────────────────────────────
 
-const INK = "#141110";
+export const INK = "#141110";
 const INK2 = "#221d1b";
 const INK3 = "#332d2a";
 const CLOTH = "#47403b";
@@ -62,7 +62,7 @@ const TAU = Math.PI * 2;
 
 // ───────────────────────────── Pose & rig ─────────────────────────────
 
-interface Build {
+export interface Build {
   thigh: number;
   shin: number;
   torso: number;
@@ -72,8 +72,8 @@ interface Build {
 }
 
 /** Everything a frame specifies. Hands are offsets from their shoulder; feet are absolute. */
-interface Pose {
-  clip: EnemyClip;
+export interface Pose {
+  clip: string;
   f: number; // frame index inside the clip
   k: number; // clip progress 0..1
   hipX: number;
@@ -98,12 +98,12 @@ interface Pose {
   drop: number; // y shift (negative = up) for the same reason
 }
 
-interface Pt {
+export interface Pt {
   x: number;
   y: number;
 }
 
-interface Rig {
+export interface Rig {
   hip: Pt;
   chest: Pt;
   head: Pt;
@@ -138,16 +138,16 @@ const BUILDS: readonly Build[] = [
 /** Approximate standing height per archetype in cell px (HP bar placement). */
 export const FIGURE_HEIGHT: readonly number[] = [100, 84, 96, 108, 78, 110];
 
-function pt(x: number, y: number): Pt {
+export function pt(x: number, y: number): Pt {
   return { x, y };
 }
 
-function lerp(a: number, b: number, t: number): number {
+export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
 /** Two-bone IK: joint position for a limb from a to b (bend = +1 joint ahead of the line, -1 behind). */
-function ik(a: Pt, b: Pt, l1: number, l2: number, bend: number): Pt {
+export function ik(a: Pt, b: Pt, l1: number, l2: number, bend: number): Pt {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   let d = Math.sqrt(dx * dx + dy * dy);
@@ -162,11 +162,11 @@ function ik(a: Pt, b: Pt, l1: number, l2: number, bend: number): Pt {
 }
 
 /** Point in the torso frame: a along the spine (up), b along the forward normal. */
-function at(r: Rig, o: Pt, a: number, b: number): Pt {
+export function at(r: Rig, o: Pt, a: number, b: number): Pt {
   return pt(o.x + r.ux * a + r.nx * b, o.y + r.uy * a + r.ny * b);
 }
 
-function solve(p: Pose, b: Build): Rig {
+export function solve(p: Pose, b: Build): Rig {
   const ux = Math.sin(p.lean);
   const uy = -Math.cos(p.lean);
   const nx = -uy;
@@ -633,13 +633,13 @@ function makePose(type: number, clip: EnemyClip, f: number): Pose {
 
 // ───────────────────────────── Brush helpers ─────────────────────────────
 
-function hash(n: number): number {
+export function hash(n: number): number {
   const v = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
   return v - Math.floor(v);
 }
 
 /** Tapered capsule from a (width w0) to b (width w1): limbs, sleeves, shafts. */
-function bone(
+export function bone(
   ctx: CanvasRenderingContext2D,
   a: Pt,
   b: Pt,
@@ -657,7 +657,7 @@ function bone(
 }
 
 /** Smooth closed blob through the points (quadratic midpoint spline). */
-function blob(
+export function blob(
   ctx: CanvasRenderingContext2D,
   pts: readonly Pt[],
   color: string,
@@ -678,7 +678,7 @@ function blob(
 }
 
 /** Hard-edged polygon (armor plates, blades, tattered hems). */
-function poly(
+export function poly(
   ctx: CanvasRenderingContext2D,
   pts: readonly Pt[],
   color: string,
@@ -692,7 +692,7 @@ function poly(
 }
 
 /** Brush stroke that starts w wide and ends in a point, bending through (qx,qy). */
-function taper(
+export function taper(
   ctx: CanvasRenderingContext2D,
   x0: number,
   y0: number,
@@ -717,7 +717,7 @@ function taper(
   ctx.fill();
 }
 
-function line(
+export function line(
   ctx: CanvasRenderingContext2D,
   a: Pt,
   b: Pt,
@@ -732,7 +732,7 @@ function line(
   ctx.stroke();
 }
 
-function dot(
+export function dot(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -745,7 +745,7 @@ function dot(
   ctx.fill();
 }
 
-function splatter(
+export function splatter(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
@@ -765,7 +765,7 @@ function splatter(
 }
 
 /** Bands wrapped around a limb segment (leg wraps, arm bindings). */
-function wraps(
+export function wraps(
   ctx: CanvasRenderingContext2D,
   a: Pt,
   b: Pt,
@@ -791,7 +791,7 @@ function wraps(
   }
 }
 
-function shoe(
+export function shoe(
   ctx: CanvasRenderingContext2D,
   ankle: Pt,
   len: number,
@@ -812,7 +812,7 @@ function shoe(
 }
 
 /** Leg with a slightly bent outline: thigh, knee, shin, ankle. */
-function leg(
+export function leg(
   ctx: CanvasRenderingContext2D,
   hip: Pt,
   knee: Pt,
@@ -825,7 +825,7 @@ function leg(
   bone(ctx, knee, pt(foot.x, foot.y - 2), wShin, wShin * 0.72, color);
 }
 
-function arm(
+export function arm(
   ctx: CanvasRenderingContext2D,
   sh: Pt,
   el: Pt,
@@ -839,7 +839,7 @@ function arm(
 }
 
 /** Single-edged dao / dagger from a hand. notch = chipped edge; curve bends the tip upward. */
-function blade(
+export function blade(
   ctx: CanvasRenderingContext2D,
   hand: Pt,
   angle: number,
@@ -891,7 +891,7 @@ function blade(
 }
 
 /** Ink-wash motion arc behind a swing (crescent), drawn in the fx pass. */
-function smearArc(
+export function smearArc(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
@@ -924,7 +924,7 @@ function smearArc(
   ctx.restore();
 }
 
-function glowDot(
+export function glowDot(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -944,7 +944,7 @@ function glowDot(
 }
 
 /** Ragged cloth panel: top edge a→b, hanging `drop` px with a torn hem blown by `wind` px. */
-function rag(
+export function rag(
   ctx: CanvasRenderingContext2D,
   a: Pt,
   b: Pt,
@@ -968,7 +968,7 @@ function rag(
 
 // ───────────────────────────── Archetype painters ─────────────────────────────
 
-type Painter = (
+export type Painter = (
   ctx: CanvasRenderingContext2D,
   r: Rig,
   p: Pose,
@@ -1966,8 +1966,6 @@ export function paintFrame(
   const pose = makePose(type, clip, f);
   const rig = solve(pose, BUILDS[type]);
   const painter = PAINTERS[type];
-  const W = scratch.width;
-  const H = scratch.height;
 
   // Death frames: ink & blood pool soaking into the paper under the body
   if (clip === "DEATH" && f >= 1) {
@@ -2010,6 +2008,29 @@ export function paintFrame(
     cell.restore();
   }
 
+  compositeFigure(cell, scratch, sil, painter, rig, pose, footX, footY, 1, type * 131 + CLIP_LAYOUT[clip].start * 7 + f, 1.3);
+}
+
+/**
+ * Paints a posed figure into `cell`: body into `scratch`, paper wash + grain clipped to it, a bold
+ * ink outline from its silhouette, then the painter's un-outlined fx pass (glows, smears) on top.
+ * `scale` enlarges the rig (bosses reuse enemy-sized rigs at ~1.8×).
+ */
+export function compositeFigure(
+  cell: CanvasRenderingContext2D,
+  scratch: HTMLCanvasElement,
+  sil: HTMLCanvasElement,
+  painter: Painter,
+  rig: Rig,
+  pose: Pose,
+  footX: number,
+  footY: number,
+  scale: number,
+  seed: number,
+  outline: number,
+): void {
+  const W = scratch.width;
+  const H = scratch.height;
   // 1) body into scratch
   const s = scratch.getContext("2d")!;
   s.setTransform(1, 0, 0, 1, 0, 0);
@@ -2019,21 +2040,21 @@ export function paintFrame(
   s.lineCap = "round";
   s.lineJoin = "round";
   s.save();
-  s.translate(footX + pose.slide, footY + pose.drop);
+  s.translate(footX + pose.slide * scale, footY + pose.drop * scale);
+  s.scale(scale, scale);
   s.rotate(pose.rot);
   painter(s, rig, pose, false);
   s.restore();
 
   // 2) wash: soft top light / bottom shade + paper grain, clipped to the figure
   s.globalCompositeOperation = "source-atop";
-  const g = s.createLinearGradient(0, footY - 110, 0, footY);
+  const g = s.createLinearGradient(0, footY - 110 * scale, 0, footY);
   g.addColorStop(0, "rgba(255,246,226,0.10)");
   g.addColorStop(0.55, "rgba(0,0,0,0)");
   g.addColorStop(1, "rgba(10,6,4,0.22)");
   s.fillStyle = g;
   s.fillRect(0, 0, W, H);
-  const seed = type * 131 + CLIP_LAYOUT[clip].start * 7 + f;
-  for (let i = 0; i < 140; i++) {
+  for (let i = 0; i < 140 * scale * scale; i++) {
     const x = hash(seed + i * 1.7) * W;
     const y = hash(seed + i * 2.3 + 9) * H;
     s.fillStyle = i % 3 === 0 ? "rgba(255,248,230,0.10)" : "rgba(0,0,0,0.12)";
@@ -2050,7 +2071,7 @@ export function paintFrame(
   t.fillStyle = INK;
   t.fillRect(0, 0, W, H);
   t.globalCompositeOperation = "source-over";
-  const o = 1.3;
+  const o = outline;
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * TAU;
     cell.drawImage(sil, Math.cos(a) * o, Math.sin(a) * o);
@@ -2061,7 +2082,8 @@ export function paintFrame(
   cell.save();
   cell.lineCap = "round";
   cell.lineJoin = "round";
-  cell.translate(footX + pose.slide, footY + pose.drop);
+  cell.translate(footX + pose.slide * scale, footY + pose.drop * scale);
+  cell.scale(scale, scale);
   cell.rotate(pose.rot);
   painter(cell, rig, pose, true);
   cell.restore();
