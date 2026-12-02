@@ -156,7 +156,9 @@ export type EffectVisualKind =
   | 'POOL'
   | 'POOL_TICK'
   /** 매화검법: plum petals bursting (radius); x2 = 1 for the ★3 blossoming tree */
-  | 'PLUM';
+  | 'PLUM'
+  /** 태극혜검진 ★3: an enemy shot swallowed by the qi wall */
+  | 'DEFLECT';
 
 export interface EffectVisualEvent {
   kind: EffectVisualKind;
@@ -1051,7 +1053,10 @@ export class WeaponSystem {
         if (!sp.active) continue;
         const dx = sp.x - cx;
         const dy = sp.y - cy;
-        if (dx * dx + dy * dy <= r2) sp.active = false;
+        if (dx * dx + dy * dy <= r2) {
+          sp.active = false;
+          this.emitEffect('DEFLECT', sp.x, sp.y, 0, 0, 22);
+        }
       }
     }
   }

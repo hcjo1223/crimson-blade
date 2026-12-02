@@ -6,8 +6,6 @@ import type { EnemyArchetypeId } from '@/data/enemies';
 import { EnemyAnimator } from './EnemyAnimator';
 import { BakedFx, PixelFxBank, PixelFxKey } from './PixelFxBank';
 
-const LEAF_STORM_KEYS = ['leafStormBack', 'leafStormFront'] as const;
-
 /** Read-only view of a pooled player projectile (structurally matches `ProjectileInstance`). */
 export interface ProjectileRenderView {
   active: boolean;
@@ -49,6 +47,14 @@ const B_PLUM_ZIGZAG = 4; // 이십사수매화검법: 지그재그로 그어지�
 const PLUM_TURNS = [6, 7, 9];
 const PLUM_DRAW_T = 0.32;
 const PLUM_DURATION = 0.55;
+const B_TAIJI = 5; // 태극혜검진: 발밑 태극 + 몸 주위를 쫓고 쫓기는 흑백 검기
+const B_RIPPLE = 6; // 태극혜검진 ★3: 기류막이 삼킨 적 투사체 자리의 작은 파문
+/** 태극 검기 angular speed (rad/s); driven by the shared clock so overlapping casts line up */
+const TAIJI_SPIN = 7.5;
+/** 2.5D: the whirl lies on the floor plane */
+const TAIJI_SQUASH = 0.6;
+const TAIJI_FADE_IN = 0.15;
+const TAIJI_FADE_OUT = 0.3;
 const MAX_CHAIN_ARCS = 24;
 const CHAIN_ARC_LIFE = 0.22;
 /** 무영쾌검·일섬 cuts: the line left in space once a flash ends, and the slash mark on each wind hit */
@@ -73,7 +79,6 @@ const PRIMARY_SLASH: Readonly<Record<string, { key: PixelFxKey; reach: number; s
 const PROJ_PIXEL: Readonly<Partial<Record<MartialFxKind, PixelFxKey>>> = {
   FIREBALL: 'fireball',
   FLAME_LOTUS: 'fireball',
-  WHIRLWIND: 'windDisc',
   ICE_NEEDLE: 'iceLance',
   FROST_NOVA: 'iceLance',
   LIGHTNING_BOLT: 'voltShot',
@@ -83,7 +88,6 @@ const PROJ_PIXEL: Readonly<Partial<Record<MartialFxKind, PixelFxKey>>> = {
 const PROJ_PIXEL_SCALE: Readonly<Partial<Record<MartialFxKind, number>>> = {
   FIREBALL: 2.0,
   FLAME_LOTUS: 2.0,
-  WHIRLWIND: 1.3,
   ICE_NEEDLE: 1.05,
   FROST_NOVA: 1.05,
   LIGHTNING_BOLT: 1.6,
@@ -185,6 +189,8 @@ export class MartialArtFX {
   private readonly particleTextures: Texture[];
   private readonly projTextures: Record<MartialFxKind, Texture>;
   private readonly trailGfx: Graphics;
+  /** Floor drawings shared by all bursts (태극 문양), under the characters; cleared every frame */
+  private readonly groundGfx: Graphics;
 
   /** Scratch buffers for jagged lightning polylines and thunder-orb chaining */
   private readonly boltPts = new Float32Array(32);
@@ -241,6 +247,8 @@ export class MartialArtFX {
 
     this.trailGfx = new Graphics();
     topLayer.addChild(this.trailGfx);
+    this.groundGfx = new Graphics();
+    groundLayer.addChild(this.groundGfx);
 
     for (let i = 0; i < maxProjectiles; i++) {
       const sp = new Sprite(this.projTextures.FIREBALL);
@@ -325,7 +333,6 @@ export class MartialArtFX {
       const pk = PROJ_PIXEL[k];
       if (pk) this.pixel.get(pk);
       if (k === 'FIREBALL') this.pixel.get('fireRing');
-      if (k === 'WHIRLWIND') this.pixel.prepare(LEAF_STORM_KEYS);
       if (k === 'FROST_NOVA') this.pixel.prepare(['frostNova', 'iceRoot']);
       if (k === 'ICE_NEEDLE') this.pixel.get('freeze');
       if (k === 'THUNDER_ORB') this.pixel.get('plasmaBlast');
@@ -360,15 +367,11 @@ export class MartialArtFX {
         break;
       }
 
-      case 'WHIRLWIND': {
-        // pixelfx leaf storm wrapped round the hero: the far half under the character, the near half over it.
-        // Lasts as long as the whirl keeps hitting (at least a full rise of the leaves); ★3 is the big typhoon.
-        const scale = (radius * (big ? 1.85 : 1.5)) / 100;
-        const life = Math.max(1.1, duration + 0.35);
-        this.pixel.play('leafStormBack', x, y + 4, scale, life, 0, false, true, this.playerX, this.playerY, true);
-        this.pixel.play('leafStormFront', x, y + 4, scale, life, 0, false, true, this.playerX, this.playerY);
+      case 'WHIRLWIND':
+        // 태극혜검진: an ink taiji turning under the feet while a black and a white crescent of sword-qi chase
+        // each other round the body, for as long as the whirl keeps hitting. Casts overlap seamlessly.
+        this.spawnBurst(B_TAIJI, x, y, 0, radius, star, color, accent, Math.max(0.8, duration + 0.15), true);
         break;
-      }
 
       case 'FROST_NOVA': {
         // pixelfx frost nova: crystals erupting in a ring from the feet outward
@@ -525,6 +528,10 @@ export class MartialArtFX {
         if (big) this.pixel.play('critHit', x, y, 1.3, 0.45);
         return;
       }
+      case 'DEFLECT':
+        // 태극혜검진 ★3: an enemy shot swallowed by the qi wall leaves a small ink ripple
+        this.spawnBurst(B_RIPPLE, x, y, 0, radius, 3, INK, PAPER_WHITE, 0.32, false);
+        return;
       case 'FREEZE':
         // an ice block crystallising round the target, standing on its feet
         this.pixel.play('freeze', x, y + radius * 0.8, (radius / 15) * 0.55, 0.8);
@@ -670,6 +677,7 @@ export class MartialArtFX {
     }
     this.pixel.clear();
     this.chainArcs.fill(0);
+    this.groundGfx.clear();
     this.cuts.fill(0);
     this.lineLive.fill(0);
     this.trailGfx.clear();
@@ -690,6 +698,7 @@ export class MartialArtFX {
 
     const g = this.trailGfx;
     g.clear();
+    this.groundGfx.clear();
 
     this.updateProjectiles(projectiles);
     this.updateChainArcs(dt);
@@ -1141,6 +1150,151 @@ export class MartialArtFX {
     const t = clamp01(b.age / b.duration);
     if (b.kind === B_MUZZLE) this.drawMuzzle(g, b, t);
     else if (b.kind === B_PLUM_ZIGZAG) this.drawPlumZigzag(g, b, t);
+    else if (b.kind === B_TAIJI) this.drawTaiji(g, b);
+    else if (b.kind === B_RIPPLE) this.drawRipple(g, b, t);
+  }
+
+  /**
+   * 태극혜검진 — under the feet, a flat ink taiji (S-curve, filled yin half, two eyes) turning slowly; round the
+   * body, a black and a white crescent of sword-qi chasing each other on the hit radius, shedding flecks.
+   * ★3 adds the turning dashed qi wall that swallows shots. Spin comes from the shared clock, so a fresh cast
+   * fading in over the last one draws on top of it exactly.
+   */
+  private drawTaiji(g: Graphics, b: FxBurst): void {
+    const fadeIn = clamp01(b.age / TAIJI_FADE_IN);
+    const fadeOut = clamp01((b.duration - b.age) / TAIJI_FADE_OUT);
+    const a = fadeIn * fadeOut;
+    if (a <= 0) return;
+    const R = b.radius;
+    const big = b.star === 3;
+
+    // floor taiji, drawn into the shared ground layer in world space
+    const gg = this.groundGfx;
+    const ox = b.x;
+    const oy = b.y + 2;
+    const tr = R * 0.58;
+    const rot = -this.time * 1.4;
+    gg.ellipse(ox, oy, tr, tr * TAIJI_SQUASH);
+    this.fl(gg, PAPER_WHITE, 0.45 * a);
+    this.taijiPath(gg, ox, oy, tr, rot);
+    this.fl(gg, INK, 0.42 * a);
+    gg.ellipse(ox, oy, tr, tr * TAIJI_SQUASH);
+    this.st(gg, 2.6, INK, 0.55 * a);
+    gg.ellipse(ox, oy, tr * 1.12, tr * 1.12 * TAIJI_SQUASH);
+    this.st(gg, 1, INK, 0.22 * a);
+    // the two eyes: a pale dot in the ink half, an ink dot in the pale half
+    for (let e = 0; e < 2; e++) {
+      const ea = rot + (e === 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+      gg.ellipse(ox + Math.cos(ea) * tr * 0.5, oy + Math.sin(ea) * tr * 0.5 * TAIJI_SQUASH, tr * 0.14, tr * 0.14 * TAIJI_SQUASH);
+      this.fl(gg, e === 0 ? PAPER_WHITE : INK, (e === 0 ? 0.85 : 0.5) * a);
+    }
+
+    // the chasing crescents, at waist height on the hit radius
+    const cy = -30;
+    const orbit = R * 0.92;
+    const head0 = this.time * TAIJI_SPIN;
+    const sweep = big ? 2.2 : 1.9;
+    const segs = 14;
+    const baseW = big ? 15 : 13;
+    for (let c = 0; c < 2; c++) {
+      const head = head0 + c * Math.PI;
+      const white = c === 1;
+      // one tapered ribbon: outer edge from head to tail, inner edge back; thick at the head, a hair at the tail
+      for (let side = 0; side < 2; side++) {
+        for (let k = 0; k <= segs; k++) {
+          const f = side === 0 ? k / segs : 1 - k / segs;
+          const ang = head - sweep * f;
+          const half = (baseW * (1 - f) * (1 - f) + 0.6) * 0.5 * (side === 0 ? 1 : -1);
+          const rr = orbit + half;
+          const px = Math.cos(ang) * rr;
+          const py = cy + Math.sin(ang) * rr * TAIJI_SQUASH;
+          if (side === 0 && k === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+      }
+      g.closePath();
+      if (white) {
+        // the white crescent gets an ink rim so it reads on the hanji
+        this.fl(g, b.accent, 0.95 * a);
+        this.st(g, 1.3, INK, 0.6 * a);
+      } else {
+        this.fl(g, INK, 0.9 * a);
+      }
+      // flecks thrown off the head of each crescent
+      if (Math.random() < 0.3) {
+        const hx = b.x + Math.cos(head) * orbit;
+        const hy = b.y + cy + Math.sin(head) * orbit * TAIJI_SQUASH;
+        const tx = -Math.sin(head);
+        const ty = Math.cos(head) * TAIJI_SQUASH;
+        const sp = 90 + Math.random() * 80;
+        this.emit(white ? TEX_GLOW : TEX_INK, hx, hy, tx * sp + Math.cos(head) * 30, ty * sp, 0.3, white ? 0.3 : 0.2, 0.04, white ? b.accent : INK, 0.85, 0.9, 0, 0);
+      }
+    }
+    // faint inner swirl linking the two, so it reads as one taiji motion
+    for (let c = 0; c < 2; c++) {
+      const h = head0 * 0.7 + c * Math.PI + 0.6;
+      g.moveTo(Math.cos(h) * orbit * 0.55, cy + Math.sin(h) * orbit * 0.55 * TAIJI_SQUASH);
+      for (let s = 1; s <= 8; s++) {
+        const f = s / 8;
+        const ang = h - f * 1.6;
+        const rr = orbit * (0.55 + 0.35 * f);
+        g.lineTo(Math.cos(ang) * rr, cy + Math.sin(ang) * rr * TAIJI_SQUASH);
+      }
+      this.st(g, 1.4, c === 0 ? INK : b.accent, 0.35 * a);
+    }
+
+    if (big) {
+      // ★3 qi wall: a turning dashed ring at the edge that swallows shots
+      const dashes = 18;
+      const off = -this.time * 2.2;
+      for (let d = 0; d < dashes; d++) {
+        const d0 = off + (d / dashes) * TAU;
+        const d1 = d0 + (TAU / dashes) * 0.55;
+        gg.moveTo(ox + Math.cos(d0) * R, b.y + Math.sin(d0) * R * TAIJI_SQUASH);
+        for (let s = 1; s <= 3; s++) {
+          const da = d0 + ((d1 - d0) * s) / 3;
+          gg.lineTo(ox + Math.cos(da) * R, b.y + Math.sin(da) * R * TAIJI_SQUASH);
+        }
+      }
+      this.st(gg, 2, INK, 0.4 * a);
+    }
+  }
+
+  /** The yin half of a flat taiji at (ox, oy): big half-disc plus the two small half-discs of the S-curve. */
+  private taijiPath(g: Graphics, ox: number, oy: number, r: number, rot: number): void {
+    const n = 20;
+    const sq = TAIJI_SQUASH;
+    const ux = Math.cos(rot);
+    const uy = Math.sin(rot);
+    // outer arc: from +u through the left side to −u
+    for (let i = 0; i <= n; i++) {
+      const ang = rot + (Math.PI * i) / n;
+      const px = ox + Math.cos(ang) * r;
+      const py = oy + Math.sin(ang) * r * sq;
+      if (i === 0) g.moveTo(px, py);
+      else g.lineTo(px, py);
+    }
+    // small arc centred at −u/2 bulging out, back to the centre
+    for (let i = 1; i <= n; i++) {
+      const ang = rot + Math.PI + (Math.PI * i) / n;
+      g.lineTo(ox - ux * r * 0.5 + Math.cos(ang) * r * 0.5, oy + (-uy * r * 0.5 + Math.sin(ang) * r * 0.5) * sq);
+    }
+    // small arc centred at +u/2 bulging in, back to +u
+    for (let i = 1; i <= n; i++) {
+      const ang = rot + Math.PI - (Math.PI * i) / n;
+      g.lineTo(ox + ux * r * 0.5 + Math.cos(ang) * r * 0.5, oy + (uy * r * 0.5 + Math.sin(ang) * r * 0.5) * sq);
+    }
+    g.closePath();
+  }
+
+  /** ★3 deflect: an ink ring with a pale inner ring, opening and fading. */
+  private drawRipple(g: Graphics, b: FxBurst, t: number): void {
+    const r = b.radius * (0.4 + 0.9 * easeOutCubic(t));
+    const fade = 1 - t;
+    g.ellipse(0, 0, r, r * TAIJI_SQUASH);
+    this.st(g, 3 * fade + 0.8, b.color, 0.8 * fade);
+    g.ellipse(0, 0, r * 0.6, r * 0.6 * TAIJI_SQUASH);
+    this.st(g, 1.6, b.accent, 0.9 * fade);
   }
 
   /**
