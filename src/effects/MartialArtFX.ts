@@ -5,6 +5,12 @@ import type { EffectVisualKind } from '@/systems/WeaponSystem';
 import type { EnemyArchetypeId } from '@/data/enemies';
 import { EnemyAnimator } from './EnemyAnimator';
 import { BakedFx, PixelFxBank, PixelFxKey } from './PixelFxBank';
+import {
+  getPalmFxAtlas,
+  quantizePalmAngleIdx,
+  quantizePalmFlipX,
+  type PalmFxAtlas,
+} from './PalmFxPainter';
 
 /** Read-only view of a pooled player projectile (structurally matches `ProjectileInstance`). */
 export interface ProjectileRenderView {
@@ -69,46 +75,27 @@ const B_SCORCH = 10;
 const B_FIST = 11; // 백보신권·뇌전: 뇌전을 두른 권풍(주먹)이 날아가 첫 적에게 터짐
 const B_SHOCK = 12; // 연쇄 번개에 맞은 적의 몸을 잠깐 타고 도는 전류
 const B_PUNCH = 13; // 백보신권 시전: 주먹 끝에서 앞으로 터지는 충격파
-const B_POOL = 15; // 화염독장: 바닥에 찍힌 장인(掌印)과 끓어오르는 독화 장판
-/** 화염독장 palette (visual only): the palm's dark crimson, its ember rim, the poison green */
-const PALM_CRIMSON = 0x7a1010;
-const PALM_EMBER = 0xff7b3a;
-const PALM_POISON = 0x5cae3a;
-const PALM_SCORCH = 0x3a1008;
-/** fire ramp for flame tongues: outer, body, core */
-const FLAME_OUTER = 0xb81d13;
-const FLAME_BODY = 0xff7b3a;
-const FLAME_CORE = 0xffd27a;
-const B_PALM_FLASH = 16; // 화염독장 착탄: 바닥에 손바닥 모양으로 확 번지는 불길
-/** 화염독장 throw: arc height (base + per px thrown, capped) and the flying palm's size */
+const B_POOL = 15; // 화염독장: 바닥에 찍힌 장인(掌印)과 끓어오르는 독화 장판 (픽셀아트)
+/** 화염독장 palette (visual only): dark crimson, ember, muted jade poison */
+const PALM_CRIMSON = 0x8c1b14;
+const PALM_EMBER = 0xec681e;
+const PALM_POISON = 0x42722e;
+const FLAME_BODY = 0xec681e;
+const FLAME_CORE = 0xffd96b;
+const B_PALM_FLASH = 16; // 화염독장 착탄: 픽셀아트 장인 충격파
+/** 화염독장 throw: arc height (base + per px thrown, capped) and pixel sprite playback */
 const PALM_ARC_BASE = 60;
 const PALM_ARC_PER_PX = 0.35;
 const PALM_ARC_MAX = 170;
-const PALM_SIZE = 12;
-/** flame tongues round a 화염독장 pool's rim */
-const POOL_FLAMES = 16;
+const PALM_FLY_SCALE = 1.32;
+const PALM_FLY_FPS = 14;
+const POOL_BASE_FPS = 10;
+const POOL_FIRE_FPS = 12;
 /** 화염독장 pool rigs (one per live pool; MAX_POOLS in WeaponSystem is 12) */
 const POOL_RIGS = 12;
-/** pool rim flame sprite: texture height in px, so a flame's scale = wanted height / this */
-const FLAME_TEX_H = 60;
-/** palm creases in palm units: heart, head and life lines, each 3 points (u, v) */
-const PALM_LINES = new Float32Array([
-  0.55, -0.75, 0.45, -0.2, 0.6, 0.45,
-  0.15, -0.8, 0.05, -0.15, 0.2, 0.35,
-  -0.2, 0.55, -0.55, 0.2, -0.75, -0.35,
-]);
-/**
- * Palm print parts in palm units (1 = palm half-width), fingers along +x: palm, four fingers, thumb —
- * each [along, across, half-length, half-width, tilt].
- */
-const PALM_PARTS = new Float32Array([
-  0, 0, 1.0, 0.9, 0,
-  1.45, -0.6, 0.62, 0.2, -0.12,
-  1.62, -0.2, 0.72, 0.21, -0.04,
-  1.58, 0.22, 0.68, 0.21, 0.04,
-  1.38, 0.6, 0.55, 0.19, 0.14,
-  0.35, 1.05, 0.55, 0.22, 0.95,
-]);
+const PALM_IMPACT_RIGS = 12;
+const PALM_SHADOW_POOL = 24;
+const PALM_GHOST_POOL = 48;
 const B_ENSO = 14; // 어검술 시전: 비검이 나타나는 자리에 한 붓에 그어지는 원상(圓相)
 /** 어검술 ink trail: points kept per sword (one per frame), ribbon width at the sword */
 const SWORD_TRAIL_N = 12;
@@ -345,18 +332,23 @@ export class MartialArtFX {
   private guardBuilt = false;
 
   /**
-   * 화염독장 pool rigs: per live pool, a base Graphics (scorch, poison pool, rim, palm coal) built once at landing
-   * and a block of rim flame sprites that only rescale to flicker — pools burn almost constantly at ★3, so nothing
-   * of theirs is re-tessellated per frame except a few bubbles (poolOverGfx).
+   * 화염독장 pixel-art sprite pools (baked lazily by PalmFxPainter):
+   * per live pool, one looping crater/palm-print sprite + one upright clustered-flame/miasma sprite,
+   * plus pooled impact slam bursts, ground shadows, and flying palm afterimages (100% Zero-GC).
    */
-  private readonly poolBase: Graphics[] = [];
-  private readonly poolFlames: Sprite[] = [];
+  private palmFx: PalmFxAtlas | null = null;
+  private readonly poolBaseSprites: Sprite[] = [];
+  private readonly poolFireSprites: Sprite[] = [];
   private readonly poolRigUsed = new Uint8Array(POOL_RIGS);
-  /** per-flame static params: base height, width scale, green (0/1) */
-  private readonly poolFlameH = new Float32Array(POOL_RIGS * POOL_FLAMES);
-  private readonly poolFlameW = new Float32Array(POOL_RIGS * POOL_FLAMES);
-  /** dynamic floor overlays drawn above the pool rigs (bubbles); cleared every frame */
-  private readonly poolOverGfx: Graphics;
+  private readonly poolAngleIdx = new Uint8Array(POOL_RIGS);
+  private readonly poolFlipX = new Int8Array(POOL_RIGS);
+  private readonly poolFireVar = new Uint8Array(POOL_RIGS);
+  private readonly poolImpactSprites: Sprite[] = [];
+  private readonly poolImpactUsed = new Uint8Array(PALM_IMPACT_RIGS);
+  private readonly palmShadowSprites: Sprite[] = [];
+  private readonly palmGhostSprites: Sprite[] = [];
+  private palmShadowUsed = 0;
+  private palmGhostUsed = 0;
   private playerX = 0;
   private playerY = 0;
 
@@ -416,26 +408,38 @@ export class MartialArtFX {
     this.guardAura.visible = false;
     this.guardAura.addChild(this.guardAuraA, this.guardAuraB);
     topLayer.addChild(this.guardAura);
-    // 화염독장 pool rigs on the floor: bases, then their rim flames, then the per-frame overlay
-    const fireTex = Texture.from(TextureFactory.getFlameCanvas());
-    const poisonTex = Texture.from(TextureFactory.getFlameCanvas(true));
+    // 화염독장 pixel-art pools on the floor: bases, upright flames, impact bursts, and shadows
     for (let r = 0; r < POOL_RIGS; r++) {
-      const base = new Graphics();
-      base.visible = false;
-      groundLayer.addChild(base);
-      this.poolBase.push(base);
+      const sp = new Sprite(Texture.EMPTY);
+      sp.visible = false;
+      groundLayer.addChild(sp);
+      this.poolBaseSprites.push(sp);
     }
     for (let r = 0; r < POOL_RIGS; r++) {
-      for (let f = 0; f < POOL_FLAMES; f++) {
-        const sp = new Sprite(f % 4 === 3 ? poisonTex : fireTex);
-        sp.anchor.set(0.5, 0.97);
-        sp.visible = false;
-        groundLayer.addChild(sp);
-        this.poolFlames.push(sp);
-      }
+      const sp = new Sprite(Texture.EMPTY);
+      sp.visible = false;
+      groundLayer.addChild(sp);
+      this.poolFireSprites.push(sp);
     }
-    this.poolOverGfx = new Graphics();
-    groundLayer.addChild(this.poolOverGfx);
+    for (let r = 0; r < PALM_IMPACT_RIGS; r++) {
+      const sp = new Sprite(Texture.EMPTY);
+      sp.visible = false;
+      groundLayer.addChild(sp);
+      this.poolImpactSprites.push(sp);
+    }
+    for (let r = 0; r < PALM_SHADOW_POOL; r++) {
+      const sp = new Sprite(Texture.EMPTY);
+      sp.anchor.set(0.5);
+      sp.visible = false;
+      groundLayer.addChild(sp);
+      this.palmShadowSprites.push(sp);
+    }
+    for (let r = 0; r < PALM_GHOST_POOL; r++) {
+      const sp = new Sprite(Texture.EMPTY);
+      sp.visible = false;
+      topLayer.addChild(sp);
+      this.palmGhostSprites.push(sp);
+    }
 
     for (let i = 0; i < maxProjectiles; i++) {
       const sp = new Sprite(this.projTextures.FIREBALL);
@@ -510,6 +514,11 @@ export class MartialArtFX {
 
   // ───────────────────────────── Public spawn API ─────────────────────────────
 
+  private ensurePalmFx(): PalmFxAtlas {
+    if (!this.palmFx) this.palmFx = getPalmFxAtlas();
+    return this.palmFx;
+  }
+
   /**
    * Bakes the pixelfx effects the coming chapter can show (equipped martial arts, the synergies their
    * elements can trigger, hits), so no cast stalls combat on first use.
@@ -520,7 +529,7 @@ export class MartialArtFX {
     for (const k of kinds) {
       const pk = PROJ_PIXEL[k];
       if (pk) this.pixel.get(pk);
-      if (k === 'FIREBALL') this.pixel.get('fireRing');
+      if (k === 'FIREBALL') this.ensurePalmFx();
       if (k === 'LIGHTNING_BOLT') this.pixel.get('skyStrike');
       if (k === 'THUNDER_ORB') this.pixel.get('plasmaBlast');
     }
@@ -607,6 +616,33 @@ export class MartialArtFX {
         break;
       }
 
+      case 'FIREBALL': {
+        // 화염독장 시전: 손바닥을 밀어낼 때 흩어지는 붉은 불티와 은은한 먹독
+        const hx = x + Math.cos(angle) * 20;
+        const hy = y - 26 + Math.sin(angle) * 12;
+        for (let i = 0; i < (big ? 8 : 5); i++) {
+          const a = angle + (Math.random() - 0.5) * 1.1;
+          const sp = 80 + Math.random() * 130;
+          const isVenom = i % 3 === 2;
+          this.emit(
+            isVenom ? TEX_INK : TEX_GLOW,
+            hx,
+            hy,
+            Math.cos(a) * sp,
+            Math.sin(a) * sp - 35,
+            0.2 + Math.random() * 0.16,
+            isVenom ? 0.14 : 0.24,
+            0.04,
+            isVenom ? PALM_POISON : i % 2 === 0 ? FLAME_BODY : FLAME_CORE,
+            0.85,
+            0.88,
+            -60,
+            0
+          );
+        }
+        break;
+      }
+
       default: {
         // Projectile skills: small release flash at the hand + kind-specific spray
         const hx = x + Math.cos(angle) * 22;
@@ -627,7 +663,7 @@ export class MartialArtFX {
             i % 2 === 0 ? color : accent,
             0.9,
             0.88,
-            fx === 'FIREBALL' ? -80 : 0,
+            0,
             (Math.random() - 0.5) * 8
           );
         }
@@ -691,19 +727,32 @@ export class MartialArtFX {
         // 화염독장: the palm stamped into the floor inside a scorched pool of boiling poison fire, for the pool's
         // whole life (x2 = seconds, y2 = the throw's heading)
         this.spawnBurst(B_POOL, x, y, y2, radius, 1, PALM_CRIMSON, PALM_POISON, Math.max(0.8, x2), false);
-        // and the landing blazes across the floor in the palm's shape
-        this.spawnBurst(B_PALM_FLASH, x, y, y2, radius * 0.75, 1, FLAME_CORE, FLAME_BODY, 0.32, false);
+        // crisp pixel-art palm slam shockwave across the floor on landing
+        this.spawnBurst(B_PALM_FLASH, x, y, y2, radius, 1, FLAME_CORE, FLAME_BODY, 0.34, false);
         return;
       case 'POOL_TICK':
-        // embers and dark poison smoke boiling up inside the pool
-        for (let i = 0; i < 5; i++) {
+        // restrained rising embers from the simmering pixel pool (flames & miasma wisps are baked into the pool)
+        for (let i = 0; i < 3; i++) {
           const a = Math.random() * TAU;
-          const d = Math.random() * radius * 0.85;
+          const d = Math.random() * radius * 0.78;
           const px = x + Math.cos(a) * d;
-          const py = y + Math.sin(a) * d * 0.55;
-          const ember = i % 3 !== 2;
-          // embers and green poison fumes
-          this.emit(TEX_GLOW, px, py, (Math.random() - 0.5) * 16, -40 - Math.random() * 40, 0.5 + Math.random() * 0.3, ember ? 0.38 : 0.6, ember ? 0.06 : 0.9, ember ? (i % 2 ? 0xb81d13 : EMBER_GOLD) : PALM_POISON, ember ? 0.85 : 0.3, 0.96, -20, 0);
+          const py = y + Math.sin(a) * d * 0.58;
+          const ember = i !== 2;
+          this.emit(
+            ember ? TEX_GLOW : TEX_INK,
+            px,
+            py,
+            (Math.random() - 0.5) * 14,
+            -38 - Math.random() * 32,
+            0.42 + Math.random() * 0.24,
+            ember ? 0.22 : 0.12,
+            0.04,
+            ember ? (i === 0 ? PALM_EMBER : EMBER_GOLD) : PALM_POISON,
+            ember ? 0.85 : 0.48,
+            0.96,
+            -18,
+            0
+          );
         }
         return;
       case 'PLUM': {
@@ -772,12 +821,25 @@ export class MartialArtFX {
         break;
       case 'ORB_BLAST': {
         if (x2 === 1) {
-          // 화염독장 lands: a quick ring of flame and a splash of burning poison
-          this.pixel.play('fireRing', x, y, radius / 92, 0.45, 0, false, false, 0, 0, true);
-          for (let i = 0; i < 8; i++) {
+          // 화염독장 착탄: 픽셀아트 장인 충격파(B_PALM_FLASH)가 바닥을 담당하므로 흩어지는 불티와 먹독만 보조
+          for (let i = 0; i < 6; i++) {
             const a = Math.random() * TAU;
-            const sp = 90 + Math.random() * 130;
-            this.emit(i % 3 === 0 ? TEX_INK : TEX_GLOW, x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.55 - 70, 0.35 + Math.random() * 0.2, i % 3 === 0 ? 0.22 : 0.36, 0.06, i % 3 === 0 ? PALM_POISON : i % 2 ? PALM_EMBER : 0xb81d13, 0.9, 0.9, 380, 0);
+            const sp = 80 + Math.random() * 115;
+            this.emit(
+              i % 3 === 0 ? TEX_INK : TEX_GLOW,
+              x,
+              y,
+              Math.cos(a) * sp,
+              Math.sin(a) * sp * 0.55 - 65,
+              0.3 + Math.random() * 0.18,
+              i % 3 === 0 ? 0.16 : 0.24,
+              0.04,
+              i % 3 === 0 ? PALM_POISON : i % 2 ? PALM_EMBER : PALM_CRIMSON,
+              0.85,
+              0.9,
+              360,
+              0
+            );
           }
           break;
         }
@@ -948,7 +1010,11 @@ export class MartialArtFX {
     this.taijiFloor.visible = false;
     this.taijiBlades.visible = false;
     for (let r = 0; r < POOL_RIGS; r++) this.releasePoolRig(r);
-    this.poolOverGfx.clear();
+    for (let r = 0; r < PALM_IMPACT_RIGS; r++) this.releasePalmImpact(r);
+    for (let r = 0; r < PALM_SHADOW_POOL; r++) this.palmShadowSprites[r].visible = false;
+    for (let r = 0; r < PALM_GHOST_POOL; r++) this.palmGhostSprites[r].visible = false;
+    this.palmShadowUsed = 0;
+    this.palmGhostUsed = 0;
     this.guardShellG.visible = false;
     this.guardAura.visible = false;
     this.guardTime = 0;
@@ -975,7 +1041,6 @@ export class MartialArtFX {
     const g = this.trailGfx;
     g.clear();
     this.groundGfx.clear();
-    this.poolOverGfx.clear();
 
     this.updateProjectiles(projectiles);
     this.updateChainArcs(dt);
@@ -1122,6 +1187,10 @@ export class MartialArtFX {
     const g = this.trailGfx;
     const n = Math.min(projectiles.length, this.projSprites.length);
     let orbCount = 0;
+    const prevShadows = this.palmShadowUsed;
+    const prevGhosts = this.palmGhostUsed;
+    this.palmShadowUsed = 0;
+    this.palmGhostUsed = 0;
 
     for (let i = 0; i < n; i++) {
       const p = projectiles[i];
@@ -1185,8 +1254,7 @@ export class MartialArtFX {
 
       switch (p.fx) {
         case 'FIREBALL': {
-          sp.visible = false;
-          this.drawThrownPalm(g, p, base);
+          this.drawThrownPalm(sp, p, base);
           break;
         }
         case 'POISON_NEEDLE': {
@@ -1225,6 +1293,9 @@ export class MartialArtFX {
         }
       }
     }
+
+    for (let k = this.palmShadowUsed; k < prevShadows; k++) this.palmShadowSprites[k].visible = false;
+    for (let k = this.palmGhostUsed; k < prevGhosts; k++) this.palmGhostSprites[k].visible = false;
 
     // 뇌전연환: link nearby thunder orbs with crackling arcs (연쇄 전류)
     let links = 0;
@@ -1551,7 +1622,8 @@ export class MartialArtFX {
         b.gfx.visible = false;
         b.gfx.clear();
         if (b.block >= 0) {
-          this.releasePoolRig(b.block);
+          if (b.kind === B_POOL) this.releasePoolRig(b.block);
+          else if (b.kind === B_PALM_FLASH) this.releasePalmImpact(b.block);
           b.block = -1;
         }
         continue;
@@ -1582,189 +1654,145 @@ export class MartialArtFX {
     else if (b.kind === B_PUNCH) this.drawPunch(g, b, t);
     else if (b.kind === B_ENSO) this.drawEnso(g, b, t);
     else if (b.kind === B_POOL) this.drawPalmPool(b, t);
-    else if (b.kind === B_PALM_FLASH) this.drawPalmFlash(g, b, t);
+    else if (b.kind === B_PALM_FLASH) this.drawPalmFlash(b, t);
   }
 
   /**
-   * A palm print (장인) at (cx, cy): the palm and its five fingers as ellipses, `s` = palm half-width, turned by
-   * `rot` (fingers point along it) and squashed vertically by `sq` (1 = upright in the air, < 1 lying on the
-   * floor). Adds the sub-paths only; the caller fills / strokes.
+   * 화염독장 in flight (pixel-art): an animated blazing palm-qi sprite arcing up from chest height and
+   * plunging palm-first onto the target along its real screen-space parabolic tangent, trailing two fading
+   * pixel afterimages, a dithered ink ground shadow, and restrained ember/venom sparks.
    */
-  private palmPath(g: Graphics, cx: number, cy: number, s: number, rot: number, sq: number): void {
-    const cr = Math.cos(rot);
-    const sr = Math.sin(rot);
-    // [along, across, half-length, half-width, tilt] in palm units
-    for (let k = 0; k < 6; k++) {
-      const u = PALM_PARTS[k * 5] * s;
-      const v = PALM_PARTS[k * 5 + 1] * s;
-      const a = PALM_PARTS[k * 5 + 2] * s;
-      const bw = PALM_PARTS[k * 5 + 3] * s;
-      const tilt = PALM_PARTS[k * 5 + 4];
-      const ct = Math.cos(tilt);
-      const st = Math.sin(tilt);
-      for (let i = 0; i <= 12; i++) {
-        const t = (i / 12) * TAU;
-        // ellipse point in the part's frame → palm frame (tilt) → world (rot, squash)
-        const ex = Math.cos(t) * a;
-        const ey = Math.sin(t) * bw;
-        const px = u + ex * ct - ey * st;
-        const py = v + ex * st + ey * ct;
-        const wx = cx + px * cr - py * sr;
-        const wy = cy + (px * sr + py * cr) * sq;
-        if (i === 0) g.moveTo(wx, wy);
-        else g.lineTo(wx, wy);
-      }
-      g.closePath();
-    }
-  }
-
-  /**
-   * A flame tongue standing on (x, y): a teardrop of height h and half-width w whose tip leans `lean` px.
-   * Adds the sub-path only (several tongues share one fill per colour layer).
-   */
-  private flamePath(g: Graphics, x: number, y: number, w: number, h: number, lean: number): void {
-    g.moveTo(x - w, y);
-    g.quadraticCurveTo(x - w * 1.05, y - h * 0.55, x + lean, y - h);
-    g.quadraticCurveTo(x + w * 1.05, y - h * 0.55, x + w, y);
-    g.quadraticCurveTo(x, y + w * 0.6, x - w, y);
-    g.closePath();
-  }
-
-  /** Flicker factor 0.55..1.25 for flame i at time t (two beating sines, no allocation). */
-  private flick(i: number, seed: number): number {
-    const t = this.time;
-    return 0.9 + 0.22 * Math.sin(t * 13 + i * 2.31 + seed * 7) + 0.13 * Math.sin(t * 23.7 + i * 5.17);
-  }
-
-  /** The creases of a palm print (heart line, head line, life line) and poison veins down the fingers. */
-  private palmLines(g: Graphics, cx: number, cy: number, s: number, rot: number, sq: number): void {
-    const cr = Math.cos(rot);
-    const sr = Math.sin(rot);
-    const P = PALM_LINES;
-    for (let l = 0; l < P.length / 6; l++) {
-      // each line: from (u0, v0) through (u1, v1) to (u2, v2) in palm units
-      for (let k = 0; k < 3; k++) {
-        const u = P[l * 6 + k * 2] * s;
-        const v = P[l * 6 + k * 2 + 1] * s;
-        const wx = cx + u * cr - v * sr;
-        const wy = cy + (u * sr + v * cr) * sq;
-        if (k === 0) g.moveTo(wx, wy);
-        else g.lineTo(wx, wy);
-      }
-    }
-  }
-
-  /**
-   * 화염독장 in flight: a palm print spinning along an arc to where it lands (height from the throw distance,
-   * progress from its age). Fading afterimages trail it along the arc; flame tongues rise off it, flickering; the
-   * palm is dark crimson with a hot ember core, its creases burnt in and poison-green veins down the fingers; a
-   * shadow slides on the floor under it and fire / poison sparks stream off it.
-   */
-  private drawThrownPalm(g: Graphics, p: ProjectileRenderView, base: number): void {
+  private drawThrownPalm(sp: Sprite, p: ProjectileRenderView, base: number): void {
+    const atlas = this.ensurePalmFx();
     const speed = Math.hypot(p.vx, p.vy) || 1;
     const d0 = p.arcD0 > 0 ? p.arcD0 : speed * 0.6;
     const H = Math.min(PALM_ARC_MAX, PALM_ARC_BASE + d0 * PALM_ARC_PER_PX);
-    const s = PALM_SIZE * base;
+    const u = clamp01((p.age * speed) / d0);
+    const arcY = H * 4 * u * (1 - u) + 30 * (1 - u);
+    const x = p.x;
+    const y = p.y - arcY;
+
+    // Screen-space tangent of the parabolic flight path (palm launches upward-forward, then slams down)
+    const duDt = speed / d0;
+    const dyArcDt = p.vy - (H * 4 * (1 - 2 * u) - 30) * duDt;
+    const rot = Math.atan2(dyArcDt, p.vx);
+    const flipY = p.vx < 0 ? -1 : 1;
+    const sc = PALM_FLY_SCALE * base;
+
+    const frames = atlas.fly;
+    const fi = Math.floor((p.age + p.seed * 2) * PALM_FLY_FPS) % frames.length;
+    sp.texture = frames[fi < 0 ? fi + frames.length : fi];
+    sp.anchor.set(atlas.flyAnchorX, atlas.flyAnchorY);
+    sp.position.set(x, y);
+    sp.rotation = rot;
+    sp.scale.set(sc, sc * flipY);
+    sp.alpha = 1;
+    sp.visible = true;
+
+    // Pixel-art dithered ink ground shadow directly underneath, sharper as the palm descends
+    if (this.palmShadowUsed < PALM_SHADOW_POOL) {
+      const sh = this.palmShadowSprites[this.palmShadowUsed++];
+      const lift = 1 - u;
+      sh.texture = atlas.shadow;
+      sh.position.set(x, p.y);
+      sh.scale.set(sc * (1.05 - 0.35 * lift), sc * (1.05 - 0.35 * lift));
+      sh.alpha = 0.85 - 0.32 * lift;
+      sh.visible = true;
+    }
+
+    // Two subtle pixel-art afterimage ghosts trailing behind along the arc
     const ux = p.vx / speed;
     const uy = p.vy / speed;
-    const u = clamp01((p.age * speed) / d0);
-    // afterimages: where it was 2, 4, 6 frames ago (straight on the floor + the same arc)
-    for (let k = 3; k >= 1; k--) {
-      const back = k * 0.034;
+    for (let k = 2; k >= 1; k--) {
+      const back = k * 0.036;
       const ga = p.age - back;
-      if (ga <= 0) continue;
+      if (ga <= 0 || this.palmGhostUsed >= PALM_GHOST_POOL) continue;
       const gu = clamp01((ga * speed) / d0);
       const gx = p.x - ux * speed * back;
       const gy = p.y - uy * speed * back - (H * 4 * gu * (1 - gu) + 30 * (1 - gu));
-      this.palmPath(g, gx, gy, s * (1 - k * 0.08), Math.atan2(p.vy, p.vx) + ga * 9, 1);
-      this.fl(g, k === 1 ? FLAME_BODY : FLAME_OUTER, 0.22 - k * 0.05);
+      const gdy = p.vy - (H * 4 * (1 - 2 * gu) - 30) * duDt;
+      const gh = this.palmGhostSprites[this.palmGhostUsed++];
+      const gfi = Math.floor((ga + p.seed * 2) * PALM_FLY_FPS) % frames.length;
+      const gsc = sc * (1 - k * 0.08);
+      gh.texture = frames[gfi < 0 ? gfi + frames.length : gfi];
+      gh.anchor.set(atlas.flyAnchorX, atlas.flyAnchorY);
+      gh.position.set(gx, gy);
+      gh.rotation = Math.atan2(gdy, p.vx);
+      gh.scale.set(gsc, gsc * flipY);
+      gh.tint = k === 1 ? FLAME_BODY : PALM_CRIMSON;
+      gh.alpha = k === 1 ? 0.22 : 0.09;
+      gh.visible = true;
     }
-    const x = p.x;
-    const y = p.y - (H * 4 * u * (1 - u) + 30 * (1 - u)); // leaves the hand at chest height
-    const rot = Math.atan2(p.vy, p.vx) + p.age * 9;
-    // shadow on the floor, sharper as it comes down
-    const lift = 1 - u;
-    this.groundGfx.ellipse(x, p.y, s * (1.4 - 0.5 * lift), s * (0.55 - 0.2 * lift));
-    this.fl(this.groundGfx, PALM_SCORCH, 0.3 - 0.12 * lift);
-    // poison haze
-    g.circle(x, y, s * 2);
-    this.fl(g, PALM_POISON, 0.13);
-    // flame tongues rising off the palm (fire goes up on screen whatever the spin), three colour layers
-    const n = 6;
-    for (let layer = 0; layer < 3; layer += 2) {
-      const wk = layer === 0 ? 1 : 0.45;
-      for (let i = 0; i < n; i++) {
-        const a = Math.PI + (Math.PI * (i + 0.5)) / n; // upper half of a circle round the palm
-        const fx = x + Math.cos(a) * s * 0.95;
-        const fy = y + Math.sin(a) * s * 0.75 + s * 0.35;
-        const f = this.flick(i, p.seed);
-        const hh = s * (1.25 + 0.9 * Math.sin(Math.PI * (i + 0.5) / n)) * f * wk;
-        this.flamePath(g, fx, fy, s * 0.34 * wk + 1, hh, (Math.cos(a) * 0.35 - ux * 0.5) * hh * 0.5);
-      }
-      this.fl(g, layer === 0 ? FLAME_OUTER : layer === 1 ? FLAME_BODY : FLAME_CORE, layer === 0 ? 0.75 : 0.85);
-    }
-    // the palm: dark crimson, a hot core, burnt-in creases, poison veins
-    this.palmPath(g, x, y, s, rot, 1);
-    this.fl(g, PALM_CRIMSON, 0.97);
-    this.palmPath(g, x, y, s * 0.62, rot, 1);
-    this.fl(g, FLAME_BODY, 0.45 + 0.2 * this.flick(9, p.seed));
-    this.palmPath(g, x, y, s, rot, 1);
-    this.st(g, 1.6, FLAME_BODY, 0.9);
-    this.palmLines(g, x, y, s, rot, 1);
-    this.st(g, 1.1, 0x2a0606, 0.85);
-    this.palmVeins(g, x, y, s, rot, 1);
-    this.st(g, 1.2, PALM_POISON, 0.8);
-    if (Math.random() < 0.75) {
-      const poison = Math.random() < 0.3;
-      this.emit(TEX_GLOW, x + (Math.random() - 0.5) * s, y - Math.random() * s, -p.vx * 0.15 + (Math.random() - 0.5) * 30, -p.vy * 0.15 - 40, 0.3 + Math.random() * 0.25, poison ? 0.45 : 0.3, 0.05, poison ? PALM_POISON : Math.random() < 0.5 ? FLAME_CORE : FLAME_BODY, poison ? 0.5 : 0.95, 0.93, -60, 0);
+
+    // Restrained ember & jade-venom flecks trailing off the flying palm
+    if (Math.random() < 0.45) {
+      const poison = Math.random() < 0.28;
+      this.emit(
+        poison ? TEX_INK : TEX_GLOW,
+        x - Math.cos(rot) * 14 + (Math.random() - 0.5) * 10,
+        y - Math.sin(rot) * 14 + (Math.random() - 0.5) * 10,
+        -p.vx * 0.14 + (Math.random() - 0.5) * 24,
+        -p.vy * 0.14 - 30,
+        0.26 + Math.random() * 0.18,
+        poison ? 0.13 : 0.2,
+        0.04,
+        poison ? PALM_POISON : Math.random() < 0.5 ? FLAME_CORE : FLAME_BODY,
+        poison ? 0.55 : 0.85,
+        0.92,
+        -45,
+        0
+      );
     }
   }
 
-  /** Poison-green veins running from the palm's heel up each finger. */
-  private palmVeins(g: Graphics, cx: number, cy: number, s: number, rot: number, sq: number): void {
-    const cr = Math.cos(rot);
-    const sr = Math.sin(rot);
-    for (let f = 1; f <= 4; f++) {
-      const u1 = PALM_PARTS[f * 5] * s;
-      const v1 = PALM_PARTS[f * 5 + 1] * s;
-      const u2 = u1 + PALM_PARTS[f * 5 + 2] * s * 0.7;
-      const v2 = v1 + Math.sin(PALM_PARTS[f * 5 + 4]) * PALM_PARTS[f * 5 + 2] * s * 0.7;
-      const u0 = 0.2 * s;
-      const v0 = v1 * 0.4;
-      g.moveTo(cx + u0 * cr - v0 * sr, cy + (u0 * sr + v0 * cr) * sq);
-      g.lineTo(cx + u1 * cr - v1 * sr, cy + (u1 * sr + v1 * cr) * sq);
-      g.lineTo(cx + u2 * cr - v2 * sr, cy + (u2 * sr + v2 * cr) * sq);
-    }
+  /** Frees a 화염독장 landing impact sprite slot. */
+  private releasePalmImpact(r: number): void {
+    this.poolImpactUsed[r] = 0;
+    this.poolImpactSprites[r].visible = false;
   }
 
   /**
-   * 화염독장 landing: a palm-shaped blaze flaring across the floor — the print swelling out from the landing in
-   * white-hot → orange → crimson as it fades, lying the way the palm flew.
+   * 화염독장 landing (pixel-art): an 8-frame one-shot ground slam shockwave & blazing palm flare.
    */
-  private drawPalmFlash(g: Graphics, b: FxBurst, t: number): void {
-    const k = easeOutCubic(t);
-    const fade = 1 - t;
-    const sq = TAIJI_SQUASH;
-    const S = b.radius;
-    this.palmPath(g, 0, 0, S * (0.5 + 0.7 * k), b.angle, sq);
-    this.fl(g, FLAME_OUTER, 0.5 * fade);
-    this.palmPath(g, 0, 0, S * (0.4 + 0.55 * k), b.angle, sq);
-    this.fl(g, FLAME_BODY, 0.65 * fade);
-    this.palmPath(g, 0, 0, S * (0.3 + 0.35 * k), b.angle, sq);
-    this.fl(g, FLAME_CORE, 0.8 * fade * fade);
+  private drawPalmFlash(b: FxBurst, t: number): void {
+    const atlas = this.ensurePalmFx();
+    if (b.block < 0) {
+      let r = -1;
+      for (let k = 0; k < PALM_IMPACT_RIGS; k++) {
+        if (!this.poolImpactUsed[k]) {
+          r = k;
+          break;
+        }
+      }
+      if (r < 0) return;
+      this.poolImpactUsed[r] = 1;
+      b.block = r;
+      const sp = this.poolImpactSprites[r];
+      const sc = b.radius / atlas.impactNatR;
+      const flipX = Math.cos(b.angle) < 0 ? -1 : 1;
+      sp.anchor.set(atlas.impactAnchorX, atlas.impactAnchorY);
+      sp.position.set(b.x, b.y);
+      sp.scale.set(sc * flipX, sc);
+      sp.alpha = 1;
+      sp.visible = true;
+    }
+    const sp = this.poolImpactSprites[b.block];
+    const frames = atlas.impact;
+    const fi = Math.min(frames.length - 1, Math.floor(t * frames.length));
+    sp.texture = frames[fi];
+    sp.alpha = t > 0.72 ? 1 - (t - 0.72) / 0.28 : 1;
   }
 
-  /** Frees a 화염독장 pool rig block (hides its base and flames). */
+  /** Frees a 화염독장 pool rig block (hides its crater base and upright flame sprites). */
   private releasePoolRig(r: number): void {
     this.poolRigUsed[r] = 0;
-    this.poolBase[r].visible = false;
-    for (let f = 0; f < POOL_FLAMES; f++) this.poolFlames[r * POOL_FLAMES + f].visible = false;
+    this.poolBaseSprites[r].visible = false;
+    this.poolFireSprites[r].visible = false;
   }
 
   /**
-   * Claims a pool rig for burst b and builds it at the pool's spot: the base (a scorched blot, a green pool of
-   * poison, a crimson rim, the palm print stamped in the middle as a live coal lying the way it was thrown) and rim
-   * flame sprites of uneven height and width — every fourth one poison green. Returns false when all are in use.
+   * Claims a pixel-art pool rig for burst b: one looping scorched-crater/palm-print base sprite (quantized
+   * to the nearest of 8 pixel-aligned directions) and one always-upright looping flame/miasma sprite.
    */
   private buildPoolRig(b: FxBurst): boolean {
     let r = -1;
@@ -1775,78 +1803,57 @@ export class MartialArtFX {
       }
     }
     if (r < 0) return false;
+    const atlas = this.ensurePalmFx();
     this.poolRigUsed[r] = 1;
     b.block = r;
-    const R = b.radius;
-    const sq = TAIJI_SQUASH;
-    const g = this.poolBase[r];
-    g.clear();
-    g.position.set(b.x, b.y);
-    g.ellipse(0, 0, R, R * sq);
-    this.fl(g, PALM_SCORCH, 0.22);
-    g.ellipse(0, 0, R * 0.8, R * 0.8 * sq);
-    this.fl(g, b.accent, 0.28);
-    g.ellipse(0, 0, R * 0.97, R * 0.97 * sq);
-    this.st(g, 5, PALM_EMBER, 0.26);
-    g.ellipse(0, 0, R, R * sq);
-    this.st(g, 2.4, 0xb81d13, 0.75);
-    const ps = R * 0.36;
-    this.palmPath(g, 0, 0, ps * 1.08, b.angle, sq);
-    this.fl(g, 0x2a0606, 0.5);
-    this.palmPath(g, 0, 0, ps, b.angle, sq);
-    this.fl(g, b.color, 0.8);
-    this.palmPath(g, 0, 0, ps * 0.6, b.angle, sq);
-    this.fl(g, FLAME_BODY, 0.5);
-    this.palmLines(g, 0, 0, ps, b.angle, sq);
-    this.st(g, 1, 0x2a0606, 0.45);
-    g.visible = true;
-    for (let f = 0; f < POOL_FLAMES; f++) {
-      const k = r * POOL_FLAMES + f;
-      const sp = this.poolFlames[k];
-      const ang = (f / POOL_FLAMES) * TAU + hash01(b.seed, f + 60) * 0.35;
-      const rr = R * (0.9 + 0.12 * hash01(b.seed, f + 70));
-      sp.position.set(b.x + Math.cos(ang) * rr, b.y + Math.sin(ang) * rr * sq);
-      const green = f % 4 === 3;
-      this.poolFlameH[k] = R * (green ? 0.3 : 0.14 + 0.3 * hash01(b.seed, f + 80) * hash01(b.seed, f + 85));
-      this.poolFlameW[k] = (0.55 + 0.6 * hash01(b.seed, f + 90)) * R * 0.0095;
-      sp.scale.set(0.001);
-      sp.visible = true;
-    }
+
+    const aIdx = quantizePalmAngleIdx(b.angle);
+    const flipX = quantizePalmFlipX(b.angle, aIdx);
+    const fVar = (r + (b.seed > 0.5 ? 1 : 0)) & 1;
+    this.poolAngleIdx[r] = aIdx;
+    this.poolFlipX[r] = flipX;
+    this.poolFireVar[r] = fVar;
+
+    const baseSp = this.poolBaseSprites[r];
+    baseSp.anchor.set(atlas.poolBaseAnchorX, atlas.poolBaseAnchorY);
+    baseSp.position.set(b.x, b.y);
+    baseSp.texture = atlas.poolBases[aIdx][0];
+    baseSp.visible = true;
+
+    const fireSp = this.poolFireSprites[r];
+    fireSp.anchor.set(atlas.poolFireAnchorX, atlas.poolFireAnchorY);
+    fireSp.position.set(b.x, b.y);
+    fireSp.texture = atlas.poolFires[fVar][0];
+    fireSp.visible = true;
     return true;
   }
 
   /**
-   * 화염독장 pool, on the floor for its whole life: the prebuilt rig fades in fast and out over the last third, its
-   * rim flames flicker and sway (scale and lean only), and bubbles well up and pop in the poison.
+   * 화염독장 pool (pixel-art), on the floor for its whole life: advances the seamless crater/coal/bubble
+   * loop and the upright clustered flame/venom-miasma loop, easing in briskly and fading out cleanly.
    */
   private drawPalmPool(b: FxBurst, t: number): void {
     if (b.block < 0 && !this.buildPoolRig(b)) return;
+    const atlas = this.ensurePalmFx();
     const r = b.block;
-    const a = clamp01(t / 0.06) * (1 - clamp01((t - 0.7) / 0.3));
-    const grow = 0.85 + 0.15 * easeOutCubic(clamp01(t / 0.12));
-    const base = this.poolBase[r];
-    base.alpha = a * (0.92 + 0.08 * Math.sin(this.time * 7 + b.seed * 6));
-    base.scale.set(grow);
-    const rise = clamp01(t / 0.15);
-    for (let f = 0; f < POOL_FLAMES; f++) {
-      const k = r * POOL_FLAMES + f;
-      const sp = this.poolFlames[k];
-      const fk = this.flick(f, b.seed);
-      sp.scale.set(this.poolFlameW[k] * (0.85 + 0.15 * fk), (this.poolFlameH[k] / FLAME_TEX_H) * fk * rise);
-      sp.rotation = Math.sin(this.time * 4.3 + f * 1.7) * 0.18;
-      sp.alpha = a;
-    }
-    // bubbles: each wells up over its own cycle and pops
-    const gg = this.poolOverGfx;
-    const R = b.radius * grow;
-    const sq = TAIJI_SQUASH;
-    for (let i = 0; i < 6; i++) {
-      const cyc = (this.time * 1.6 + hash01(b.seed, i)) % 1;
-      const ba = hash01(b.seed, i + 20) * TAU;
-      const bd = Math.sqrt(hash01(b.seed, i + 40)) * R * 0.75;
-      gg.circle(b.x + Math.cos(ba) * bd, b.y + Math.sin(ba) * bd * sq, 1.5 + 4.5 * cyc);
-      this.st(gg, 1.3, i % 2 ? b.accent : PALM_EMBER, 0.8 * a * (1 - cyc * cyc));
-    }
+    const a = clamp01(t / 0.08) * (1 - clamp01((t - 0.74) / 0.26));
+    const grow = 0.88 + 0.12 * easeOutCubic(clamp01(t / 0.1));
+    const sc = (b.radius / atlas.poolNatR) * grow;
+
+    const baseFrames = atlas.poolBases[this.poolAngleIdx[r]];
+    const bfi = Math.floor((b.age + b.seed * 2) * POOL_BASE_FPS) % baseFrames.length;
+    const baseSp = this.poolBaseSprites[r];
+    baseSp.texture = baseFrames[bfi < 0 ? bfi + baseFrames.length : bfi];
+    baseSp.scale.set(sc * this.poolFlipX[r], sc);
+    baseSp.alpha = a;
+
+    const fireFrames = atlas.poolFires[this.poolFireVar[r]];
+    const ffi = Math.floor((b.age + b.seed * 3) * POOL_FIRE_FPS) % fireFrames.length;
+    const fireSp = this.poolFireSprites[r];
+    const rise = 0.65 + 0.35 * easeOutCubic(clamp01(t / 0.14));
+    fireSp.texture = fireFrames[ffi < 0 ? ffi + fireFrames.length : ffi];
+    fireSp.scale.set(sc, sc * rise);
+    fireSp.alpha = a;
   }
 
   /**
