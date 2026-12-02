@@ -59,6 +59,17 @@ const TAIJI_SQUASH = 0.6;
 const TAIJI_FADE_IN = 0.15;
 const TAIJI_FADE_OUT = 0.3;
 const B_VENOM = 7; // 만천화우: 독침이 꽂힌 자리에 번지는 독 얼룩
+const B_TORTOISE = 8; // 현무빙갑: 거북 등껍질 얼음 방패가 덮였다 터지며 서리 파동
+const B_ICE_ROOT = 9; // 현무빙갑 ★3: 속박된 적의 발을 가두는 얼음 가시
+/** 현무빙갑 shell dome over the hero (local to the feet) */
+const SHELL_CY = -38;
+const SHELL_RX = 44;
+const SHELL_RY = 52;
+const SHELL_BURST_T = 0.3; // fraction of the cast when the shell shatters
+const ICE_BLUE = 0x4a89bc;
+const ICE_DEEP = 0x1d3b57;
+/** 현무 결빙진 radius under the feet while the ★3 guard holds */
+const GUARD_SEAL_R = 72;
 /** 만천화우: needles leave the hand this high, arc this high per px thrown (capped), three to a throw */
 const NEEDLE_HAND_Y = 40;
 const NEEDLE_ARC_BASE = 90;
@@ -222,6 +233,8 @@ export class MartialArtFX {
 
   private particleCursor = 0;
   private time = 0;
+  /** seconds the 현무빙갑 ★3 guard has been up (fade-in) */
+  private guardTime = 0;
   private playerX = 0;
   private playerY = 0;
 
@@ -346,7 +359,6 @@ export class MartialArtFX {
       const pk = PROJ_PIXEL[k];
       if (pk) this.pixel.get(pk);
       if (k === 'FIREBALL') this.pixel.get('fireRing');
-      if (k === 'FROST_NOVA') this.pixel.prepare(['frostNova', 'iceRoot']);
       if (k === 'THUNDER_ORB') this.pixel.get('plasmaBlast');
     }
     if (has('BURN') && has('WIND')) this.pixel.prepare(['fireTornado', 'fireRing']);
@@ -385,11 +397,11 @@ export class MartialArtFX {
         this.spawnBurst(B_TAIJI, x, y, 0, radius, star, color, accent, Math.max(0.8, duration + 0.15), true);
         break;
 
-      case 'FROST_NOVA': {
-        // pixelfx frost nova: crystals erupting in a ring from the feet outward
-        this.pixel.play('frostNova', x, y, radius / 104, big ? 1.0 : 0.85, 0, false, false, 0, 0, true);
+      case 'FROST_NOVA':
+        // 현무빙갑: a tortoise-shell dome of ice snaps shut over the hero, then bursts — shards fly and a frost
+        // wave runs out over the floor to the skill's radius, ice spikes jutting up along its front
+        this.spawnBurst(B_TORTOISE, x, y, 0, radius, star, color, accent, big ? 0.85 : 0.75, true);
         break;
-      }
 
       case 'POISON_NEEDLE': {
         // 만천화우: a flick of the wrist — glints of needles and drops of venom thrown up into the sky
@@ -579,7 +591,8 @@ export class MartialArtFX {
         return;
       }
       case 'ROOT':
-        this.pixel.play('iceRoot', x - radius * 1.1, y + radius * 0.8, radius / 22, 0.9, 0, false, false, 0, 0, true);
+        // ice spikes clamp round the feet for as long as the root holds (x2 = seconds), then shatter
+        this.spawnBurst(B_ICE_ROOT, x, y, 0, radius, 3, FROST_WHITE, ICE_BLUE, Math.max(0.5, x2), false);
         break;
       case 'ORB_BLAST': {
         if (x2 === 1) {
@@ -741,7 +754,8 @@ export class MartialArtFX {
     playerX: number,
     playerY: number,
     projectiles: readonly ProjectileRenderView[],
-    enemies: readonly StatusRenderView[]
+    enemies: readonly StatusRenderView[],
+    guardRemaining = 0
   ): void {
     this.time += dt;
     this.playerX = playerX;
@@ -756,8 +770,97 @@ export class MartialArtFX {
     this.updateCuts(dt);
     this.updateStatusAmbience(dt, enemies);
     this.updateBursts(dt);
+    this.updateGuard(dt, guardRemaining);
     this.updateParticles(dt);
     this.pixel.update(dt, playerX, playerY);
+  }
+
+  /**
+   * 현무빙갑 ★3 guard: while the damage cut holds, a 현무 결빙진 turns under the feet and a faint ice shell
+   * shimmers round the hero, fading in after the cast and out over the last moments.
+   */
+  private updateGuard(dt: number, remaining: number): void {
+    if (remaining <= 0) {
+      this.guardTime = 0;
+      return;
+    }
+    this.guardTime += dt;
+    const a = clamp01((this.guardTime - 0.2) / 0.3) * clamp01(remaining / 0.5);
+    if (a <= 0) return;
+    const x = this.playerX;
+    const y = this.playerY;
+    const gg = this.groundGfx;
+    const sq = TAIJI_SQUASH;
+    const R = GUARD_SEAL_R;
+    const rot = this.time * 0.6;
+    // seal: pale disc, double rim, a turning hexagon and six tick marks like trigram bars
+    gg.ellipse(x, y, R, R * sq);
+    this.fl(gg, FROST_WHITE, 0.16 * a);
+    gg.ellipse(x, y, R, R * sq);
+    this.st(gg, 2.2, ICE_BLUE, 0.6 * a);
+    gg.ellipse(x, y, R * 0.86, R * 0.86 * sq);
+    this.st(gg, 1, ICE_BLUE, 0.45 * a);
+    for (let k = 0; k <= 6; k++) {
+      const ang = rot + (k * TAU) / 6;
+      const px = x + Math.cos(ang) * R * 0.62;
+      const py = y + Math.sin(ang) * R * 0.62 * sq;
+      if (k === 0) gg.moveTo(px, py);
+      else gg.lineTo(px, py);
+    }
+    this.st(gg, 1.6, ICE_BLUE, 0.55 * a);
+    for (let k = 0; k < 6; k++) {
+      const ang = rot + ((k + 0.5) * TAU) / 6;
+      const c = Math.cos(ang);
+      const sn = Math.sin(ang);
+      for (let bar = 0; bar < 2; bar++) {
+        const rr = R * (0.7 + bar * 0.07);
+        const tx = -sn * 6;
+        const ty = c * 6 * sq;
+        gg.moveTo(x + c * rr - tx, y + sn * rr * sq - ty);
+        gg.lineTo(x + c * rr + tx, y + sn * rr * sq + ty);
+      }
+    }
+    this.st(gg, 2, ICE_DEEP, 0.5 * a);
+    // faint shell shimmering round the body
+    const shimmer = 0.75 + 0.25 * Math.sin(this.time * 5);
+    this.drawShell(this.trailGfx, x, y + SHELL_CY, 1.06, 0.1 * a * shimmer, 0.32 * a * shimmer, 1.2);
+  }
+
+  /** Tortoise-shell ice dome centred at (cx, cy), scaled by `s`: centre hexagon, outer ring of plates, rim. */
+  private drawShell(g: Graphics, cx: number, cy: number, s: number, fillA: number, lineA: number, lineW: number): void {
+    const rx = SHELL_RX * s;
+    const ry = SHELL_RY * s;
+    g.ellipse(cx, cy, rx, ry);
+    this.fl(g, FROST_WHITE, fillA);
+    // centre plate and the ring of plates round it (outer hex turned 30°), spokes out to the rim
+    for (let ring = 0; ring < 2; ring++) {
+      const rr = ring === 0 ? 0.36 : 0.74;
+      const off = ring === 0 ? 0 : Math.PI / 6;
+      for (let k = 0; k <= 6; k++) {
+        const ang = off + (k * TAU) / 6 - Math.PI / 2;
+        const px = cx + Math.cos(ang) * rr * rx;
+        const py = cy + Math.sin(ang) * rr * ry;
+        if (k === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+    }
+    for (let k = 0; k < 6; k++) {
+      const a0 = (k * TAU) / 6 - Math.PI / 2;
+      // centre-plate corner → outer ring (between two of its corners)
+      g.moveTo(cx + Math.cos(a0) * 0.36 * rx, cy + Math.sin(a0) * 0.36 * ry);
+      g.lineTo(cx + Math.cos(a0) * 0.64 * rx, cy + Math.sin(a0) * 0.64 * ry);
+      // outer ring corner → rim
+      const a1 = a0 + Math.PI / 6;
+      g.moveTo(cx + Math.cos(a1) * 0.74 * rx, cy + Math.sin(a1) * 0.74 * ry);
+      g.lineTo(cx + Math.cos(a1) * rx, cy + Math.sin(a1) * ry);
+    }
+    this.st(g, lineW, ICE_BLUE, lineA);
+    g.ellipse(cx, cy, rx, ry);
+    this.st(g, lineW + 1, ICE_DEEP, lineA * 0.9);
+    // a glint on the upper-left of the dome
+    g.moveTo(cx - rx * 0.62, cy - ry * 0.3);
+    g.quadraticCurveTo(cx - rx * 0.5, cy - ry * 0.72, cx - rx * 0.12, cy - ry * 0.86);
+    this.st(g, lineW + 0.8, 0xffffff, lineA);
   }
 
   private updateProjectiles(projectiles: readonly ProjectileRenderView[]): void {
@@ -1209,6 +1312,119 @@ export class MartialArtFX {
     else if (b.kind === B_TAIJI) this.drawTaiji(g, b);
     else if (b.kind === B_RIPPLE) this.drawRipple(g, b, t);
     else if (b.kind === B_VENOM) this.drawVenom(b, t);
+    else if (b.kind === B_TORTOISE) this.drawTortoise(g, b, t);
+    else if (b.kind === B_ICE_ROOT) this.drawIceRoot(g, b, t);
+  }
+
+  /**
+   * 현무빙갑 cast — the shell dome snaps shut over the hero (overshooting a little), glows, and at
+   * SHELL_BURST_T bursts into shards; from there a jagged frost ring runs out over the floor to the radius
+   * with ice spikes jutting up along its front.
+   */
+  private drawTortoise(g: Graphics, b: FxBurst, t: number): void {
+    const big = b.star === 3;
+    if (t < SHELL_BURST_T) {
+      const k = t / SHELL_BURST_T;
+      const s = k < 0.45 ? 0.55 + 0.6 * easeOutCubic(k / 0.45) : 1.15 - 0.1 * ((k - 0.45) / 0.55);
+      const glow = k > 0.6 ? (k - 0.6) / 0.4 : 0;
+      this.drawShell(g, 0, SHELL_CY, s, 0.2 + 0.15 * glow, 0.95, 2 + glow * 1.5);
+    } else if (b.step === 0) {
+      b.step = 1;
+      const n = big ? 16 : 11;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * TAU + Math.random() * 0.3;
+        const sp = 220 + Math.random() * 200;
+        this.emit(TEX_SHARD, b.x + Math.cos(a) * SHELL_RX, b.y + SHELL_CY + Math.sin(a) * SHELL_RY, Math.cos(a) * sp, Math.sin(a) * sp * 0.7 - 60, 0.35 + Math.random() * 0.2, 0.7 + Math.random() * 0.4, 0.2, i % 2 ? FROST_WHITE : b.accent, 0.95, 0.88, 420, (Math.random() - 0.5) * 12);
+      }
+      this.emit(TEX_GLOW, b.x, b.y + SHELL_CY, 0, 0, 0.18, 3.2, 1, FROST_WHITE, 0.8, 1, 0, 0);
+    }
+
+    // frost wave across the floor (world coords on the ground layer)
+    const wt = (t - SHELL_BURST_T * 0.8) / (1 - SHELL_BURST_T * 0.8);
+    if (wt <= 0) return;
+    const run = easeOutCubic(clamp01(wt / 0.7));
+    const fade = 1 - clamp01((wt - 0.45) / 0.55);
+    const R = 28 + (b.radius - 28) * run;
+    const sq = TAIJI_SQUASH;
+    const gg = this.groundGfx;
+    const teeth = 28;
+    for (let i = 0; i <= teeth; i++) {
+      const a = (i / teeth) * TAU;
+      const rr = R * (i % 2 === 0 ? 1 : 0.9 + 0.05 * hash01(b.seed, i));
+      const px = b.x + Math.cos(a) * rr;
+      const py = b.y + Math.sin(a) * rr * sq;
+      if (i === 0) gg.moveTo(px, py);
+      else gg.lineTo(px, py);
+    }
+    gg.closePath();
+    this.fl(gg, b.accent, 0.22 * fade);
+    gg.ellipse(b.x, b.y, R, R * sq);
+    this.st(gg, 3, ICE_BLUE, 0.7 * fade);
+    gg.ellipse(b.x, b.y, R * 0.93, R * 0.93 * sq);
+    this.st(gg, 1.2, 0xffffff, 0.8 * fade);
+
+    // ice spikes jutting up along the wave front (in front of / over the figures)
+    const spikes = big ? 18 : 13;
+    const rise = 1 - clamp01((wt - 0.55) / 0.45);
+    for (let i = 0; i < spikes; i++) {
+      const a = ((i + hash01(b.seed, i + 50) * 0.6) / spikes) * TAU;
+      const px = Math.cos(a) * R;
+      const py = Math.sin(a) * R * sq;
+      const h = (14 + 12 * hash01(b.seed, i + 90)) * (big ? 1.25 : 1) * rise * clamp01(wt * 4);
+      if (h < 1) continue;
+      const w = 4 + 2 * hash01(b.seed, i + 7);
+      const lean = Math.cos(a) * 4;
+      g.moveTo(px - w, py);
+      g.lineTo(px + lean, py - h);
+      g.lineTo(px + w, py);
+      g.closePath();
+    }
+    this.fl(g, FROST_WHITE, 0.92 * fade);
+    this.st(g, 1.1, ICE_BLUE, 0.9 * fade);
+  }
+
+  /** 현무빙갑 ★3 root: a ring of ice spikes clamped round an enemy's feet; they crack apart when it ends. */
+  private drawIceRoot(g: Graphics, b: FxBurst, t: number): void {
+    const life = b.duration;
+    const age = t * life;
+    const grow = easeOutCubic(clamp01(age / 0.14));
+    const end = clamp01((life - age) / 0.18);
+    const r = b.radius;
+    if (end < 0.5 && b.step === 0) {
+      b.step = 1;
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * TAU + Math.random() * 0.4;
+        const sp = 70 + Math.random() * 80;
+        this.emit(TEX_SHARD, b.x + Math.cos(a) * r, b.y + Math.sin(a) * r * 0.5, Math.cos(a) * sp, -40 - Math.random() * 60, 0.3, 0.5, 0.15, i % 2 ? FROST_WHITE : ICE_BLUE, 0.95, 0.9, 380, (Math.random() - 0.5) * 10);
+      }
+    }
+    if (end <= 0) return;
+    // frosted patch on the floor
+    const gg = this.groundGfx;
+    gg.ellipse(b.x, b.y + 2, r * 1.5 * grow, r * 0.7 * grow);
+    this.fl(gg, FROST_WHITE, 0.4 * end);
+    gg.ellipse(b.x, b.y + 2, r * 1.5 * grow, r * 0.7 * grow);
+    this.st(gg, 1.4, ICE_BLUE, 0.6 * end);
+    // spikes: back row first so the front row overlaps it
+    const n = 7;
+    for (let row = 0; row < 2; row++) {
+      for (let i = 0; i < n; i++) {
+        const a = ((i + 0.5 * hash01(b.seed, i)) / n) * TAU;
+        const sn = Math.sin(a);
+        if ((row === 0) !== (sn < 0)) continue;
+        const px = Math.cos(a) * r * 1.15;
+        const py = 2 + sn * r * 0.55;
+        const h = r * (0.9 + 0.7 * hash01(b.seed, i + 11)) * grow;
+        const w = r * 0.28;
+        const lean = Math.cos(a) * r * 0.35;
+        g.moveTo(px - w, py);
+        g.lineTo(px + lean, py - h);
+        g.lineTo(px + w, py);
+        g.closePath();
+      }
+      this.fl(g, FROST_WHITE, (row === 0 ? 0.75 : 0.92) * end);
+      this.st(g, 1.2, ICE_BLUE, 0.9 * end);
+    }
   }
 
   /** 만천화우 landing stain on the floor: a green splotch spreading under a thin ring, then soaking away. */

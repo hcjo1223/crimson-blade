@@ -428,7 +428,7 @@ export const App: React.FC = () => {
 
         inkPool.update(dt);
         swordTrail.update(dt);
-        martialFx.update(dt, player.x, player.y, weaponSystem.projectiles, enemyAI.pool);
+        martialFx.update(dt, player.x, player.y, weaponSystem.projectiles, enemyAI.pool, player.guardRemaining);
 
         const waveCleared = waveSpawner.update(dt, enemyAI, player, ARENA_WIDTH, ARENA_HEIGHT);
         const dashRatio = player.dashCooldownRemaining / player.dashCooldownTotal;

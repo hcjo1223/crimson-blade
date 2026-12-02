@@ -1119,10 +1119,11 @@ export class WeaponSystem {
       );
       if (!enemy.active) continue;
       if (root > 0) {
-        enemy.rootTimer = Math.max(enemy.rootTimer, WeaponSystem.ccFor(enemy, root));
+        const rootFor = WeaponSystem.ccFor(enemy, root);
+        enemy.rootTimer = Math.max(enemy.rootTimer, rootFor);
         if (rootVisuals < 10) {
           rootVisuals++;
-          this.emitEffect('ROOT', enemy.x, enemy.y, 0, 0, enemy.def.radius);
+          this.emitEffect('ROOT', enemy.x, enemy.y, rootFor, 0, enemy.def.radius);
         }
       }
     }

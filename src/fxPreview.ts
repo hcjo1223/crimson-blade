@@ -1,5 +1,5 @@
 // 무공 이펙트 미리보기 (dev only — the production build bundles index.html only).
-// `npm run dev` → /fx-preview.html?scale=0.51, then in the console e.g. __fx.plum(3) / __fx.line(3) / __fx.taiji(3) / __fx.volley(3);
+// `npm run dev` → /fx-preview.html?scale=0.51, then in the console e.g. __fx.plum(3) / __fx.line(3) / __fx.taiji(3) / __fx.volley(3) / __fx.nova(3);
 // __fx.step(0.2) advances the simulation.
 import { Application, Container, Graphics, Texture, TilingSprite } from 'pixi.js';
 import { TextureFactory } from '@/core/TextureFactory';
@@ -35,7 +35,7 @@ const foes = [[20, -10], [60, 30], [-10, 40], [40, -50], [140, 10]].map(([dx, dy
 for (const f of foes) foeGfx.circle(f.x, f.y, 16).fill({ color: 0x7a1010, alpha: 0.7 });
 
 const fx = new MartialArtFX(ground, top, 180);
-fx.prepare(['FLAME_LOTUS', 'WIND_CRESCENT', 'WHIRLWIND', 'POISON_NEEDLE'], ['BURN', 'WIND']);
+fx.prepare(['FLAME_LOTUS', 'WIND_CRESCENT', 'WHIRLWIND', 'POISON_NEEDLE', 'FROST_NOVA'], ['BURN', 'WIND', 'CHILL']);
 const skill = (id: string): AuxiliarySkillDef => AUXILIARY_SKILLS.find((d) => d.id === id)!;
 const starRange = (star: number) => (star === 3 ? 1.38 : star === 2 ? 1.15 : 1);
 
@@ -44,6 +44,7 @@ type Proj = ProjectileRenderView & { life: number; hit: Set<number>; element: El
 const projs: Proj[] = [];
 const none: never[] = [];
 // repeating cast (auras recast on cooldown while the previous one is still fading)
+let guard = 0;
 let repeat: null | { every: number; next: number; cast: () => void } = null;
 
 const simStep = (dt: number) => {
@@ -132,6 +133,18 @@ const simStep = (dt: number) => {
       });
     }
   },
+  /** 현무빙갑 (REACTIVE_NOVA): shell bursts into a frost wave; ★3 roots foes in range and raises the 3 s guard */
+  nova(star: 1 | 2 | 3) {
+    const def = skill('ice_prison');
+    const r = def.range * starRange(star);
+    fx.spawnCast(def.fx, heroX, heroY, 0, r, star, def.color, def.accentColor);
+    for (const f of foes) {
+      if (Math.hypot(f.x - heroX, f.y - heroY) > r) continue;
+      fx.spawnHit(f.x, f.y, Math.atan2(f.y - heroY, f.x - heroX), 'CHILL', false);
+      if (star === 3) fx.spawnEffect('ROOT', f.x, f.y, def.evo!.root3!, 0, 16);
+    }
+    if (star === 3) guard = def.evo!.guardDuration3!;
+  },
   /** 태극혜검진 (AURA): recast on its real cooldown, each cast lingering for its 4 ticks; ★3 deflects a few shots */
   taiji(star: 1 | 2 | 3) {
     const def = skill('wind_vortex');
@@ -152,7 +165,8 @@ const simStep = (dt: number) => {
     for (let i = 0; i < n; i++) {
       simStep(1 / 60);
       hero.update(1 / 60, heroX, heroY, false, false, false, false, 0);
-      fx.update(1 / 60, heroX, heroY, projs, none);
+      guard = Math.max(0, guard - 1 / 60);
+      fx.update(1 / 60, heroX, heroY, projs, none, guard);
     }
     app.render();
   },
