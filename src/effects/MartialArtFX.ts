@@ -72,7 +72,9 @@ const B_PUNCH = 13; // 백보신권 시전: 주먹 끝에서 앞으로 터지는
 const B_ENSO = 14; // 어검술 시전: 비검이 나타나는 자리에 한 붓에 그어지는 원상(圓相)
 /** 어검술 ink trail: points kept per sword (one per frame), ribbon width at the sword */
 const SWORD_TRAIL_N = 12;
-const SWORD_TRAIL_W = 12;
+const SWORD_TRAIL_W = 7;
+/** 어검술 sword sprite size (the swords read too big next to the hero at 0.95; shrunk by 60%) */
+const SWORD_SPRITE_SCALE = 0.95 * 0.4;
 /** 어검술 ★3 dragon weave: side-to-side amplitude (px) and frequency (rad/s) once launched */
 const SWORD_WEAVE_AMP = 13;
 const SWORD_WEAVE_W = 13;
@@ -1125,7 +1127,7 @@ export class MartialArtFX {
           break;
         }
         case 'INK_SWORD': {
-          sp.scale.set(base * 0.95);
+          sp.scale.set(base * SWORD_SPRITE_SCALE);
           this.drawInkSword(g, p, i, sp, base);
           break;
         }
