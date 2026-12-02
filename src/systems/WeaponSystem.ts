@@ -166,7 +166,7 @@ export type EffectVisualKind =
   | 'ORB_BLAST'
   /** 구천뇌격: bolt from (x, y) in the sky down to (x2, y2) */
   | 'SKY_BOLT'
-  /** 화염독장: a pool opens (radius) / one of its damage ticks */
+  /** 화염독장: a pool opens (radius; x2 = seconds, y2 = throw heading) / one of its damage ticks */
   | 'POOL'
   | 'POOL_TICK'
   /** 매화검법: plum petals bursting (radius); x2 = 1 for the ★3 blossoming tree */
@@ -778,6 +778,8 @@ export class WeaponSystem {
         p.noContact = true;
         p.poolRadius = poolR;
         p.life = dist / def.projectileSpeed + m * 0.12;
+        // how far it really travels (the stagger adds flight time) — MartialArtFX lands its arc there
+        p.arcD0 = p.life * def.projectileSpeed;
       }
     }
   }
@@ -1236,7 +1238,8 @@ export class WeaponSystem {
       z.tick = z.interval;
       z.damage = Math.max(1, Math.round(p.damage * (evo?.poolTickDamage ?? 0.35)));
       z.element = p.element;
-      this.emitEffect('POOL', z.x, z.y, z.life, 0, z.radius);
+      // y2 carries the throw's heading, so the palm print lies the way it flew
+      this.emitEffect('POOL', z.x, z.y, z.life, Math.atan2(p.vy, p.vx), z.radius);
       return;
     }
   }

@@ -69,6 +69,29 @@ const B_SCORCH = 10;
 const B_FIST = 11; // 백보신권·뇌전: 뇌전을 두른 권풍(주먹)이 날아가 첫 적에게 터짐
 const B_SHOCK = 12; // 연쇄 번개에 맞은 적의 몸을 잠깐 타고 도는 전류
 const B_PUNCH = 13; // 백보신권 시전: 주먹 끝에서 앞으로 터지는 충격파
+const B_POOL = 15; // 화염독장: 바닥에 찍힌 장인(掌印)과 끓어오르는 독화 장판
+/** 화염독장 palette (visual only): the palm's dark crimson, its ember rim, the poison green */
+const PALM_CRIMSON = 0x7a1010;
+const PALM_EMBER = 0xff7b3a;
+const PALM_POISON = 0x5cae3a;
+const PALM_SCORCH = 0x3a1008;
+/** 화염독장 throw: arc height (base + per px thrown, capped) and the flying palm's size */
+const PALM_ARC_BASE = 60;
+const PALM_ARC_PER_PX = 0.35;
+const PALM_ARC_MAX = 170;
+const PALM_SIZE = 12;
+/**
+ * Palm print parts in palm units (1 = palm half-width), fingers along +x: palm, four fingers, thumb —
+ * each [along, across, half-length, half-width, tilt].
+ */
+const PALM_PARTS = new Float32Array([
+  0, 0, 1.0, 0.9, 0,
+  1.45, -0.6, 0.62, 0.2, -0.12,
+  1.62, -0.2, 0.72, 0.21, -0.04,
+  1.58, 0.22, 0.68, 0.21, 0.04,
+  1.38, 0.6, 0.55, 0.19, 0.14,
+  0.35, 1.05, 0.55, 0.22, 0.95,
+]);
 const B_ENSO = 14; // 어검술 시전: 비검이 나타나는 자리에 한 붓에 그어지는 원상(圓相)
 /** 어검술 ink trail: points kept per sword (one per frame), ribbon width at the sword */
 const SWORD_TRAIL_N = 12;
@@ -141,14 +164,12 @@ const PRIMARY_SLASH: Readonly<Record<string, { key: PixelFxKey; reach: number; s
 
 /** Projectile skills drawn with pixelfx loops (묵혼검진 keeps its ink sword). */
 const PROJ_PIXEL: Readonly<Partial<Record<MartialFxKind, PixelFxKey>>> = {
-  FIREBALL: 'fireball',
   FLAME_LOTUS: 'fireball',
   FROST_NOVA: 'iceLance',
   THUNDER_ORB: 'voltOrb',
 };
 /** Native pixelfx pixels → world size, relative to the projectile's radius-based scale. */
 const PROJ_PIXEL_SCALE: Readonly<Partial<Record<MartialFxKind, number>>> = {
-  FIREBALL: 2.0,
   FLAME_LOTUS: 2.0,
   FROST_NOVA: 1.05,
   THUNDER_ORB: 0.75,
@@ -613,8 +634,9 @@ export class MartialArtFX {
         return;
       }
       case 'POOL':
-        // 화염독장: the burning poison pool spreading on the floor, lasting its whole life (x2 = seconds)
-        this.pixel.play('fireRing', x, y, radius / 92, Math.max(0.8, x2), 0, false, false, 0, 0, true);
+        // 화염독장: the palm stamped into the floor inside a scorched pool of boiling poison fire, for the pool's
+        // whole life (x2 = seconds, y2 = the throw's heading)
+        this.spawnBurst(B_POOL, x, y, y2, radius, 1, PALM_CRIMSON, PALM_POISON, Math.max(0.8, x2), false);
         return;
       case 'POOL_TICK':
         // embers and dark poison smoke boiling up inside the pool
@@ -624,7 +646,8 @@ export class MartialArtFX {
           const px = x + Math.cos(a) * d;
           const py = y + Math.sin(a) * d * 0.55;
           const ember = i % 3 !== 2;
-          this.emit(ember ? TEX_GLOW : TEX_INK, px, py, (Math.random() - 0.5) * 16, -40 - Math.random() * 40, 0.5 + Math.random() * 0.3, ember ? 0.38 : 0.3, 0.06, ember ? (i % 2 ? 0xb81d13 : EMBER_GOLD) : 0x2a1414, 0.85, 0.96, -20, 0);
+          // embers and green poison fumes
+          this.emit(TEX_GLOW, px, py, (Math.random() - 0.5) * 16, -40 - Math.random() * 40, 0.5 + Math.random() * 0.3, ember ? 0.38 : 0.6, ember ? 0.06 : 0.9, ember ? (i % 2 ? 0xb81d13 : EMBER_GOLD) : PALM_POISON, ember ? 0.85 : 0.3, 0.96, -20, 0);
         }
         return;
       case 'PLUM': {
@@ -693,8 +716,13 @@ export class MartialArtFX {
         break;
       case 'ORB_BLAST': {
         if (x2 === 1) {
-          // fire lob impact (화염독장): a quick ring of flame
+          // 화염독장 lands: a quick ring of flame and a splash of burning poison
           this.pixel.play('fireRing', x, y, radius / 92, 0.45, 0, false, false, 0, 0, true);
+          for (let i = 0; i < 8; i++) {
+            const a = Math.random() * TAU;
+            const sp = 90 + Math.random() * 130;
+            this.emit(i % 3 === 0 ? TEX_INK : TEX_GLOW, x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.55 - 70, 0.35 + Math.random() * 0.2, i % 3 === 0 ? 0.22 : 0.36, 0.06, i % 3 === 0 ? PALM_POISON : i % 2 ? PALM_EMBER : 0xb81d13, 0.9, 0.9, 380, 0);
+          }
           break;
         }
         const fx = this.pixel.get('plasmaBlast');
@@ -1097,6 +1125,11 @@ export class MartialArtFX {
       }
 
       switch (p.fx) {
+        case 'FIREBALL': {
+          sp.visible = false;
+          this.drawThrownPalm(g, p, base);
+          break;
+        }
         case 'POISON_NEEDLE': {
           sp.visible = false;
           this.drawNeedles(g, p);
@@ -1484,6 +1517,112 @@ export class MartialArtFX {
     else if (b.kind === B_SHOCK) this.drawShock(g, b, t);
     else if (b.kind === B_PUNCH) this.drawPunch(g, b, t);
     else if (b.kind === B_ENSO) this.drawEnso(g, b, t);
+    else if (b.kind === B_POOL) this.drawPalmPool(b, t);
+  }
+
+  /**
+   * A palm print (장인) at (cx, cy): the palm and its five fingers as ellipses, `s` = palm half-width, turned by
+   * `rot` (fingers point along it) and squashed vertically by `sq` (1 = upright in the air, < 1 lying on the
+   * floor). Adds the sub-paths only; the caller fills / strokes.
+   */
+  private palmPath(g: Graphics, cx: number, cy: number, s: number, rot: number, sq: number): void {
+    const cr = Math.cos(rot);
+    const sr = Math.sin(rot);
+    // [along, across, half-length, half-width, tilt] in palm units
+    for (let k = 0; k < 6; k++) {
+      const u = PALM_PARTS[k * 5] * s;
+      const v = PALM_PARTS[k * 5 + 1] * s;
+      const a = PALM_PARTS[k * 5 + 2] * s;
+      const bw = PALM_PARTS[k * 5 + 3] * s;
+      const tilt = PALM_PARTS[k * 5 + 4];
+      const ct = Math.cos(tilt);
+      const st = Math.sin(tilt);
+      for (let i = 0; i <= 12; i++) {
+        const t = (i / 12) * TAU;
+        // ellipse point in the part's frame → palm frame (tilt) → world (rot, squash)
+        const ex = Math.cos(t) * a;
+        const ey = Math.sin(t) * bw;
+        const px = u + ex * ct - ey * st;
+        const py = v + ex * st + ey * ct;
+        const wx = cx + px * cr - py * sr;
+        const wy = cy + (px * sr + py * cr) * sq;
+        if (i === 0) g.moveTo(wx, wy);
+        else g.lineTo(wx, wy);
+      }
+      g.closePath();
+    }
+  }
+
+  /**
+   * 화염독장 in flight: a dark-crimson palm print with an ember rim, wreathed in poison green, spinning along an arc
+   * to where it lands (height from the throw distance, progress from its age), with a shadow sliding on the floor
+   * and fire / poison sparks streaming off it. ★3 meteors are bigger.
+   */
+  private drawThrownPalm(g: Graphics, p: ProjectileRenderView, base: number): void {
+    const speed = Math.hypot(p.vx, p.vy) || 1;
+    const d0 = p.arcD0 > 0 ? p.arcD0 : speed * 0.6;
+    const u = clamp01((p.age * speed) / d0);
+    const H = Math.min(PALM_ARC_MAX, PALM_ARC_BASE + d0 * PALM_ARC_PER_PX);
+    const h = H * 4 * u * (1 - u) + 30 * (1 - u); // leaves the hand at chest height
+    const x = p.x;
+    const y = p.y - h;
+    const s = PALM_SIZE * base;
+    const rot = Math.atan2(p.vy, p.vx) + p.age * 9;
+    // shadow on the floor, sharper as it comes down
+    const lift = 1 - u;
+    this.groundGfx.ellipse(x, p.y, s * (1.4 - 0.5 * lift), s * (0.55 - 0.2 * lift));
+    this.fl(this.groundGfx, PALM_SCORCH, 0.3 - 0.12 * lift);
+    // poison-green haze and an ember glow round it
+    g.circle(x, y, s * 1.9);
+    this.fl(g, PALM_POISON, 0.16);
+    g.circle(x, y, s * 1.35);
+    this.fl(g, PALM_EMBER, 0.22);
+    this.palmPath(g, x, y, s, rot, 1);
+    this.fl(g, PALM_CRIMSON, 0.95);
+    this.palmPath(g, x, y, s, rot, 1);
+    this.st(g, 1.6, PALM_EMBER, 0.9);
+    if (Math.random() < 0.6) {
+      const poison = Math.random() < 0.35;
+      this.emit(TEX_GLOW, x + (Math.random() - 0.5) * s, y + (Math.random() - 0.5) * s, -p.vx * 0.15 + (Math.random() - 0.5) * 30, -p.vy * 0.15 - 20, 0.3 + Math.random() * 0.2, poison ? 0.45 : 0.32, 0.05, poison ? PALM_POISON : Math.random() < 0.5 ? PALM_EMBER : 0xb81d13, poison ? 0.5 : 0.9, 0.93, -30, 0);
+    }
+  }
+
+  /**
+   * 화염독장 pool, on the floor for its whole life: a scorched blot ringed in crimson, a green pool of poison
+   * pulsing inside it, the palm print stamped in the middle (lying the way it was thrown), bubbles welling up
+   * and popping. Fades in fast and out over the last third.
+   */
+  private drawPalmPool(b: FxBurst, t: number): void {
+    const gg = this.groundGfx;
+    const a = clamp01(t / 0.06) * (1 - clamp01((t - 0.7) / 0.3));
+    if (a <= 0) return;
+    const R = b.radius * (0.85 + 0.15 * easeOutCubic(clamp01(t / 0.12)));
+    const sq = TAIJI_SQUASH;
+    const pulse = 0.8 + 0.2 * Math.sin(this.time * 7 + b.seed * 6);
+    gg.ellipse(b.x, b.y, R, R * sq);
+    this.fl(gg, PALM_SCORCH, 0.22 * a);
+    gg.ellipse(b.x, b.y, R * 0.8, R * 0.8 * sq);
+    this.fl(gg, b.accent, 0.3 * a * pulse);
+    gg.ellipse(b.x, b.y, R * 0.97, R * 0.97 * sq);
+    this.st(gg, 5, PALM_EMBER, 0.28 * a * pulse);
+    gg.ellipse(b.x, b.y, R, R * sq);
+    this.st(gg, 2.4, 0xb81d13, 0.75 * a);
+    // the palm print, fingers along the throw
+    this.palmPath(gg, b.x, b.y, R * 0.36, b.angle, sq);
+    this.fl(gg, b.color, 0.6 * a);
+    this.palmPath(gg, b.x, b.y, R * 0.36, b.angle, sq);
+    this.st(gg, 1.4, PALM_EMBER, 0.55 * a);
+    // bubbles: each wells up over its own cycle and pops
+    for (let i = 0; i < 6; i++) {
+      const cyc = (this.time * 1.6 + hash01(b.seed, i)) % 1;
+      const ba = hash01(b.seed, i + 20) * TAU;
+      const bd = Math.sqrt(hash01(b.seed, i + 40)) * R * 0.75;
+      const bx = b.x + Math.cos(ba) * bd;
+      const by = b.y + Math.sin(ba) * bd * sq;
+      const br = 1.5 + 4.5 * cyc;
+      gg.circle(bx, by, br);
+      this.st(gg, 1.3, i % 2 ? b.accent : PALM_EMBER, 0.8 * a * (1 - cyc * cyc));
+    }
   }
 
   /**

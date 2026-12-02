@@ -1,5 +1,5 @@
 // 무공 이펙트 미리보기 (dev only — the production build bundles index.html only).
-// `npm run dev` → /fx-preview.html?scale=0.51, then in the console e.g. __fx.plum(3) / __fx.line(3) / __fx.taiji(3) / __fx.volley(3) / __fx.nova(3) / __fx.sky(3) / __fx.fist(3) / __fx.swords(3);
+// `npm run dev` → /fx-preview.html?scale=0.51, then in the console e.g. __fx.plum(3) / __fx.line(3) / __fx.taiji(3) / __fx.volley(3) / __fx.nova(3) / __fx.sky(3) / __fx.fist(3) / __fx.swords(3) / __fx.palm(3);
 // __fx.step(0.2) advances the simulation.
 import { Application, Container, Graphics, Texture, TilingSprite } from 'pixi.js';
 import { TextureFactory } from '@/core/TextureFactory';
@@ -35,12 +35,13 @@ const foes = [[20, -10], [60, 30], [-10, 40], [40, -50], [140, 10]].map(([dx, dy
 for (const f of foes) foeGfx.circle(f.x, f.y, 16).fill({ color: 0x7a1010, alpha: 0.7 });
 
 const fx = new MartialArtFX(ground, top, 180);
-fx.prepare(['FLAME_LOTUS', 'WIND_CRESCENT', 'WHIRLWIND', 'POISON_NEEDLE', 'FROST_NOVA', 'LIGHTNING_BOLT', 'THUNDER_ORB', 'INK_SWORD'], ['BURN', 'WIND', 'CHILL', 'THUNDER']);
+fx.prepare(['FLAME_LOTUS', 'WIND_CRESCENT', 'WHIRLWIND', 'POISON_NEEDLE', 'FROST_NOVA', 'LIGHTNING_BOLT', 'THUNDER_ORB', 'INK_SWORD', 'FIREBALL'], ['BURN', 'WIND', 'CHILL', 'THUNDER']);
 const skill = (id: string): AuxiliarySkillDef => AUXILIARY_SKILLS.find((d) => d.id === id)!;
 const starRange = (star: number) => (star === 3 ? 1.38 : star === 2 ? 1.15 : 1);
 
 // minimal projectile sim: straight flight, pierce everything, a hit visual per foe passed
-type Proj = ProjectileRenderView & { life: number; hit: Set<number>; element: ElementType; home?: number; freeze?: boolean; orbitA?: number; orbitR?: number; speed?: number; pierce?: number };
+type Proj = ProjectileRenderView & { life: number; hit: Set<number>; element: ElementType; home?: number; freeze?: boolean; orbitA?: number; orbitR?: number; speed?: number; pierce?: number; pool?: number };
+const pools: { x: number; y: number; r: number; life: number; tick: number }[] = [];
 const projs: Proj[] = [];
 const none: never[] = [];
 // repeating cast (auras recast on cooldown while the previous one is still fading)
@@ -48,6 +49,12 @@ let guard = 0;
 let repeat: null | { every: number; next: number; cast: () => void } = null;
 
 const simStep = (dt: number) => {
+  for (const z of pools) {
+    if (z.life <= 0) continue;
+    z.life -= dt;
+    z.tick -= dt;
+    if (z.tick <= 0) { z.tick = 0.4; fx.spawnEffect('POOL_TICK', z.x, z.y, 0, 0, z.r); }
+  }
   if (repeat) {
     repeat.next -= dt;
     if (repeat.next <= 0) {
@@ -57,6 +64,20 @@ const simStep = (dt: number) => {
   }
   for (const p of projs) {
     if (!p.active) continue;
+    if (p.pool !== undefined) {
+      // 화염독장 lob: flies over everything, opens a pool where it lands
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.age += dt;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.active = false;
+        fx.spawnEffect('ORB_BLAST', p.x, p.y, 1, 0, p.pool * 0.85);
+        fx.spawnEffect('POOL', p.x, p.y, 2.2, Math.atan2(p.vy, p.vx), p.pool);
+        pools.push({ x: p.x, y: p.y, r: p.pool, life: 2.2, tick: 0.4 });
+      }
+      continue;
+    }
     if (p.orbitT > 0) {
       // 어검술: circle the hero, then launch at the nearest foe (mirrors WeaponSystem's orbit + launchOrbitSword)
       p.orbitT -= dt;
@@ -162,6 +183,28 @@ const simStep = (dt: number) => {
       if (star === 3) fx.spawnEffect('ROOT', f.x, f.y, def.evo!.root3!, 0, 16);
     }
     if (star === 3) guard = def.evo!.guardDuration3!;
+  },
+  /** 화염독장 (LOB_POOL): a palm thrown at the densest foe (★3: two more meteors round it, staggered) */
+  palm(star: 1 | 2 | 3) {
+    const def = skill('fire_palm');
+    const evo = def.evo!;
+    const poolR = star === 3 ? evo.poolRadius3! : evo.poolRadius!;
+    const c = foes[0];
+    const meteors = star === 3 ? evo.meteors3! : 1;
+    for (let m = 0; m < meteors; m++) {
+      let tx = c.x, ty = c.y;
+      if (m > 0) { const a = (m / (meteors - 1)) * Math.PI * 2 + 0.6; tx += Math.cos(a) * poolR * 0.9; ty += Math.sin(a) * poolR * 0.9; }
+      const dist = Math.max(20, Math.hypot(tx - heroX, ty - heroY));
+      const ang = Math.atan2(ty - heroY, tx - heroX);
+      if (m === 0) fx.spawnCast(def.fx, heroX, heroY, ang, 13, star, def.color, def.accentColor);
+      const life = dist / def.projectileSpeed + m * 0.12;
+      projs.push({
+        active: true, x: heroX, y: heroY, vx: Math.cos(ang) * def.projectileSpeed, vy: Math.sin(ang) * def.projectileSpeed,
+        radius: star === 3 ? 15 : 12, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
+        seed: Math.random(), life, hit: new Set<number>(), element: def.element,
+        arcD0: life * def.projectileSpeed, arcU: 0, orbitT: 0, pool: poolR,
+      });
+    }
   },
   /** 어검술·묵룡 (ORBIT_SWORDS): swords circle the hero, then launch one by one at the nearest foe */
   swords(star: 1 | 2 | 3) {
