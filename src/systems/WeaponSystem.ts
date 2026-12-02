@@ -619,7 +619,10 @@ export class WeaponSystem {
           const dmg = isCrit ? Math.round(p.damage * COMBAT_RULES.critMultiplier) : p.damage;
           const ex = enemy.x;
           const ey = enemy.y;
+          // 어검술's swords splash ink instead of the plain spark
+          this.hitFx = p.fx === 'INK_SWORD' ? p.fx : null;
           this.damageEnemy(enemy, dmg, p.element, hitAngle, isCrit, true);
+          this.hitFx = null;
 
           if (p.freeze > 0 && enemy.active) {
             // ★3 stun on hit (만천화우 needles thrown with no target in range fly straight)

@@ -23,6 +23,8 @@ export interface ProjectileRenderView {
   /** 만천화우: distance to the target when thrown (0 = flies flat) and flight progress 0..1 */
   arcD0: number;
   arcU: number;
+  /** 어검술: seconds left circling the hero before launch (0 = flying) */
+  orbitT: number;
 }
 
 /** Read-only view of an enemy for status-effect ambience (structurally matches `EnemyInstance`). */
@@ -67,6 +69,17 @@ const B_SCORCH = 10;
 const B_FIST = 11; // 백보신권·뇌전: 뇌전을 두른 권풍(주먹)이 날아가 첫 적에게 터짐
 const B_SHOCK = 12; // 연쇄 번개에 맞은 적의 몸을 잠깐 타고 도는 전류
 const B_PUNCH = 13; // 백보신권 시전: 주먹 끝에서 앞으로 터지는 충격파
+const B_ENSO = 14; // 어검술 시전: 비검이 나타나는 자리에 한 붓에 그어지는 원상(圓相)
+/** 어검술 ink trail: points kept per sword (one per frame), ribbon width at the sword */
+const SWORD_TRAIL_N = 12;
+const SWORD_TRAIL_W = 12;
+/** 어검술 ★3 dragon weave: side-to-side amplitude (px) and frequency (rad/s) once launched */
+const SWORD_WEAVE_AMP = 13;
+const SWORD_WEAVE_W = 13;
+/** orbit radius the swords circle at (visual copy of the evo value, for the ensō) */
+const SWORD_ORBIT_R = 54;
+/** the orbit's vertical squash (visual copy of WeaponSystem's ORBIT_SQUASH) */
+const ORBIT_SQUASH_FX = 0.55;
 /** 백보신권 punch: total life, share of it spent flying, fist scale */
 const FIST_LIFE = 0.34;
 const FIST_FLY = 0.32;
@@ -247,6 +260,12 @@ export class MartialArtFX {
   /** 무영쾌검 lingering cuts / hit slashes (see CUT_STRIDE) */
   private readonly cuts = new Float32Array(MAX_CUTS * CUT_STRIDE);
   private cutCursor = 0;
+  /** 어검술 per-slot ink trail: ring of recent positions, its fill count / head, the age last seen, the launch age */
+  private readonly swordTrail: Float32Array;
+  private readonly swordTrailN: Uint8Array;
+  private readonly swordTrailHead: Uint8Array;
+  private readonly swordAge: Float32Array;
+  private readonly swordLaunch: Float32Array;
   /** 무영쾌검 flashes in flight, per projectile slot — kept so the line can linger after the flash ends */
   private readonly lineState: Float32Array;
   private readonly lineLive: Uint8Array;
@@ -295,6 +314,11 @@ export class MartialArtFX {
     this.orbIdx = new Int16Array(maxProjectiles);
     this.lineState = new Float32Array(maxProjectiles * LINE_STRIDE);
     this.lineLive = new Uint8Array(maxProjectiles);
+    this.swordTrail = new Float32Array(maxProjectiles * SWORD_TRAIL_N * 2);
+    this.swordTrailN = new Uint8Array(maxProjectiles);
+    this.swordTrailHead = new Uint8Array(maxProjectiles);
+    this.swordAge = new Float32Array(maxProjectiles);
+    this.swordLaunch = new Float32Array(maxProjectiles);
 
     this.particleTextures = [
       Texture.from(TextureFactory.getGlowCanvas()),
@@ -478,6 +502,11 @@ export class MartialArtFX {
         break;
       }
 
+      case 'INK_SWORD':
+        // 어검술·묵룡: one stroke of ink brushed round the hero where the swords appear (★3 swords circle wider)
+        this.spawnBurst(B_ENSO, x, y - 18, angle, SWORD_ORBIT_R * (big ? 1.25 : 1), star, INK, 0xb81d13, 0.6, true);
+        break;
+
       case 'THUNDER_ORB': {
         // 백보신권·뇌전: the punch — a shockwave bursting forward off the fist, sparks thrown ahead
         const hx = x + Math.cos(angle) * 24;
@@ -506,23 +535,17 @@ export class MartialArtFX {
         const hx = x + Math.cos(angle) * 22;
         const hy = y + Math.sin(angle) * 22;
         this.spawnBurst(B_MUZZLE, hx, hy, angle, big ? 46 : 34, star, color, accent, 0.22, false);
-        const tex =
-          fx === 'FIREBALL'
-            ? TEX_GLOW
-            : fx === 'INK_SWORD'
-              ? TEX_INK
-              : TEX_GLOW;
         for (let i = 0; i < 6; i++) {
           const a = angle + (Math.random() - 0.5) * 1.4;
           const sp = 90 + Math.random() * 180;
           this.emit(
-            tex,
+            TEX_GLOW,
             hx,
             hy,
             Math.cos(a) * sp,
             Math.sin(a) * sp,
             0.2 + Math.random() * 0.2,
-            tex === TEX_INK ? 0.28 : 0.5,
+            0.5,
             0.05,
             i % 2 === 0 ? color : accent,
             0.9,
@@ -747,6 +770,16 @@ export class MartialArtFX {
   ): void {
     // 만천화우's own venom splash (VENOM) stands in for the 내상 embers
     if (fx === 'POISON_NEEDLE') element = 'NONE';
+    if (fx === 'INK_SWORD') {
+      // 어검술: the ink sword bursts into a splash of ink (a drop of crimson in it) along its flight
+      for (let i = 0; i < 7; i++) {
+        const a = angle + (Math.random() - 0.5) * 1.3;
+        const sp = 90 + Math.random() * 170;
+        this.emit(TEX_INK, x, y, Math.cos(a) * sp, Math.sin(a) * sp, 0.3 + Math.random() * 0.2, 0.25 + Math.random() * 0.15, 0.06, i === 0 ? 0xb81d13 : INK, 0.85, 0.88, 120, 0);
+      }
+      if (isCrit) this.pixel.play('critHit', x, y, 0.5, 0.36);
+      return;
+    }
     switch (element) {
       case 'BURN':
         for (let i = 0; i < 6; i++) {
@@ -1093,27 +1126,7 @@ export class MartialArtFX {
         }
         case 'INK_SWORD': {
           sp.scale.set(base * 0.95);
-          if (Math.random() < 0.55) {
-            this.emit(
-              TEX_INK,
-              p.x - dx * 26 * base + nx * (Math.random() - 0.5) * 8,
-              p.y - dy * 26 * base + ny * (Math.random() - 0.5) * 8,
-              -dx * 30,
-              -dy * 30,
-              0.3 + Math.random() * 0.15,
-              0.22 * base,
-              0.04,
-              INK,
-              0.55,
-              0.92,
-              0,
-              0
-            );
-          }
-          // Faint ink afterimage streak (어검 잔상)
-          g.moveTo(p.x - dx * 30 * base, p.y - dy * 30 * base);
-          g.lineTo(p.x - dx * 80 * base, p.y - dy * 80 * base);
-          this.st(g, 5 * base, INK, 0.16);
+          this.drawInkSword(g, p, i, sp, base);
           break;
         }
       }
@@ -1468,6 +1481,138 @@ export class MartialArtFX {
     else if (b.kind === B_FIST) this.drawFist(g, b, t);
     else if (b.kind === B_SHOCK) this.drawShock(g, b, t);
     else if (b.kind === B_PUNCH) this.drawPunch(g, b, t);
+    else if (b.kind === B_ENSO) this.drawEnso(g, b, t);
+  }
+
+  /**
+   * 어검술 cast: an ensō — one brush stroke going round from b.angle, swelling then thinning toward its open
+   * end, drawn in the first third of its life, then fading. Follows the hero (centred at chest height).
+   */
+  private drawEnso(g: Graphics, b: FxBurst, t: number): void {
+    const draw = easeOutCubic(clamp01(t / 0.3));
+    const fade = 1 - clamp01((t - 0.35) / 0.65);
+    if (fade <= 0) return;
+    const r = b.radius;
+    const sweep = TAU * 0.9 * draw;
+    const segs = 28;
+    // tapered ribbon: outer edge forward, inner edge back
+    for (let side = 0; side < 2; side++) {
+      for (let k = 0; k <= segs; k++) {
+        const f = side === 0 ? k / segs : 1 - k / segs;
+        const a = b.angle + sweep * f;
+        const w = (2 + 7 * Math.sin(Math.PI * Math.min(1, f * 1.15))) * (side === 0 ? 1 : -1) * 0.5;
+        const rr = r + w;
+        const px = Math.cos(a) * rr;
+        const py = Math.sin(a) * rr * ORBIT_SQUASH_FX;
+        if (side === 0 && k === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+    }
+    g.closePath();
+    this.fl(g, b.color, 0.75 * fade);
+    // dry-brush hairs along the stroke
+    for (let h = -1; h <= 1; h += 2) {
+      for (let k = 0; k <= segs; k++) {
+        const a = b.angle + (sweep * k) / segs;
+        const rr = r + h * 3.2;
+        if (k === 0) g.moveTo(Math.cos(a) * rr, Math.sin(a) * rr * ORBIT_SQUASH_FX);
+        else g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr * ORBIT_SQUASH_FX);
+      }
+    }
+    this.st(g, 1, b.color, 0.35 * fade);
+  }
+
+  /**
+   * 어검술 ink sword: the sprite plus an ink ribbon dragged along its real path (kept per slot, one point a
+   * frame), so it traces the orbit circle while circling and stretches out behind once launched — a stroke
+   * that swells at the sword, a crimson thread down its middle, dry-brush hairs at its edges. A flick of ink splashes off at launch; ★3 swords weave from side to side like a dragon.
+   */
+  private drawInkSword(g: Graphics, p: ProjectileRenderView, slot: number, sp: Sprite, base: number): void {
+    const N = SWORD_TRAIL_N;
+    const buf = this.swordTrail;
+    const o = slot * N * 2;
+    if (p.age < this.swordAge[slot] || this.swordTrailN[slot] === 0) {
+      // a new sword in this slot
+      this.swordTrailN[slot] = 0;
+      this.swordTrailHead[slot] = 0;
+      this.swordLaunch[slot] = -1;
+    }
+    this.swordAge[slot] = p.age;
+    let x = p.x;
+    let y = p.y;
+    if (p.orbitT <= 0) {
+      const sl = Math.hypot(p.vx, p.vy) || 1;
+      if (this.swordLaunch[slot] < 0) {
+        // launch: a flick of ink thrown back off the hilt
+        this.swordLaunch[slot] = p.age;
+        for (let k = 0; k < 5; k++) {
+          const a = Math.atan2(-p.vy / sl, -p.vx / sl) + (Math.random() - 0.5) * 1.6;
+          const v = 60 + Math.random() * 110;
+          this.emit(TEX_INK, x, y, Math.cos(a) * v, Math.sin(a) * v, 0.3 + Math.random() * 0.2, 0.2 + Math.random() * 0.12, 0.05, k === 0 ? 0xb81d13 : INK, 0.85, 0.88, 0, 0);
+        }
+      }
+      if (p.star === 3) {
+        // the dragon weave: side to side across the flight line, from zero at the launch
+        const tt = p.age - this.swordLaunch[slot];
+        const off = Math.sin(tt * SWORD_WEAVE_W + p.seed * 0.5) * SWORD_WEAVE_AMP * Math.min(1, tt * 6);
+        x += (-p.vy / sl) * off;
+        y += (p.vx / sl) * off;
+      }
+    }
+    // push this frame's point into the ring
+    const head = this.swordTrailHead[slot];
+    buf[o + head * 2] = x;
+    buf[o + head * 2 + 1] = y;
+    this.swordTrailHead[slot] = (head + 1) % N;
+    const n = Math.min(N, this.swordTrailN[slot] + 1);
+    this.swordTrailN[slot] = n;
+
+    sp.position.set(x, y);
+    if (n >= 2) {
+      const prev = (head - 1 + N) % N;
+      sp.rotation = Math.atan2(y - buf[o + prev * 2 + 1], x - buf[o + prev * 2]);
+    }
+    if (n < 3) return;
+
+    // ribbon points: k = 0 at the sword (newest) back to the oldest
+    const pts = this.boltPts; // 32 floats: room for SWORD_TRAIL_N (≤ 16) points
+    for (let k = 0; k < n; k++) {
+      const idx = (head - k + N) % N;
+      pts[k * 2] = buf[o + idx * 2];
+      pts[k * 2 + 1] = buf[o + idx * 2 + 1];
+    }
+    const W = SWORD_TRAIL_W * base;
+    // one filled stroke (a second soft wash pass doubled the cost on phones for little gain)
+    {
+      const pw = W;
+      for (let side = 0; side < 2; side++) {
+        for (let q = 0; q < n; q++) {
+          const k = side === 0 ? q : n - 1 - q;
+          const ka = Math.max(0, k - 1);
+          const kb = Math.min(n - 1, k + 1);
+          let tx = pts[ka * 2] - pts[kb * 2];
+          let ty = pts[ka * 2 + 1] - pts[kb * 2 + 1];
+          const tl = Math.hypot(tx, ty) || 1;
+          tx /= tl;
+          ty /= tl;
+          const w = pw * (1 - k / (n - 1)) * (side === 0 ? 0.5 : -0.5);
+          const px = pts[k * 2] - ty * w;
+          const py = pts[k * 2 + 1] + tx * w;
+          if (side === 0 && q === 0) g.moveTo(px, py);
+          else g.lineTo(px, py);
+        }
+      }
+      g.closePath();
+      this.fl(g, INK, 0.66);
+    }
+    // crimson thread down the front half (the sword's 검수)
+    g.moveTo(pts[0], pts[1]);
+    for (let k = 1; k < Math.ceil(n * 0.6); k++) g.lineTo(pts[k * 2], pts[k * 2 + 1]);
+    this.st(g, 1.6, 0xb81d13, 0.7);
+    // dry-brush hairs past the ribbon's edges
+    g.moveTo(pts[0], pts[1]);
+    for (let k = 1; k < n; k++) g.lineTo(pts[k * 2] + (k % 2 ? 2 : -2), pts[k * 2 + 1] + (k % 2 ? -2 : 2));
+    this.st(g, 1, INK, 0.28);
   }
 
   /**
