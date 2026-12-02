@@ -58,6 +58,8 @@ const TAIJI_SPIN = 7.5;
 const TAIJI_SQUASH = 0.6;
 const TAIJI_FADE_IN = 0.15;
 const TAIJI_FADE_OUT = 0.3;
+/** 태극 검기 height above the feet */
+const TAIJI_CY = -30;
 /** 구천뇌격 pixel strike: world scale of its native pixels and how long the baked window plays (s) */
 const SKY_STRIKE_SCALE = 1.1;
 const SKY_STRIKE_LIFE = 0.8;
@@ -239,6 +241,30 @@ export class MartialArtFX {
   private guardTime = 0;
   /** this frame's dt, for burst drawers that shed particles */
   private frameDt = 0;
+
+  /** 태극혜검진 rig: prebuilt geometry, only turned / squashed / faded per frame (see updateTaijiRig) */
+  private readonly taijiFloor = new Container();
+  private readonly taijiFloorG = new Graphics();
+  private readonly taijiRingG = new Graphics();
+  private readonly taijiBlades = new Container();
+  private readonly taijiBladesG = new Graphics();
+  private readonly taijiSwirlG = new Graphics();
+  private taijiBuiltR = -1;
+  private taijiBuiltStar = 0;
+  /** strongest visible 태극 cast this frame (filled by drawTaiji) */
+  private taijiA = 0;
+  private taijiR = 0;
+  private taijiStar = 1;
+  private taijiX = 0;
+  private taijiY = 0;
+  private taijiAccent = PAPER_WHITE;
+
+  /** 현무빙갑 ★3 guard rig: prebuilt floor shell + two aura poses cross-faded (see updateGuard) */
+  private readonly guardShellG = new Graphics();
+  private readonly guardAura = new Container();
+  private readonly guardAuraA = new Graphics();
+  private readonly guardAuraB = new Graphics();
+  private guardBuilt = false;
   private playerX = 0;
   private playerY = 0;
 
@@ -279,6 +305,20 @@ export class MartialArtFX {
     topLayer.addChild(this.trailGfx);
     this.groundGfx = new Graphics();
     groundLayer.addChild(this.groundGfx);
+    // prebuilt rigs for the always-on whirls (태극혜검진, 현무빙갑 ★3 guard)
+    this.taijiFloor.scale.y = TAIJI_SQUASH;
+    this.taijiFloor.visible = false;
+    this.taijiFloor.addChild(this.taijiFloorG, this.taijiRingG);
+    groundLayer.addChild(this.taijiFloor);
+    this.taijiBlades.scale.y = TAIJI_SQUASH;
+    this.taijiBlades.visible = false;
+    this.taijiBlades.addChild(this.taijiSwirlG, this.taijiBladesG);
+    topLayer.addChild(this.taijiBlades);
+    this.guardShellG.visible = false;
+    groundLayer.addChild(this.guardShellG);
+    this.guardAura.visible = false;
+    this.guardAura.addChild(this.guardAuraA, this.guardAuraB);
+    topLayer.addChild(this.guardAura);
 
     for (let i = 0; i < maxProjectiles; i++) {
       const sp = new Sprite(this.projTextures.FIREBALL);
@@ -744,6 +784,11 @@ export class MartialArtFX {
     this.pixel.clear();
     this.chainArcs.fill(0);
     this.groundGfx.clear();
+    this.taijiFloor.visible = false;
+    this.taijiBlades.visible = false;
+    this.guardShellG.visible = false;
+    this.guardAura.visible = false;
+    this.guardTime = 0;
     this.cuts.fill(0);
     this.lineLive.fill(0);
     this.trailGfx.clear();
@@ -773,6 +818,7 @@ export class MartialArtFX {
     this.updateCuts(dt);
     this.updateStatusAmbience(dt, enemies);
     this.updateBursts(dt);
+    this.updateTaijiRig();
     this.updateGuard(dt, guardRemaining);
     this.updateParticles(dt);
     this.pixel.update(dt, playerX, playerY);
@@ -785,23 +831,42 @@ export class MartialArtFX {
   private updateGuard(dt: number, remaining: number): void {
     if (remaining <= 0) {
       this.guardTime = 0;
+      this.guardShellG.visible = false;
+      this.guardAura.visible = false;
       return;
     }
     this.guardTime += dt;
     const a = clamp01((this.guardTime - 0.2) / 0.3) * clamp01(remaining / 0.5);
-    if (a <= 0) return;
-    const shimmer = 0.8 + 0.2 * Math.sin(this.time * 4);
-    this.drawGroundShell(this.playerX, this.playerY, GROUND_SHELL_R * 1.12, 0.2 * a, 0.6 * a * shimmer, 1.6);
-    this.drawAura(this.trailGfx, this.playerX, this.playerY, 0.7 * a);
-    this.auraMotes(dt, this.playerX, this.playerY, 7 * a);
+    if (!this.guardBuilt) {
+      this.guardBuilt = true;
+      // shell and aura geometry at the origin, drawn once; the two aura poses differ in wisp phase
+      this.drawGroundShell(0, 0, GROUND_SHELL_R * 1.12, 0.2, 0.6, 1.6, this.guardShellG);
+      this.drawAura(this.guardAuraA, 0, -AURA_CY, 1, 0);
+      this.drawAura(this.guardAuraB, 0, -AURA_CY, 1, 0.37);
+    }
+    const x = this.playerX;
+    const y = this.playerY;
+    this.guardShellG.visible = a > 0;
+    this.guardShellG.position.set(x, y);
+    this.guardShellG.alpha = a * (0.8 + 0.2 * Math.sin(this.time * 4));
+    const aura = this.guardAura;
+    aura.visible = a > 0;
+    aura.position.set(x, y + AURA_CY);
+    aura.scale.set(1 + 0.05 * Math.sin(this.time * 6));
+    aura.alpha = 0.7 * a;
+    // wisps flicker: cross-fade the two poses
+    const flick = 0.5 + 0.5 * Math.sin(this.time * 9);
+    this.guardAuraA.alpha = flick;
+    this.guardAuraB.alpha = 1 - flick;
+    this.auraMotes(dt, x, y, 7 * a);
   }
 
   /**
    * Tortoise shell laid flat on the floor at (x, y), radius r: a frosted disc, the centre plate, the ring of
    * plates round it (turned 30°), spokes out to a rim of small marginal scutes.
    */
-  private drawGroundShell(x: number, y: number, r: number, fillA: number, lineA: number, lineW: number): void {
-    const g = this.groundGfx;
+  private drawGroundShell(x: number, y: number, r: number, fillA: number, lineA: number, lineW: number, target?: Graphics): void {
+    const g = target ?? this.groundGfx;
     const sq = TAIJI_SQUASH;
     const rx = r;
     const ry = r * sq;
@@ -843,9 +908,9 @@ export class MartialArtFX {
    * Frost aura wrapping the hero at feet (x, y): layered breathing rings round the body (soft blue haze, an
    * ice-blue band, a white core line) with flame-like frost wisps licking upward off its rim.
    */
-  private drawAura(g: Graphics, x: number, y: number, a: number): void {
+  private drawAura(g: Graphics, x: number, y: number, a: number, time: number): void {
     if (a <= 0) return;
-    const br = 1 + 0.05 * Math.sin(this.time * 6);
+    const br = 1 + 0.05 * Math.sin(time * 6);
     const cy = y + AURA_CY;
     const rx = AURA_RX * br;
     const ry = AURA_RY * br;
@@ -861,20 +926,20 @@ export class MartialArtFX {
     g.ellipse(x, cy, rx, ry);
     this.st(g, 2, 0xffffff, 0.9 * a);
     for (let k = 0; k < 8; k++) {
-      const ang = (k / 8) * TAU + this.time * 0.9;
+      const ang = (k / 8) * TAU + time * 0.9;
       const ex = x + Math.cos(ang) * rx;
       const ey = cy + Math.sin(ang) * ry;
-      const flick = 0.6 + 0.4 * Math.sin(this.time * 9 + k * 1.7);
+      const flick = 0.6 + 0.4 * Math.sin(time * 9 + k * 1.7);
       const len = (10 + 10 * flick) * (0.6 + 0.4 * (1 - Math.sin(ang))); // taller over the head
       g.moveTo(ex, ey);
       g.quadraticCurveTo(ex + Math.cos(ang) * 8, ey - len * 0.5, ex + Math.cos(ang) * 3, ey - len);
     }
     this.st(g, 4, 0xc9e6ff, 0.6 * a);
     for (let k = 0; k < 8; k++) {
-      const ang = (k / 8) * TAU + this.time * 0.9;
+      const ang = (k / 8) * TAU + time * 0.9;
       const ex = x + Math.cos(ang) * rx;
       const ey = cy + Math.sin(ang) * ry;
-      const flick = 0.6 + 0.4 * Math.sin(this.time * 9 + k * 1.7);
+      const flick = 0.6 + 0.4 * Math.sin(time * 9 + k * 1.7);
       const len = (10 + 10 * flick) * (0.6 + 0.4 * (1 - Math.sin(ang)));
       g.moveTo(ex, ey);
       g.quadraticCurveTo(ex + Math.cos(ang) * 8, ey - len * 0.5, ex + Math.cos(ang) * 3, ey - len);
@@ -1335,7 +1400,7 @@ export class MartialArtFX {
     const t = clamp01(b.age / b.duration);
     if (b.kind === B_MUZZLE) this.drawMuzzle(g, b, t);
     else if (b.kind === B_PLUM_ZIGZAG) this.drawPlumZigzag(g, b, t);
-    else if (b.kind === B_TAIJI) this.drawTaiji(g, b);
+    else if (b.kind === B_TAIJI) this.drawTaiji(b);
     else if (b.kind === B_RIPPLE) this.drawRipple(g, b, t);
     else if (b.kind === B_VENOM) this.drawVenom(b, t);
     else if (b.kind === B_TORTOISE) this.drawTortoise(g, b, t);
@@ -1411,7 +1476,7 @@ export class MartialArtFX {
     }
     // the aura gathers fast, holds through the burst and lets go
     const auraA = clamp01(t / 0.12) * (1 - clamp01((t - 0.55) / 0.45));
-    this.drawAura(g, 0, 0, auraA);
+    this.drawAura(g, 0, 0, auraA, this.time);
     this.auraMotes(this.frameDt, b.x, b.y, 25 * auraA);
 
     // frost wave across the floor (world coords on the ground layer)
@@ -1599,134 +1664,168 @@ export class MartialArtFX {
   }
 
   /**
-   * 태극혜검진 — under the feet, a flat ink taiji (S-curve, filled yin half, two eyes) turning slowly; round the
-   * body, a black and a white crescent of sword-qi chasing each other on the hit radius, shedding flecks.
-   * ★3 adds the turning dashed qi wall that swallows shots. Spin comes from the shared clock, so a fresh cast
-   * fading in over the last one draws on top of it exactly.
+   * 태극혜검진 cast: only reports how visible the whirl is this frame — the strongest of the overlapping casts
+   * wins, and updateTaijiRig() draws it once from prebuilt geometry.
    */
-  private drawTaiji(g: Graphics, b: FxBurst): void {
-    const fadeIn = clamp01(b.age / TAIJI_FADE_IN);
-    const fadeOut = clamp01((b.duration - b.age) / TAIJI_FADE_OUT);
-    const a = fadeIn * fadeOut;
-    if (a <= 0) return;
-    const R = b.radius;
-    const big = b.star === 3;
+  private drawTaiji(b: FxBurst): void {
+    const a = clamp01(b.age / TAIJI_FADE_IN) * clamp01((b.duration - b.age) / TAIJI_FADE_OUT);
+    if (a <= this.taijiA) return;
+    this.taijiA = a;
+    this.taijiR = b.radius;
+    this.taijiStar = b.star;
+    this.taijiX = b.x;
+    this.taijiY = b.y;
+    this.taijiAccent = b.accent;
+  }
 
-    // floor taiji, drawn into the shared ground layer in world space
-    const gg = this.groundGfx;
-    const ox = b.x;
-    const oy = b.y + 2;
-    const tr = R * 0.58;
-    const rot = -this.time * 1.4;
-    gg.ellipse(ox, oy, tr, tr * TAIJI_SQUASH);
-    this.fl(gg, PAPER_WHITE, 0.45 * a);
-    this.taijiPath(gg, ox, oy, tr, rot);
-    this.fl(gg, INK, 0.42 * a);
-    gg.ellipse(ox, oy, tr, tr * TAIJI_SQUASH);
-    this.st(gg, 2.6, INK, 0.55 * a);
-    gg.ellipse(ox, oy, tr * 1.12, tr * 1.12 * TAIJI_SQUASH);
-    this.st(gg, 1, INK, 0.22 * a);
-    // the two eyes: a pale dot in the ink half, an ink dot in the pale half
-    for (let e = 0; e < 2; e++) {
-      const ea = rot + (e === 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
-      gg.ellipse(ox + Math.cos(ea) * tr * 0.5, oy + Math.sin(ea) * tr * 0.5 * TAIJI_SQUASH, tr * 0.14, tr * 0.14 * TAIJI_SQUASH);
-      this.fl(gg, e === 0 ? PAPER_WHITE : INK, (e === 0 ? 0.85 : 0.5) * a);
+  /**
+   * 태극혜검진 — under the feet, a flat ink taiji (S-curve, filled yin half, two eyes) turning slowly; round the
+   * body, a black and a white crescent of sword-qi chasing each other on the hit radius, shedding flecks;
+   * ★3 adds the turning dashed qi wall that swallows shots. The whirl is on almost all the time, so its
+   * geometry is built once (per radius / star) in flat circle space and only turned, squashed onto the floor
+   * plane and faded here — no per-frame tessellation.
+   */
+  private updateTaijiRig(): void {
+    const a = this.taijiA;
+    this.taijiA = 0;
+    const floor = this.taijiFloor;
+    const blades = this.taijiBlades;
+    if (a <= 0) {
+      floor.visible = false;
+      blades.visible = false;
+      return;
     }
+    const R = this.taijiR;
+    const big = this.taijiStar === 3;
+    if (R !== this.taijiBuiltR || this.taijiStar !== this.taijiBuiltStar) this.buildTaijiRig(R, big, this.taijiAccent);
 
-    // the chasing crescents, at waist height on the hit radius
-    const cy = -30;
-    const orbit = R * 0.92;
+    floor.visible = true;
+    floor.alpha = a;
+    floor.position.set(this.taijiX, this.taijiY + 2);
+    this.taijiFloorG.rotation = -this.time * 1.4;
+    this.taijiRingG.visible = big;
+    this.taijiRingG.rotation = -this.time * 2.2;
+
     const head0 = this.time * TAIJI_SPIN;
+    blades.visible = true;
+    blades.alpha = a;
+    blades.position.set(this.taijiX, this.taijiY + TAIJI_CY);
+    this.taijiBladesG.rotation = head0;
+    this.taijiSwirlG.rotation = head0 * 0.7 + 0.6;
+
+    // flecks thrown off the head of each crescent
+    const orbit = R * 0.92;
+    for (let c = 0; c < 2; c++) {
+      if (Math.random() >= 0.3 * a) continue;
+      const head = head0 + c * Math.PI;
+      const white = c === 1;
+      const hx = this.taijiX + Math.cos(head) * orbit;
+      const hy = this.taijiY + TAIJI_CY + Math.sin(head) * orbit * TAIJI_SQUASH;
+      const sp = 90 + Math.random() * 80;
+      this.emit(white ? TEX_GLOW : TEX_INK, hx, hy, -Math.sin(head) * sp + Math.cos(head) * 30, Math.cos(head) * TAIJI_SQUASH * sp, 0.3, white ? 0.3 : 0.2, 0.04, white ? this.taijiAccent : INK, 0.85, 0.9, 0, 0);
+    }
+  }
+
+  /** Builds the 태극혜검진 rig geometry for hit radius R (flat circle space; the containers squash it). */
+  private buildTaijiRig(R: number, big: boolean, accent: number): void {
+    this.taijiBuiltR = R;
+    this.taijiBuiltStar = big ? 3 : 1;
+
+    // floor taiji
+    const f = this.taijiFloorG;
+    f.clear();
+    const tr = R * 0.58;
+    f.circle(0, 0, tr);
+    this.fl(f, PAPER_WHITE, 0.45);
+    this.taijiPath(f, tr);
+    this.fl(f, INK, 0.42);
+    f.circle(0, 0, tr);
+    this.st(f, 2.6, INK, 0.55);
+    f.circle(0, 0, tr * 1.12);
+    this.st(f, 1, INK, 0.22);
+    // the two eyes: a pale dot in the ink half, an ink dot in the pale half
+    f.circle(0, tr * 0.5, tr * 0.14);
+    this.fl(f, PAPER_WHITE, 0.85);
+    f.circle(0, -tr * 0.5, tr * 0.14);
+    this.fl(f, INK, 0.5);
+
+    // ★3 qi wall: dashed ring on the hit radius
+    const ring = this.taijiRingG;
+    ring.clear();
+    const dashes = 18;
+    for (let d = 0; d < dashes; d++) {
+      const d0 = (d / dashes) * TAU;
+      const d1 = d0 + (TAU / dashes) * 0.55;
+      ring.moveTo(Math.cos(d0) * R, Math.sin(d0) * R);
+      for (let k = 1; k <= 3; k++) {
+        const da = d0 + ((d1 - d0) * k) / 3;
+        ring.lineTo(Math.cos(da) * R, Math.sin(da) * R);
+      }
+    }
+    this.st(ring, 2, INK, 0.4);
+
+    // the chasing crescents: tapered ribbons on the orbit, thick at the head (angle 0 / π), a hair at the tail
+    const bl = this.taijiBladesG;
+    bl.clear();
+    const orbit = R * 0.92;
     const sweep = big ? 2.2 : 1.9;
     const segs = 14;
     const baseW = big ? 15 : 13;
     for (let c = 0; c < 2; c++) {
-      const head = head0 + c * Math.PI;
-      const white = c === 1;
-      // one tapered ribbon: outer edge from head to tail, inner edge back; thick at the head, a hair at the tail
+      const head = c * Math.PI;
       for (let side = 0; side < 2; side++) {
         for (let k = 0; k <= segs; k++) {
-          const f = side === 0 ? k / segs : 1 - k / segs;
-          const ang = head - sweep * f;
-          const half = (baseW * (1 - f) * (1 - f) + 0.6) * 0.5 * (side === 0 ? 1 : -1);
-          const rr = orbit + half;
-          const px = Math.cos(ang) * rr;
-          const py = cy + Math.sin(ang) * rr * TAIJI_SQUASH;
-          if (side === 0 && k === 0) g.moveTo(px, py);
-          else g.lineTo(px, py);
+          const t = side === 0 ? k / segs : 1 - k / segs;
+          const ang = head - sweep * t;
+          const rr = orbit + (baseW * (1 - t) * (1 - t) + 0.6) * 0.5 * (side === 0 ? 1 : -1);
+          if (side === 0 && k === 0) bl.moveTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
+          else bl.lineTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
         }
       }
-      g.closePath();
-      if (white) {
+      bl.closePath();
+      if (c === 1) {
         // the white crescent gets an ink rim so it reads on the hanji
-        this.fl(g, b.accent, 0.95 * a);
-        this.st(g, 1.3, INK, 0.6 * a);
+        this.fl(bl, accent, 0.95);
+        this.st(bl, 1.3, INK, 0.6);
       } else {
-        this.fl(g, INK, 0.9 * a);
+        this.fl(bl, INK, 0.9);
       }
-      // flecks thrown off the head of each crescent
-      if (Math.random() < 0.3) {
-        const hx = b.x + Math.cos(head) * orbit;
-        const hy = b.y + cy + Math.sin(head) * orbit * TAIJI_SQUASH;
-        const tx = -Math.sin(head);
-        const ty = Math.cos(head) * TAIJI_SQUASH;
-        const sp = 90 + Math.random() * 80;
-        this.emit(white ? TEX_GLOW : TEX_INK, hx, hy, tx * sp + Math.cos(head) * 30, ty * sp, 0.3, white ? 0.3 : 0.2, 0.04, white ? b.accent : INK, 0.85, 0.9, 0, 0);
-      }
-    }
-    // faint inner swirl linking the two, so it reads as one taiji motion
-    for (let c = 0; c < 2; c++) {
-      const h = head0 * 0.7 + c * Math.PI + 0.6;
-      g.moveTo(Math.cos(h) * orbit * 0.55, cy + Math.sin(h) * orbit * 0.55 * TAIJI_SQUASH);
-      for (let s = 1; s <= 8; s++) {
-        const f = s / 8;
-        const ang = h - f * 1.6;
-        const rr = orbit * (0.55 + 0.35 * f);
-        g.lineTo(Math.cos(ang) * rr, cy + Math.sin(ang) * rr * TAIJI_SQUASH);
-      }
-      this.st(g, 1.4, c === 0 ? INK : b.accent, 0.35 * a);
     }
 
-    if (big) {
-      // ★3 qi wall: a turning dashed ring at the edge that swallows shots
-      const dashes = 18;
-      const off = -this.time * 2.2;
-      for (let d = 0; d < dashes; d++) {
-        const d0 = off + (d / dashes) * TAU;
-        const d1 = d0 + (TAU / dashes) * 0.55;
-        gg.moveTo(ox + Math.cos(d0) * R, b.y + Math.sin(d0) * R * TAIJI_SQUASH);
-        for (let s = 1; s <= 3; s++) {
-          const da = d0 + ((d1 - d0) * s) / 3;
-          gg.lineTo(ox + Math.cos(da) * R, b.y + Math.sin(da) * R * TAIJI_SQUASH);
-        }
+    // faint inner swirl linking the two, so it reads as one taiji motion
+    const sw = this.taijiSwirlG;
+    sw.clear();
+    for (let c = 0; c < 2; c++) {
+      const h = c * Math.PI;
+      sw.moveTo(Math.cos(h) * orbit * 0.55, Math.sin(h) * orbit * 0.55);
+      for (let k = 1; k <= 8; k++) {
+        const t = k / 8;
+        const ang = h - t * 1.6;
+        const rr = orbit * (0.55 + 0.35 * t);
+        sw.lineTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
       }
-      this.st(gg, 2, INK, 0.4 * a);
+      this.st(sw, 1.4, c === 0 ? INK : accent, 0.35);
     }
   }
 
-  /** The yin half of a flat taiji at (ox, oy): big half-disc plus the two small half-discs of the S-curve. */
-  private taijiPath(g: Graphics, ox: number, oy: number, r: number, rot: number): void {
+  /** The yin half of a taiji of radius r at the origin: big half-disc plus the two small half-discs of the S. */
+  private taijiPath(g: Graphics, r: number): void {
     const n = 20;
-    const sq = TAIJI_SQUASH;
-    const ux = Math.cos(rot);
-    const uy = Math.sin(rot);
-    // outer arc: from +u through the left side to −u
+    // outer arc: from +x through +y to −x
     for (let i = 0; i <= n; i++) {
-      const ang = rot + (Math.PI * i) / n;
-      const px = ox + Math.cos(ang) * r;
-      const py = oy + Math.sin(ang) * r * sq;
-      if (i === 0) g.moveTo(px, py);
-      else g.lineTo(px, py);
+      const ang = (Math.PI * i) / n;
+      if (i === 0) g.moveTo(Math.cos(ang) * r, Math.sin(ang) * r);
+      else g.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
     }
-    // small arc centred at −u/2 bulging out, back to the centre
+    // small arc centred at −r/2 bulging out, back to the centre
     for (let i = 1; i <= n; i++) {
-      const ang = rot + Math.PI + (Math.PI * i) / n;
-      g.lineTo(ox - ux * r * 0.5 + Math.cos(ang) * r * 0.5, oy + (-uy * r * 0.5 + Math.sin(ang) * r * 0.5) * sq);
+      const ang = Math.PI + (Math.PI * i) / n;
+      g.lineTo(-r * 0.5 + Math.cos(ang) * r * 0.5, Math.sin(ang) * r * 0.5);
     }
-    // small arc centred at +u/2 bulging in, back to +u
+    // small arc centred at +r/2 bulging in, back to +r
     for (let i = 1; i <= n; i++) {
-      const ang = rot + Math.PI - (Math.PI * i) / n;
-      g.lineTo(ox + ux * r * 0.5 + Math.cos(ang) * r * 0.5, oy + (uy * r * 0.5 + Math.sin(ang) * r * 0.5) * sq);
+      const ang = Math.PI - (Math.PI * i) / n;
+      g.lineTo(r * 0.5 + Math.cos(ang) * r * 0.5, Math.sin(ang) * r * 0.5);
     }
     g.closePath();
   }

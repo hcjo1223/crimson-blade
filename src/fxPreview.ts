@@ -186,6 +186,21 @@ const simStep = (dt: number) => {
     }
     return out;
   },
+  /** ms per frame for fx.update alone and for the full render, over `frames` frames of the current scene */
+  bench(frames = 240) {
+    let upd = 0;
+    let ren = 0;
+    for (let i = 0; i < frames; i++) {
+      simStep(1 / 60);
+      const t0 = performance.now();
+      fx.update(1 / 60, heroX, heroY, projs, none, guard);
+      const t1 = performance.now();
+      app.render();
+      ren += performance.now() - t1;
+      upd += t1 - t0;
+    }
+    return { update: +(upd / frames).toFixed(3), render: +(ren / frames).toFixed(3) };
+  },
   step(sec: number) {
     const n = Math.round(sec * 60);
     for (let i = 0; i < n; i++) {
