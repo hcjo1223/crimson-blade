@@ -58,6 +58,11 @@ export const App: React.FC = () => {
     const grid = new SpatialHashGrid(ARENA_WIDTH, ARENA_HEIGHT, 120, 32, 256);
     const weaponSystem = new WeaponSystem();
     const waveSpawner = new WaveSpawner();
+    // Dev builds only (stripped from production): lets automated balance runs read the fight and keep the hero
+    // alive, e.g. from Playwright — window.__game.player.hp = 9999
+    if (import.meta.env.DEV) {
+      (window as unknown as { __game: unknown }).__game = { player, enemyAI, weaponSystem, waveSpawner };
+    }
 
     let lastLoadedWave = 0;
     let hudSyncCounter = 0;
