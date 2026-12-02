@@ -1,5 +1,5 @@
 // 무공 이펙트 미리보기 (dev only — the production build bundles index.html only).
-// `npm run dev` → /fx-preview.html?scale=0.51, then in the console e.g. __fx.plum(3) / __fx.line(3) / __fx.taiji(3) / __fx.volley(3) / __fx.nova(3);
+// `npm run dev` → /fx-preview.html?scale=0.51, then in the console e.g. __fx.plum(3) / __fx.line(3) / __fx.taiji(3) / __fx.volley(3) / __fx.nova(3) / __fx.sky(3);
 // __fx.step(0.2) advances the simulation.
 import { Application, Container, Graphics, Texture, TilingSprite } from 'pixi.js';
 import { TextureFactory } from '@/core/TextureFactory';
@@ -35,7 +35,7 @@ const foes = [[20, -10], [60, 30], [-10, 40], [40, -50], [140, 10]].map(([dx, dy
 for (const f of foes) foeGfx.circle(f.x, f.y, 16).fill({ color: 0x7a1010, alpha: 0.7 });
 
 const fx = new MartialArtFX(ground, top, 180);
-fx.prepare(['FLAME_LOTUS', 'WIND_CRESCENT', 'WHIRLWIND', 'POISON_NEEDLE', 'FROST_NOVA'], ['BURN', 'WIND', 'CHILL']);
+fx.prepare(['FLAME_LOTUS', 'WIND_CRESCENT', 'WHIRLWIND', 'POISON_NEEDLE', 'FROST_NOVA', 'LIGHTNING_BOLT'], ['BURN', 'WIND', 'CHILL', 'THUNDER']);
 const skill = (id: string): AuxiliarySkillDef => AUXILIARY_SKILLS.find((d) => d.id === id)!;
 const starRange = (star: number) => (star === 3 ? 1.38 : star === 2 ? 1.15 : 1);
 
@@ -145,6 +145,19 @@ const simStep = (dt: number) => {
     }
     if (star === 3) guard = def.evo!.guardDuration3!;
   },
+  /** 구천뇌격 (SKY_STRIKE): bolts on the nearest foes (★2 two, ★3 three), ★3 each forking to three more */
+  sky(star: 1 | 2 | 3) {
+    const def = skill('lightning_step');
+    const n = star === 3 ? 3 : star === 2 ? 2 : 1;
+    const order = foes.map((_, i) => i).sort((a, b) => Math.hypot(foes[a].x - heroX, foes[a].y - heroY) - Math.hypot(foes[b].x - heroX, foes[b].y - heroY));
+    for (let t = 0; t < n; t++) {
+      const f = foes[order[t]];
+      fx.spawnEffect('SKY_BOLT', f.x + 30, f.y - 300, f.x, f.y, 16);
+      fx.spawnHit(f.x, f.y, Math.PI / 2, 'THUNDER', false);
+      if (star === 3) for (const o of foes) if (o !== f && Math.hypot(o.x - f.x, o.y - f.y) < 170) fx.spawnEffect('CHAIN', f.x, f.y, o.x, o.y, 0);
+    }
+    fx.spawnCast(def.fx, heroX, heroY, -Math.PI / 2, 0, star, def.color, def.accentColor);
+  },
   /** 태극혜검진 (AURA): recast on its real cooldown, each cast lingering for its 4 ticks; ★3 deflects a few shots */
   taiji(star: 1 | 2 | 3) {
     const def = skill('wind_vortex');
@@ -159,6 +172,19 @@ const simStep = (dt: number) => {
     cast();
     repeat = { every: def.cooldown / (star === 3 ? 1.35 : star === 2 ? 1.15 : 1), next: 0, cast };
     repeat.next = repeat.every;
+  },
+  /** baked pixelfx atlas pixels per key (texture memory ≈ pixels × 4 bytes) */
+  atlas(keys: string[]) {
+    const bank = (fx as any).pixel;
+    const out: Record<string, string> = {};
+    for (const k of keys) {
+      bank.baked.delete(k);
+      const before = bank.atlasPixels;
+      const ms = bank.bakeMs;
+      bank.get(k);
+      out[k] = `${((bank.atlasPixels - before) * 4 / 1048576).toFixed(1)}MB ${(bank.bakeMs - ms).toFixed(0)}ms`;
+    }
+    return out;
   },
   step(sec: number) {
     const n = Math.round(sec * 60);

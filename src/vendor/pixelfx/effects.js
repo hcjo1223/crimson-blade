@@ -14,6 +14,7 @@ export * as frostNova from "./fx/ice/frost-nova.js";
 export * as iceShatter from "./fx/ice/ice-shatter.js";
 export * as blizzardVortex from "./fx/ice/blizzard-vortex.js";
 export * as thunderclap from "./fx/lightning/thunderclap.js";
+export * as lightningStrike from "./fx/lightning/lightning-strike.js";
 export * as zapHit from "./fx/lightning/zap-hit.js";
 export * as arcaneOrb from "./fx/arcane/arcane-orb.js";
 export * as hitSpark from "./fx/impacts/hit-spark.js";

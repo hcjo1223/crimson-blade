@@ -58,6 +58,10 @@ const TAIJI_SPIN = 7.5;
 const TAIJI_SQUASH = 0.6;
 const TAIJI_FADE_IN = 0.15;
 const TAIJI_FADE_OUT = 0.3;
+/** 구천뇌격 pixel strike: world scale of its native pixels and how long the baked window plays (s) */
+const SKY_STRIKE_SCALE = 1.1;
+const SKY_STRIKE_LIFE = 0.8;
+const B_SCORCH = 10; // 구천뇌격: 벼락 맞은 바닥의 그을음과 갈라진 금 (서서히 식음)
 const B_VENOM = 7; // 만천화우: 독침이 꽂힌 자리에 번지는 독 얼룩
 const B_TORTOISE = 8; // 현무빙갑: 발밑 거북 등껍질 + 몸을 감싸는 서리 아우라, 등껍질이 터지며 서리 파동
 const B_ICE_ROOT = 9; // 현무빙갑 ★3: 속박된 적의 발을 가두는 얼음 가시
@@ -106,7 +110,6 @@ const PROJ_PIXEL: Readonly<Partial<Record<MartialFxKind, PixelFxKey>>> = {
   FIREBALL: 'fireball',
   FLAME_LOTUS: 'fireball',
   FROST_NOVA: 'iceLance',
-  LIGHTNING_BOLT: 'voltShot',
   THUNDER_ORB: 'voltOrb',
 };
 /** Native pixelfx pixels → world size, relative to the projectile's radius-based scale. */
@@ -114,7 +117,6 @@ const PROJ_PIXEL_SCALE: Readonly<Partial<Record<MartialFxKind, number>>> = {
   FIREBALL: 2.0,
   FLAME_LOTUS: 2.0,
   FROST_NOVA: 1.05,
-  LIGHTNING_BOLT: 1.6,
   THUNDER_ORB: 0.75,
 };
 /** Hits and synergies are always possible, so they are baked when combat starts. */
@@ -361,6 +363,7 @@ export class MartialArtFX {
       const pk = PROJ_PIXEL[k];
       if (pk) this.pixel.get(pk);
       if (k === 'FIREBALL') this.pixel.get('fireRing');
+      if (k === 'LIGHTNING_BOLT') this.pixel.get('skyStrike');
       if (k === 'THUNDER_ORB') this.pixel.get('plasmaBlast');
     }
     if (has('BURN') && has('WIND')) this.pixel.prepare(['fireTornado', 'fireRing']);
@@ -501,15 +504,12 @@ export class MartialArtFX {
   public spawnEffect(kind: EffectVisualKind, x: number, y: number, x2: number, y2: number, radius: number): void {
     switch (kind) {
       case 'SKY_BOLT': {
-        // 구천뇌격: a jagged violet bolt from the sky onto the target, with a crackling knot
-        const k = this.chainCursor * 5;
-        this.chainCursor = (this.chainCursor + 1) % MAX_CHAIN_ARCS;
-        this.chainArcs[k] = x;
-        this.chainArcs[k + 1] = y;
-        this.chainArcs[k + 2] = x2;
-        this.chainArcs[k + 3] = y2;
-        this.chainArcs[k + 4] = 0.0001;
-        this.pixel.play('zapHit', x2, y2, 0.95, 0.35);
+        // 구천뇌격: pixelfx lightning strike — a thick violet bolt slams onto the target, arcs race out along
+        // the cracks it splits in the floor, the channel crumbles and the scorch cools away
+        void x;
+        void y;
+        this.pixel.play('skyStrike', x2, y2 + radius * 0.6, SKY_STRIKE_SCALE, SKY_STRIKE_LIFE);
+        this.spawnBurst(B_SCORCH, x2, y2 + radius * 0.6, 0, 30, 1, INK, THUNDER_VIOLET, 1.6, false);
         for (let i = 0; i < 5; i++) {
           const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4;
           const sp = 80 + Math.random() * 120;
@@ -1340,6 +1340,45 @@ export class MartialArtFX {
     else if (b.kind === B_VENOM) this.drawVenom(b, t);
     else if (b.kind === B_TORTOISE) this.drawTortoise(g, b, t);
     else if (b.kind === B_ICE_ROOT) this.drawIceRoot(g, b, t);
+    else if (b.kind === B_SCORCH) this.drawScorch(b, t);
+  }
+
+  /**
+   * 구천뇌격 scorch on the floor where the bolt struck: a sooty blot and branching cracks that glow violet
+   * at first, then cool to ink and fade.
+   */
+  private drawScorch(b: FxBurst, t: number): void {
+    const g = this.groundGfx;
+    const fade = 1 - clamp01((t - 0.5) / 0.5);
+    if (fade <= 0) return;
+    const hot = 1 - clamp01(t / 0.35);
+    const r = b.radius;
+    const sq = TAIJI_SQUASH;
+    g.ellipse(b.x, b.y, r, r * sq);
+    this.fl(g, b.color, 0.3 * fade);
+    g.ellipse(b.x, b.y, r * 0.55, r * 0.55 * sq);
+    this.fl(g, b.color, 0.35 * fade);
+    // cracks: six crooked branches out from the centre, each with a twig
+    for (let k = 0; k < 6; k++) {
+      const a0 = (k / 6) * TAU + hash01(b.seed, k) * 0.8;
+      let px = b.x;
+      let py = b.y;
+      g.moveTo(px, py);
+      for (let s = 1; s <= 4; s++) {
+        const a = a0 + (hash01(b.seed, k * 7 + s) - 0.5) * 0.9;
+        const len = r * (0.3 + 0.12 * s) * (0.8 + 0.4 * hash01(b.seed, k + 40));
+        px += Math.cos(a) * len * 0.5;
+        py += Math.sin(a) * len * 0.5 * sq;
+        g.lineTo(px, py);
+        if (s === 2) {
+          const ta = a + (hash01(b.seed, k + 60) < 0.5 ? 0.7 : -0.7);
+          g.lineTo(px + Math.cos(ta) * r * 0.3, py + Math.sin(ta) * r * 0.3 * sq);
+          g.moveTo(px, py);
+        }
+      }
+    }
+    this.st(g, 2.2, b.color, 0.75 * fade);
+    if (hot > 0) this.st(g, 1.2, b.accent, 0.95 * hot);
   }
 
   /**
