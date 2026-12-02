@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useGameStore } from '@/store/useGameStore';
+import { useGameStore, weaponKit } from '@/store/useGameStore';
 import { PRIMARY_WEAPONS } from '@/data/martialArts';
 import { SoundSynth } from '@/effects/SoundSynth';
 
@@ -162,7 +162,12 @@ export const TitleOverlay: React.FC = () => {
               </button>
             ))}
           </div>
-          <p className="title-weapon-desc">{PRIMARY_WEAPONS[primaryWeaponId]?.description}</p>
+          <p className="title-weapon-desc">
+            {PRIMARY_WEAPONS[primaryWeaponId]?.description}
+            <span className="title-weapon-kit">
+              보조 무공: {weaponKit(primaryWeaponId).map((k) => k.name).join(' · ')}
+            </span>
+          </p>
 
           <button
             type="button"

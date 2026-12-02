@@ -1,26 +1,28 @@
 import React from 'react';
-import { useGameStore } from '@/store/useGameStore';
+import { useGameStore, weaponKit } from '@/store/useGameStore';
 import { PRIMARY_WEAPONS } from '@/data/martialArts';
 
 /**
  * Pause menu (運氣調息). Opened from the HUD pause button, Esc/P, or automatically when the app
- * loses focus. Also hosts the primary-weapon switch and auto-attack toggle, which used to sit in
- * the combat HUD where they took screen space and were easy to hit by accident on a phone.
+ * loses focus. Shows the run's weapon and its 보조 무공 kit (the weapon is fixed for the run, since it
+ * decides the kit) and hosts the auto-attack and sound toggles.
  */
 export const PauseOverlay: React.FC = () => {
   const {
     phase,
     paused,
     primaryWeaponId,
+    equippedSkills,
     autoAttack,
     muted,
-    setPrimaryWeapon,
     toggleAutoAttack,
     toggleMute,
     resumeGame,
   } = useGameStore();
 
   if (phase !== 'COMBAT' || !paused) return null;
+  const weapon = PRIMARY_WEAPONS[primaryWeaponId];
+  const kit = weaponKit(primaryWeaponId);
 
   return (
     <div className="tavern-overlay pause-overlay" role="dialog" aria-modal="true" aria-label="일시정지">
@@ -34,22 +36,21 @@ export const PauseOverlay: React.FC = () => {
           계속하기 (續行)
         </button>
 
-        <div className="pause-section-title">주무기 초식</div>
+        <div className="pause-section-title">주무기 · 보조 무공</div>
         <div className="pause-weapons">
-          {Object.values(PRIMARY_WEAPONS).map((w) => (
-            <button
-              key={w.id}
-              type="button"
-              className={`pause-weapon ${primaryWeaponId === w.id ? 'active' : ''}`}
-              aria-pressed={primaryWeaponId === w.id}
-              onClick={() => setPrimaryWeapon(w.id)}
-            >
-              <span className="pause-weapon-name">
-                {w.name} <span className="pause-weapon-hanja">{w.hanja}</span>
-              </span>
-              <span className="pause-weapon-desc">{w.description}</span>
-            </button>
-          ))}
+          <div className="pause-weapon active">
+            <span className="pause-weapon-name">
+              {weapon?.school} {weapon?.name} <span className="pause-weapon-hanja">{weapon?.hanja}</span>
+            </span>
+            <span className="pause-weapon-kit">
+              {kit
+                .map((k) => {
+                  const eq = equippedSkills.find((e) => e.skillId === k.id);
+                  return eq ? `${k.name} ★${eq.star}` : `${k.name} (미수련)`;
+                })
+                .join(' · ')}
+            </span>
+          </div>
         </div>
 
         <button

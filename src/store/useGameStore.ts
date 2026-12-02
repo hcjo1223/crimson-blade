@@ -125,11 +125,12 @@ interface GameStoreState {
   completeWave: () => void;
   triggerDefeat: () => void;
   buySkill: (skill: AuxiliarySkillDef) => void;
-  rerollShop: () => void;
   selectAugment: (aug: AugmentDef) => void;
   meditateHeal: () => void;
   startNextWave: () => void;
   restartGame: () => void;
+  /** End the run and go back to the title's weapon select (to fight the next run with another weapon). */
+  returnToTitle: () => void;
 }
 
 const INITIAL_STATS: PlayerStats = {
@@ -143,20 +144,32 @@ const INITIAL_STATS: PlayerStats = {
   vampirism: 0,
 };
 
-function rollShopSkills(): AuxiliarySkillDef[] {
-  const pool = [...AUXILIARY_SKILLS];
-  const result: AuxiliarySkillDef[] = [];
-  for (let i = 0; i < 3 && pool.length > 0; i++) {
-    const idx = Math.floor(Math.random() * pool.length);
-    result.push(pool[idx]);
-    pool.splice(idx, 1);
+/** The chosen weapon's 보조 무공 kit, in its fixed order. */
+export function weaponKit(weaponId: string): AuxiliarySkillDef[] {
+  const weapon = PRIMARY_WEAPONS[weaponId] ?? PRIMARY_WEAPONS[DEFAULT_PRIMARY_WEAPON];
+  const kit: AuxiliarySkillDef[] = [];
+  for (const id of weapon.auxSkills) {
+    const def = AUXILIARY_SKILLS.find((a) => a.id === id);
+    if (def) kit.push(def);
   }
-  return result;
+  return kit;
+}
+
+/** Each tavern visit offers the whole kit once (an art leaves the counter for this visit when bought). */
+function rollShopSkills(weaponId: string): AuxiliarySkillDef[] {
+  return weaponKit(weaponId);
 }
 
 /** Tavern price for a base cost at the given chapter (prices grow each chapter). */
 export function shopPrice(baseCost: number, wave: number): number {
   return Math.round(baseCost * (1 + SHOP_ECONOMY.priceGrowthPerWave * Math.max(0, wave - 1)));
+}
+
+/** Price of the next copy of an art when `owned` copies are already held (see SHOP_ECONOMY.copyPriceSteps). */
+export function skillPrice(skill: AuxiliarySkillDef, owned: number, wave: number): number {
+  const steps = SHOP_ECONOMY.copyPriceSteps;
+  const step = steps[Math.min(owned, steps.length - 1)];
+  return shopPrice(skill.cost * step, wave);
 }
 
 /** Offers 3 augments, skipping ones already taken maxStacks times this run. */
@@ -199,7 +212,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   bossHp: 0,
   bossMaxHp: 1,
 
-  shopSkills: rollShopSkills(),
+  shopSkills: rollShopSkills(DEFAULT_PRIMARY_WEAPON),
   augmentChoices: rollAugmentChoices(),
   hasChosenAugment: false,
   augmentStacks: {},
@@ -215,14 +228,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       currentWave: 0,
       waveTimeRemaining: WAVE_DEFS[0].duration,
       equippedSkills: [],
-      shopSkills: rollShopSkills(),
+      shopSkills: rollShopSkills(get().primaryWeaponId),
       hasChosenAugment: true, // no free augment before the first fight
     });
   },
 
   setPrimaryWeapon: (weaponId: string) => {
+    // the weapon decides the whole 보조 무공 kit, so it is chosen once, on the title screen, for the run
+    if (get().phase !== 'TITLE') return;
     if (PRIMARY_WEAPONS[weaponId]) {
-      set({ primaryWeaponId: weaponId });
+      set({ primaryWeaponId: weaponId, shopSkills: rollShopSkills(weaponId) });
     }
   },
 
@@ -296,7 +311,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({
       phase: 'TAVERN',
       bossName: null,
-      shopSkills: rollShopSkills(),
+      shopSkills: rollShopSkills(get().primaryWeaponId),
       augmentChoices: rollAugmentChoices(get().augmentStacks),
       hasChosenAugment: false,
     });
@@ -323,10 +338,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   buySkill: (skill: AuxiliarySkillDef) => {
     const state = get();
-    const price = shopPrice(skill.cost, state.currentWave);
+    // only the weapon's own kit is taught, each art once per visit
+    if (!state.shopSkills.some((s) => s.id === skill.id)) return;
+    const existingIdx = state.equippedSkills.findIndex((s) => s.skillId === skill.id);
+    const owned = existingIdx >= 0 ? state.equippedSkills[existingIdx].count : 0;
+    const price = skillPrice(skill, owned, state.currentWave);
     if (state.coins < price) return;
 
-    const existingIdx = state.equippedSkills.findIndex((s) => s.skillId === skill.id);
     if (existingIdx === -1 && state.equippedSkills.length >= MAX_AUX_SLOTS) {
       return;
     }
@@ -351,17 +369,6 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       coins: state.coins - price,
       equippedSkills: updated,
       shopSkills: state.shopSkills.filter((s) => s.id !== skill.id),
-    });
-  },
-
-  rerollShop: () => {
-    const state = get();
-    const rerollCost = shopPrice(SHOP_ECONOMY.rerollCost, state.currentWave);
-    if (state.coins < rerollCost) return;
-    SoundSynth.playCoin();
-    set({
-      coins: state.coins - rerollCost,
-      shopSkills: rollShopSkills(),
     });
   },
 
@@ -437,7 +444,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       hasChosenAugment: true, // opening tavern has no free augment
       augmentStacks: {},
       augmentChoices: rollAugmentChoices(),
-      shopSkills: rollShopSkills(),
+      shopSkills: rollShopSkills(get().primaryWeaponId),
     });
+  },
+
+  returnToTitle: () => {
+    get().restartGame();
+    set({ phase: 'TITLE' });
   },
 }));

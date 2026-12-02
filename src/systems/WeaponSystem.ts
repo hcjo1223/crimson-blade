@@ -783,8 +783,10 @@ export class WeaponSystem {
     this.emitCast(def, star, base, radius);
     for (let d = 0; d < dirs; d++) {
       const a = base + d * (Math.PI / 2);
+      // ★3 cross: the back and side flashes hit for a fraction of the forward one
+      const dmg = d === 0 ? damage : Math.round(damage * (evo?.crossDamage3 ?? 1));
       for (let c = 0; c < perDir; c++) {
-        this.fireProjectile(def, star, a + (c - (perDir - 1) * 0.5) * 0.09, damage, range, radius, pierce);
+        this.fireProjectile(def, star, a + (c - (perDir - 1) * 0.5) * 0.09, dmg, range, radius, pierce);
       }
     }
   }
@@ -1384,14 +1386,10 @@ export class WeaponSystem {
     if (hitAny) {
       let freeze = isFinisher ? feel.finisherHitStop : feel.hitStop;
       if (hitCrit) freeze = Math.max(freeze, HIT_FEEL_RULES.critHitStop);
-      // camera shake only on the 3rd (finisher) swing; 1·2타 and crits just freeze
-      if (isFinisher) {
-        onHeavyHitStop(freeze, feel.finisherShake[0], feel.finisherShake[1]);
-        // 이십사수매화검법: blooms where the finisher landed
-        this.castFinisherLinked(sumX / hits, sumY / hits);
-      } else {
-        onHeavyHitStop(freeze, 0, 0);
-      }
+      // every swing only freezes — no camera shake, the finisher included
+      onHeavyHitStop(freeze, 0, 0);
+      // 이십사수매화검법: blooms where the finisher landed
+      if (isFinisher) this.castFinisherLinked(sumX / hits, sumY / hits);
     }
   }
 

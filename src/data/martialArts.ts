@@ -61,6 +61,8 @@ export interface SkillEvolution {
   volleyGap3?: number;
   /** Projectile radius at ★3 (instead of 13). */
   radius3?: number;
+  /** 무영쾌검 ★3 cross: damage multiplier of the back and side flashes (the forward one hits in full). */
+  crossDamage3?: number;
   /** Projectiles fan out evenly all around the hero instead of in a narrow spread. */
   radial?: boolean;
   /** Burst skills: damage ticks per cast (★1/★2) and at ★3, `tickInterval` seconds apart, following the hero. */
@@ -163,6 +165,11 @@ export interface PrimaryWeaponDef {
   color: number;
   /** Seconds between the swings of one 3-hit 연타 (see PRIMARY_COMBO). */
   comboGap: number;
+  /**
+   * The weapon's own 보조 무공 kit (AUXILIARY_SKILLS ids): the only arts the tavern teaches a hero who
+   * fights with it. Each kit holds a pair of elements so at least one 오행 상생 is in reach.
+   */
+  auxSkills: readonly string[];
 }
 
 /**
@@ -181,7 +188,7 @@ export const PRIMARY_COMBO = {
  * - knockback: initial slide speed in px/s; it decays with HIT_FEEL_RULES.knockbackDecay
  *   (total slide ≈ knockback / decay px)
  * - stagger: seconds the enemy stops moving and its attack timers pause (경직)
- * - finisher*: the 3rd swing of the 연타; finisherShake = [duration s, intensity px]
+ * - finisher*: the 3rd swing of the 연타 (no camera shake: the freeze and the launch carry it)
  */
 export interface PrimaryHitFeel {
   hitStop: number;
@@ -190,7 +197,6 @@ export interface PrimaryHitFeel {
   finisherHitStop: number;
   finisherKnockback: number;
   finisherStagger: number;
-  finisherShake: readonly [number, number];
 }
 
 export const PRIMARY_HIT_FEEL: Record<string, PrimaryHitFeel> = {
@@ -202,7 +208,6 @@ export const PRIMARY_HIT_FEEL: Record<string, PrimaryHitFeel> = {
     finisherHitStop: 0.1,
     finisherKnockback: 720,
     finisherStagger: 0.42,
-    finisherShake: [0.18, 7],
   },
   // 권법: fast short jabs that pin enemies in place (long stagger, little push) until the last blow
   fist: {
@@ -212,7 +217,6 @@ export const PRIMARY_HIT_FEEL: Record<string, PrimaryHitFeel> = {
     finisherHitStop: 0.08,
     finisherKnockback: 820,
     finisherStagger: 0.35,
-    finisherShake: [0.14, 5],
   },
   // 창법: long thrusts that drive the line straight back
   spear: {
@@ -222,7 +226,6 @@ export const PRIMARY_HIT_FEEL: Record<string, PrimaryHitFeel> = {
     finisherHitStop: 0.07,
     finisherKnockback: 620,
     finisherStagger: 0.3,
-    finisherShake: [0.12, 4],
   },
 };
 
@@ -277,11 +280,12 @@ export const PRIMARY_WEAPONS: Record<string, PrimaryWeaponDef> = {
     heroStyle: 'SABER',
     description: '대도를 크게 휘둘러 넓은 범위를 쓸어버립니다. 마지막 내려찍기가 적을 멀리 날려 보냅니다.',
     cooldown: 1.6,
-    damage: 84,
+    damage: 66,
     range: 230,
     arcAngle: Math.PI * 0.55,
     color: 0x1a1817,
     comboGap: 0.2,
+    auxSkills: ['fire_lotus', 'wind_vortex', 'ink_shadow'],
   },
   fist: {
     id: 'fist',
@@ -291,11 +295,12 @@ export const PRIMARY_WEAPONS: Record<string, PrimaryWeaponDef> = {
     heroStyle: 'FIST',
     description: '짧고 빠른 연타로 적을 붙잡아 두고, 마지막 정권으로 권풍을 터뜨립니다.',
     cooldown: 0.55,
-    damage: 26,
-    range: 120,
+    damage: 32,
+    range: 130,
     arcAngle: Math.PI * 0.5,
     color: 0xb81d13,
     comboGap: 0.09,
+    auxSkills: ['fire_palm', 'lightning_chain', 'ice_prison'],
   },
   spear: {
     id: 'spear',
@@ -305,11 +310,12 @@ export const PRIMARY_WEAPONS: Record<string, PrimaryWeaponDef> = {
     heroStyle: 'SPEAR',
     description: '긴 창으로 멀리 찔러 일직선의 적을 꿰뚫고 밀어냅니다. 가장 먼 거리에서 싸웁니다.',
     cooldown: 1.05,
-    damage: 48,
+    damage: 58,
     range: 320,
     arcAngle: Math.PI * 0.16,
     color: 0x2b5b84,
     comboGap: 0.15,
+    auxSkills: ['wind_blade', 'ice_needle', 'lightning_step'],
   },
 };
 
@@ -324,15 +330,15 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     description: '적이 가장 많이 모인 곳에 독화 장력을 던져, 끓어오르는 화독 장판을 남깁니다 (밟은 적 내상).',
     evolutionDesc: '★3 초식 진화: 업화 유성 3발이 연달아 떨어져 거대한 홍련업화 장판을 펼칩니다.',
     cooldown: 2.4,
-    damage: 40,
+    damage: 44,
     range: 380,
     projectileSpeed: 520,
     count: 1,
     color: 0xb81d13,
     accentColor: 0xff7b3a,
     fx: 'FIREBALL',
-    cost: 30,
-    evo: { poolRadius: 82, poolRadius3: 110, poolDuration: 2.2, poolTick: 0.4, poolTickDamage: 0.35, meteors3: 3 },
+    cost: 35,
+    evo: { poolRadius: 82, poolRadius3: 100, poolDuration: 2.2, poolTick: 0.4, poolTickDamage: 0.35, meteors3: 3 },
   },
   {
     id: 'fire_lotus',
@@ -344,14 +350,14 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     description: '주무기 마무리 일격(3타)이 적중하면 그 자리에서 매화 검기가 흩날리며 폭발해 내상을 남깁니다.',
     evolutionDesc: '★3 초식 진화: 만개한 매화나무 환영과 함께 꽃보라가 두 번 연쇄 폭발합니다.',
     cooldown: 0.6,
-    damage: 60,
+    damage: 38,
     range: 130,
     projectileSpeed: 0,
     count: 1,
     color: 0xc41d21,
     accentColor: 0xffb3c0,
     fx: 'FLAME_LOTUS',
-    cost: 40,
+    cost: 35,
     evo: { echoDelay3: 0.25 },
   },
   {
@@ -362,17 +368,17 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     element: 'WIND',
     behavior: 'MOVE_LINE',
     description: '이동하는 방향으로 공간을 가르는 수묵 섬광을 날려 일직선의 적을 꿰뚫어 벱니다.',
-    evolutionDesc: '★3 초식 진화: 앞뒤 좌우로 십자(十) 참격이 동시에 뻗어 모든 적을 관통합니다.',
-    cooldown: 1.6,
-    damage: 42,
+    evolutionDesc: '★3 초식 진화: 앞뒤 좌우로 십자(十) 참격이 뻗어 모든 적을 관통합니다 (뒤·옆 섬광은 절반 위력).',
+    cooldown: 1.5,
+    damage: 50,
     range: 520,
     projectileSpeed: 900,
     count: 1,
     color: 0x1a1817,
     accentColor: 0xf2ece1,
     fx: 'WIND_CRESCENT',
-    cost: 30,
-    evo: { basePierce: 4, pierce3: 99, radius3: 16, cross3: true },
+    cost: 35,
+    evo: { basePierce: 4, pierce3: 99, radius3: 16, cross3: true, crossDamage3: 0.5 },
   },
   {
     id: 'wind_vortex',
@@ -384,7 +390,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     description: '태극 검기가 몸 주위를 끊임없이 휘돌며 다가오는 적을 베고 밀어냅니다.',
     evolutionDesc: '★3 초식 진화: 회전 반경이 넓어지고 기류막이 적의 투사체를 튕겨 냅니다.',
     cooldown: 1.2,
-    damage: 11,
+    damage: 8,
     range: 120,
     projectileSpeed: 0,
     count: 1,
@@ -402,17 +408,17 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     element: 'BURN',
     behavior: 'DISTINCT_VOLLEY',
     description: '맹독을 먹인 암기를 하늘 가득 흩뿌려, 서로 다른 적에게 비처럼 쏟아붓고 독으로 내상을 입힙니다.',
-    evolutionDesc: '★3 초식 진화: 6발의 맹독침이 쏟아지고, 꽂힌 적은 독기가 퍼져 그 자리에서 마비됩니다.',
-    cooldown: 1.6,
-    damage: 38,
+    evolutionDesc: '★3 초식 진화: 5발의 맹독침이 쏟아지고, 꽂힌 적은 독기가 퍼져 그 자리에서 마비됩니다.',
+    cooldown: 1.4,
+    damage: 62,
     range: 380,
     projectileSpeed: 620,
     count: 3,
     color: 0x2f6b2a,
     accentColor: 0xb6e86a,
     fx: 'POISON_NEEDLE',
-    cost: 30,
-    evo: { count3: 6, freeze3: 0.8, radius3: 14 },
+    cost: 35,
+    evo: { count3: 5, freeze3: 0.8, radius3: 14 },
   },
   {
     id: 'ice_prison',
@@ -423,15 +429,15 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     behavior: 'REACTIVE_NOVA',
     description: '적이 바짝 붙거나 피격당하면 얼음 방패와 서리 파동이 터져 나가 주변을 결빙시킵니다.',
     evolutionDesc: '★3 초식 진화: 발밑에 현무 결빙진이 깔려 적을 속박하고, 3초간 받는 피해가 40% 줄어듭니다.',
-    cooldown: 3.0,
-    damage: 70,
+    cooldown: 2.6,
+    damage: 72,
     range: 150,
     projectileSpeed: 0,
     count: 1,
     color: 0x4a89bc,
     accentColor: 0xc9e6ff,
     fx: 'FROST_NOVA',
-    cost: 40,
+    cost: 35,
     evo: { triggerRange: 70, root3: 1.6, guardReduction3: 0.4, guardDuration3: 3 },
   },
   {
@@ -442,9 +448,9 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     element: 'THUNDER',
     behavior: 'SKY_STRIKE',
     description: '내상·결빙이 걸린 적을 먼저 노려 하늘에서 자색 벼락을 내리꽂아 오행 상생을 터뜨립니다.',
-    evolutionDesc: '★3 초식 진화: 벼락 3줄기가 떨어지고, 떨어진 자리마다 세 갈래 뇌전이 주변 적에게 튑니다.',
-    cooldown: 1.8,
-    damage: 80,
+    evolutionDesc: '★3 초식 진화: 벼락 3줄기가 떨어지고, 떨어진 자리마다 두 갈래 뇌전이 주변 적에게 튑니다.',
+    cooldown: 1.35,
+    damage: 115,
     range: 420,
     projectileSpeed: 0,
     count: 1,
@@ -452,7 +458,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     accentColor: 0xf1e4ff,
     fx: 'LIGHTNING_BOLT',
     cost: 35,
-    evo: { count3: 3, chain3: 3, chainRange: 170, chainDamage: 0.6 },
+    evo: { count3: 3, chain3: 2, chainRange: 170, chainDamage: 0.3 },
   },
   {
     id: 'lightning_chain',
@@ -464,14 +470,14 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     description: '권풍에 실린 푸른 뇌전이 적의 몸을 타고 4명까지 튕기며 감전 경직을 일으킵니다.',
     evolutionDesc: '★3 초식 진화: 7명까지 튕기고, 마지막 적의 몸에서 푸른 뇌구가 폭발합니다.',
     cooldown: 1.7,
-    damage: 52,
+    damage: 58,
     range: 260,
     projectileSpeed: 0,
     count: 1,
     color: 0x3a6fd8,
     accentColor: 0xe0ecff,
     fx: 'THUNDER_ORB',
-    cost: 40,
+    cost: 35,
     evo: { jumps: 4, jumps3: 7, chainRange: 170, chainDamage: 0.85, chainStagger: 0.18, blastRadius3: 90, blastDamage3: 0.8 },
   },
   {
@@ -484,14 +490,14 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     description: '먹물로 빚은 비검 3자루가 몸 주위를 공전하다가 가까운 적들을 꿰뚫으며 날아갑니다.',
     evolutionDesc: '★3 초식 진화: 6자루의 묵검이 용처럼 굽이치며 날아 모든 적을 관통합니다.',
     cooldown: 2.6,
-    damage: 56,
+    damage: 50,
     range: 420,
     projectileSpeed: 640,
     count: 3,
     color: 0x1a1817,
     accentColor: 0xb81d13,
     fx: 'INK_SWORD',
-    cost: 45,
+    cost: 35,
     evo: { count3: 6, basePierce: 2, pierce3: 99, orbitRadius: 54, orbitTime: 0.9 },
   },
 ];
