@@ -1,5 +1,5 @@
 // 무공 이펙트 미리보기 (dev only — the production build bundles index.html only).
-// `npm run dev` → /fx-preview.html?scale=0.51, then in the console e.g. __fx.plum(3) / __fx.line(3) / __fx.taiji(3) / __fx.volley(3) / __fx.nova(3) / __fx.sky(3);
+// `npm run dev` → /fx-preview.html?scale=0.51, then in the console e.g. __fx.plum(3) / __fx.line(3) / __fx.taiji(3) / __fx.volley(3) / __fx.nova(3) / __fx.sky(3) / __fx.fist(3);
 // __fx.step(0.2) advances the simulation.
 import { Application, Container, Graphics, Texture, TilingSprite } from 'pixi.js';
 import { TextureFactory } from '@/core/TextureFactory';
@@ -35,7 +35,7 @@ const foes = [[20, -10], [60, 30], [-10, 40], [40, -50], [140, 10]].map(([dx, dy
 for (const f of foes) foeGfx.circle(f.x, f.y, 16).fill({ color: 0x7a1010, alpha: 0.7 });
 
 const fx = new MartialArtFX(ground, top, 180);
-fx.prepare(['FLAME_LOTUS', 'WIND_CRESCENT', 'WHIRLWIND', 'POISON_NEEDLE', 'FROST_NOVA', 'LIGHTNING_BOLT'], ['BURN', 'WIND', 'CHILL', 'THUNDER']);
+fx.prepare(['FLAME_LOTUS', 'WIND_CRESCENT', 'WHIRLWIND', 'POISON_NEEDLE', 'FROST_NOVA', 'LIGHTNING_BOLT', 'THUNDER_ORB'], ['BURN', 'WIND', 'CHILL', 'THUNDER']);
 const skill = (id: string): AuxiliarySkillDef => AUXILIARY_SKILLS.find((d) => d.id === id)!;
 const starRange = (star: number) => (star === 3 ? 1.38 : star === 2 ? 1.15 : 1);
 
@@ -144,6 +144,27 @@ const simStep = (dt: number) => {
       if (star === 3) fx.spawnEffect('ROOT', f.x, f.y, def.evo!.root3!, 0, 16);
     }
     if (star === 3) guard = def.evo!.guardDuration3!;
+  },
+  /** 백보신권·뇌전 (CHAIN): punch into the nearest foe, then hop to the nearest unhit (★3: 7 hops + blue blast) */
+  fist(star: 1 | 2 | 3) {
+    const def = skill('lightning_chain');
+    const evo = def.evo!;
+    const hops = star === 3 ? evo.jumps3! : evo.jumps! + (star === 2 ? 1 : 0);
+    let cx = heroX, cy = heroY - 20;
+    const hit = new Set<number>();
+    for (let h = 0; h < hops; h++) {
+      const r = h === 0 ? def.range : evo.chainRange!;
+      let best = -1, bd = r;
+      foes.forEach((f, i) => { const d = Math.hypot(f.x - cx, f.y - cy); if (!hit.has(i) && d < bd) { bd = d; best = i; } });
+      if (best < 0) break;
+      hit.add(best);
+      const f = foes[best];
+      if (h === 0) fx.spawnCast(def.fx, heroX, heroY, Math.atan2(f.y - cy, f.x - cx), 10, star, def.color, def.accentColor);
+      fx.spawnEffect('CHAIN', cx, cy, f.x, f.y, h === 0 ? 1 : 2);
+      fx.spawnHit(f.x, f.y, Math.atan2(f.y - cy, f.x - cx), 'THUNDER', false, 'THUNDER_ORB');
+      cx = f.x; cy = f.y;
+    }
+    if (star === 3) fx.spawnEffect('ORB_BLAST', cx, cy, 0, 0, evo.blastRadius3!);
   },
   /** 구천뇌격 (SKY_STRIKE): bolts on the nearest foes (★2 two, ★3 three), ★3 each forking to three more */
   sky(star: 1 | 2 | 3) {

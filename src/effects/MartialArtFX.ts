@@ -63,7 +63,15 @@ const TAIJI_CY = -30;
 /** 구천뇌격 pixel strike: world scale of its native pixels and how long the baked window plays (s) */
 const SKY_STRIKE_SCALE = 1.1;
 const SKY_STRIKE_LIFE = 0.8;
-const B_SCORCH = 10; // 구천뇌격: 벼락 맞은 바닥의 그을음과 갈라진 금 (서서히 식음)
+const B_SCORCH = 10;
+const B_FIST = 11; // 백보신권·뇌전: 뇌전을 두른 권풍(주먹)이 날아가 첫 적에게 터짐
+const B_SHOCK = 12; // 연쇄 번개에 맞은 적의 몸을 잠깐 타고 도는 전류
+const B_PUNCH = 13; // 백보신권 시전: 주먹 끝에서 앞으로 터지는 충격파
+/** 백보신권 punch: total life, share of it spent flying, fist scale */
+const FIST_LIFE = 0.34;
+const FIST_FLY = 0.32;
+const FIST_SCALE = 1.5;
+const SHOCK_LIFE = 0.36; // 구천뇌격: 벼락 맞은 바닥의 그을음과 갈라진 금 (서서히 식음)
 const B_VENOM = 7; // 만천화우: 독침이 꽂힌 자리에 번지는 독 얼룩
 const B_TORTOISE = 8; // 현무빙갑: 발밑 거북 등껍질 + 몸을 감싸는 서리 아우라, 등껍질이 터지며 서리 파동
 const B_ICE_ROOT = 9; // 현무빙갑 ★3: 속박된 적의 발을 가두는 얼음 가시
@@ -88,7 +96,16 @@ const VENOM_DARK = 0x1f3d1a;
 const VENOM_GREEN = 0x3f8f2e;
 const VENOM_LIME = 0xb6e86a;
 const MAX_CHAIN_ARCS = 24;
-const CHAIN_ARC_LIFE = 0.22;
+const CHAIN_ARC_LIFE = 0.28;
+/** chain arc slots: x1, y1, x2, y2, age, look */
+const CHAIN_STRIDE = 6;
+/** 'CHAIN' looks (EffectVisualEvent.radius): violet sky lightning, 백보신권 punch (first hop), 백보신권 blue hop */
+const CHAIN_FX_FIST = 1;
+/** lightning palettes per look: glow, body, core */
+const VIOLET_GLOW = 0x7b4b94;
+const FIST_BLUE = 0x3a6fd8;
+const FIST_PALE = 0xcfe2ff;
+const FIST_DEEP = 0x1b2f66;
 /** 무영쾌검·일섬 cuts: the line left in space once a flash ends, and the slash mark on each wind hit */
 const MAX_CUTS = 24;
 const CUT_STRIDE = 8; // kind, x0, y0, x1, y1, age, life, halfWidth
@@ -225,7 +242,7 @@ export class MartialArtFX {
   /** Scratch buffer for the 매화 zigzag vertices (local to the burst) */
   private readonly zigPts = new Float32Array(32);
   /** 벽력섬 ★3 chain arcs: x1, y1, x2, y2, age per slot */
-  private readonly chainArcs = new Float32Array(MAX_CHAIN_ARCS * 5);
+  private readonly chainArcs = new Float32Array(MAX_CHAIN_ARCS * CHAIN_STRIDE);
   private chainCursor = 0;
   /** 무영쾌검 lingering cuts / hit slashes (see CUT_STRIDE) */
   private readonly cuts = new Float32Array(MAX_CUTS * CUT_STRIDE);
@@ -273,7 +290,7 @@ export class MartialArtFX {
     topLayer: Container,
     maxProjectiles = 180,
     maxParticles = 480,
-    maxBursts = 28
+    maxBursts = 48
   ) {
     this.orbIdx = new Int16Array(maxProjectiles);
     this.lineState = new Float32Array(maxProjectiles * LINE_STRIDE);
@@ -457,6 +474,19 @@ export class MartialArtFX {
           const sp = 220 + Math.random() * 220;
           const glint = i % 2 === 0;
           this.emit(glint ? TEX_SHARD : TEX_INK, x, hy, Math.cos(a) * sp, Math.sin(a) * sp, 0.3 + Math.random() * 0.2, glint ? 0.4 : 0.18, 0.1, glint ? VENOM_LIME : VENOM_GREEN, 0.9, 0.9, 500, 0);
+        }
+        break;
+      }
+
+      case 'THUNDER_ORB': {
+        // 백보신권·뇌전: the punch — a shockwave bursting forward off the fist, sparks thrown ahead
+        const hx = x + Math.cos(angle) * 24;
+        const hy = y - 22 + Math.sin(angle) * 24;
+        this.spawnBurst(B_PUNCH, hx, hy, angle, big ? 40 : 32, star, FIST_BLUE, FIST_PALE, 0.26, false);
+        for (let i = 0; i < 6; i++) {
+          const a = angle + (Math.random() - 0.5) * 0.9;
+          const sp = 220 + Math.random() * 200;
+          this.emit(TEX_GLOW, hx, hy, Math.cos(a) * sp, Math.sin(a) * sp, 0.16 + Math.random() * 0.1, 0.32, 0.05, i % 2 ? FIST_PALE : FIST_BLUE, 1, 0.84, 0, 0);
         }
         break;
       }
@@ -647,14 +677,25 @@ export class MartialArtFX {
         break;
       }
       case 'CHAIN': {
-        const k = this.chainCursor * 5;
+        // radius = look (0 violet, 1 백보신권 punch, 2 백보신권 blue hop)
+        const look = radius;
+        const k = this.chainCursor * CHAIN_STRIDE;
         this.chainCursor = (this.chainCursor + 1) % MAX_CHAIN_ARCS;
         this.chainArcs[k] = x;
         this.chainArcs[k + 1] = y;
         this.chainArcs[k + 2] = x2;
         this.chainArcs[k + 3] = y2;
         this.chainArcs[k + 4] = 0.0001;
-        this.pixel.play('zapHit', x2, y2, 0.5, 0.3);
+        this.chainArcs[k + 5] = look;
+        const blue = look !== 0;
+        if (look === CHAIN_FX_FIST) {
+          // 백보신권: a fist of blue lightning flies from the hand into the first enemy and bursts on it
+          this.spawnBurst(B_FIST, x, y, Math.atan2(y2 - y, x2 - x), Math.hypot(x2 - x, y2 - y), 1, FIST_PALE, FIST_BLUE, FIST_LIFE, false);
+        }
+        // the struck body crackles with current for a moment
+        this.spawnBurst(B_SHOCK, x2, y2, 0, 18, 1, blue ? FIST_BLUE : VIOLET_GLOW, blue ? FIST_PALE : THUNDER_WHITE, SHOCK_LIFE, false);
+        // the violet pixel zap belongs to 구천뇌격's palette; the blue hops crackle with B_SHOCK alone
+        if (!blue) this.pixel.play('zapHit', x2, y2, 0.5, 0.3);
         break;
       }
     }
@@ -750,7 +791,8 @@ export class MartialArtFX {
         }
         break;
       case 'THUNDER':
-        this.sparkBurst(x, y, 7, Math.random() < 0.5 ? THUNDER_WHITE : THUNDER_VIOLET);
+        // 백보신권's blue lightning sparks blue; everything else in the violet of 구천뇌격
+        this.sparkBurst(x, y, 7, fx === 'THUNDER_ORB' ? FIST_BLUE : Math.random() < 0.5 ? THUNDER_WHITE : THUNDER_VIOLET);
         break;
       case 'WIND':
         // a quick ink cross-cut across the target
@@ -759,7 +801,7 @@ export class MartialArtFX {
       default:
         break;
     }
-    if (element === 'THUNDER') this.pixel.play('zapHit', x, y, 0.45, 0.32, angle);
+    if (element === 'THUNDER' && fx !== 'THUNDER_ORB') this.pixel.play('zapHit', x, y, 0.45, 0.32, angle);
     if (isCrit) {
       this.emit(TEX_GLOW, x, y, 0, 0, 0.14, 2.4, 0.6, PAPER_WHITE, 0.95, 1, 0, 0);
       this.pixel.play('critHit', x, y, 0.5, 0.36);
@@ -1241,11 +1283,14 @@ export class MartialArtFX {
     }
   }
 
-  /** 벽력섬 ★3 chain: jagged violet bolts between hopped targets, re-jittered each frame, fading fast. */
+  /**
+   * Chain lightning hops: a jagged bolt re-struck every frame with a soft glow, a coloured body and a white core,
+   * a short fork off its middle, flickering as it fades. Violet for 구천뇌격 / thunder shots, blue for 백보신권.
+   */
   private updateChainArcs(dt: number): void {
     const a = this.chainArcs;
     for (let i = 0; i < MAX_CHAIN_ARCS; i++) {
-      const k = i * 5;
+      const k = i * CHAIN_STRIDE;
       if (a[k + 4] <= 0) continue;
       a[k + 4] += dt;
       const life = a[k + 4];
@@ -1253,7 +1298,8 @@ export class MartialArtFX {
         a[k + 4] = 0;
         continue;
       }
-      const fade = 1 - life / CHAIN_ARC_LIFE;
+      const blue = a[k + 5] !== 0;
+      const fade = (1 - life / CHAIN_ARC_LIFE) * (0.7 + 0.3 * Math.random());
       const x0 = a[k];
       const y0 = a[k + 1];
       const dx = a[k + 2] - x0;
@@ -1262,15 +1308,28 @@ export class MartialArtFX {
       const nx = -dy / d;
       const ny = dx / d;
       const pts = this.boltPts;
-      const segs = 7;
+      const segs = 8;
+      const amp = Math.min(30, 10 + d * 0.08);
       for (let sgi = 0; sgi <= segs; sgi++) {
         const f = sgi / segs;
-        const jit = sgi === 0 || sgi === segs ? 0 : (Math.random() - 0.5) * 22;
+        const jit = sgi === 0 || sgi === segs ? 0 : (Math.random() - 0.5) * amp;
         pts[sgi * 2] = x0 + dx * f + nx * jit;
         pts[sgi * 2 + 1] = y0 + dy * f + ny * jit;
       }
-      this.strokePolyline(pts, segs, 7, 0x7b4b94, 0.4 * fade);
-      this.strokePolyline(pts, segs, 2, THUNDER_WHITE, 0.95 * fade);
+      const glow = blue ? FIST_BLUE : VIOLET_GLOW;
+      const core = blue ? FIST_PALE : THUNDER_WHITE;
+      this.strokePolyline(pts, segs, 13, glow, 0.14 * fade);
+      this.strokePolyline(pts, segs, 5, glow, 0.6 * fade);
+      this.strokePolyline(pts, segs, 2, core, 0.95 * fade);
+      // a short fork off a middle joint
+      const m = 3 + ((i + Math.floor(life * 30)) % 3);
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const fl = d * 0.22;
+      const g = this.trailGfx;
+      g.moveTo(pts[m * 2], pts[m * 2 + 1]);
+      g.lineTo(pts[m * 2] + (dx / d) * fl * 0.5 + nx * side * fl * 0.5, pts[m * 2 + 1] + (dy / d) * fl * 0.5 + ny * side * fl * 0.5);
+      g.lineTo(pts[m * 2] + (dx / d) * fl * 0.7 + nx * side * fl, pts[m * 2 + 1] + (dy / d) * fl * 0.7 + ny * side * fl);
+      this.st(g, 1.6, core, 0.7 * fade);
     }
   }
 
@@ -1406,6 +1465,122 @@ export class MartialArtFX {
     else if (b.kind === B_TORTOISE) this.drawTortoise(g, b, t);
     else if (b.kind === B_ICE_ROOT) this.drawIceRoot(g, b, t);
     else if (b.kind === B_SCORCH) this.drawScorch(b, t);
+    else if (b.kind === B_FIST) this.drawFist(g, b, t);
+    else if (b.kind === B_SHOCK) this.drawShock(g, b, t);
+    else if (b.kind === B_PUNCH) this.drawPunch(g, b, t);
+  }
+
+  /**
+   * 백보신권 punch: a fist of blue lightning (palm, four knuckles, thumb, speed lines, a bolt glyph across it)
+   * flies from the hand along b.angle for b.radius px, then bursts on the first enemy in a ring of force.
+   * The burst's Graphics rides with the fist and turns to face its flight.
+   */
+  private drawFist(g: Graphics, b: FxBurst, t: number): void {
+    const fly = clamp01(t / FIST_FLY);
+    const travel = b.radius * fly * fly; // accelerating into the blow
+    const ca = Math.cos(b.angle);
+    const sa = Math.sin(b.angle);
+    g.position.set(b.x + ca * travel, b.y + sa * travel);
+    g.rotation = b.angle;
+    const S = FIST_SCALE;
+    if (fly < 1) {
+      // speed lines streaming behind
+      for (let k = 0; k < 3; k++) {
+        const yy = (-7 + k * 7) * S;
+        g.moveTo(-14 * S, yy);
+        g.lineTo((-14 - 18 - 10 * k) * S, yy);
+      }
+      this.st(g, 2, b.accent, 0.6);
+      this.drawFistShape(g, S, 0.95);
+      return;
+    }
+    // impact: the fist swells and fades inside an expanding ring of force
+    const k = clamp01((t - FIST_FLY) / (1 - FIST_FLY));
+    const fade = 1 - k;
+    this.drawFistShape(g, S * (1 + 0.6 * k), 0.9 * fade);
+    const r = (14 + 34 * easeOutCubic(k)) * S;
+    g.circle(0, 0, r);
+    this.st(g, 4 * fade + 1, b.accent, 0.8 * fade);
+    g.circle(0, 0, r * 0.7);
+    this.st(g, 1.6, b.color, 0.9 * fade);
+  }
+
+  /** The fist itself, knuckles toward +x, at scale S and opacity a. */
+  private drawFistShape(g: Graphics, S: number, a: number): void {
+    if (a <= 0) return;
+    g.roundRect(-13 * S, -11 * S, 21 * S, 22 * S, 6 * S);
+    this.fl(g, FIST_PALE, 0.9 * a);
+    for (let n = 0; n < 4; n++) g.circle(8 * S, (-8.2 + n * 5.5) * S, 3.3 * S);
+    this.fl(g, FIST_PALE, 0.95 * a);
+    // knuckle creases and the thumb folded under them
+    g.roundRect(-13 * S, -11 * S, 21 * S, 22 * S, 6 * S);
+    for (let n = 0; n < 4; n++) g.circle(8 * S, (-8.2 + n * 5.5) * S, 3.3 * S);
+    this.st(g, 1.4, FIST_DEEP, 0.85 * a);
+    g.moveTo(-6 * S, 6 * S);
+    g.lineTo(5 * S, 6 * S);
+    g.lineTo(7 * S, 3 * S);
+    this.st(g, 1.4, FIST_DEEP, 0.75 * a);
+    // a bolt glyph across the back of the hand
+    g.moveTo(-10 * S, -5 * S);
+    g.lineTo(-4 * S, -1 * S);
+    g.lineTo(-7 * S, 1 * S);
+    g.lineTo(-1 * S, 5 * S);
+    this.st(g, 1.8, FIST_BLUE, a);
+  }
+
+  /** Current crawling over a struck body: three tiny jagged arcs round it, re-struck every frame. */
+  private drawShock(g: Graphics, b: FxBurst, t: number): void {
+    const fade = (1 - t) * (0.6 + 0.4 * Math.random());
+    const r = b.radius;
+    const cy = -r * 0.5;
+    // 3 arcs × 5 joints, kept so the glow and the core trace the same jagged path
+    const pts = this.boltPts;
+    for (let n = 0; n < 3; n++) {
+      const a0 = Math.random() * TAU;
+      const span = 0.9 + Math.random() * 0.8;
+      for (let s = 0; s <= 4; s++) {
+        const a = a0 + (span * s) / 4;
+        const rr = r * (1.05 + (Math.random() - 0.5) * 0.5);
+        pts[(n * 5 + s) * 2] = Math.cos(a) * rr;
+        pts[(n * 5 + s) * 2 + 1] = cy + Math.sin(a) * rr * 1.2;
+      }
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      for (let n = 0; n < 3; n++) {
+        for (let s = 0; s <= 4; s++) {
+          const q = (n * 5 + s) * 2;
+          if (s === 0) g.moveTo(pts[q], pts[q + 1]);
+          else g.lineTo(pts[q], pts[q + 1]);
+        }
+      }
+      if (pass === 0) this.st(g, 3.2, b.color, 0.55 * fade);
+      else this.st(g, 1.2, b.accent, 0.95 * fade);
+    }
+  }
+
+  /** 백보신권 cast: a shockwave cone bursting forward off the fist (two arcs) and a flash at the knuckles. */
+  private drawPunch(g: Graphics, b: FxBurst, t: number): void {
+    const k = easeOutCubic(t);
+    const fade = 1 - t;
+    const ca = Math.cos(b.angle);
+    const sa = Math.sin(b.angle);
+    for (let ring = 0; ring < 2; ring++) {
+      const r = b.radius * (0.4 + k * (ring === 0 ? 1 : 0.7));
+      const off = r * 0.5;
+      const cx = ca * off;
+      const cy = sa * off;
+      const half = 0.95;
+      for (let s = 0; s <= 8; s++) {
+        const a = b.angle - half + (2 * half * s) / 8;
+        const px = cx + Math.cos(a) * r * 0.6;
+        const py = cy + Math.sin(a) * r * 0.6;
+        if (s === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+      this.st(g, (ring === 0 ? 4 : 2) * fade + 1, ring === 0 ? b.color : b.accent, 0.85 * fade);
+    }
+    g.circle(0, 0, 6 + 8 * fade);
+    this.fl(g, b.accent, 0.8 * fade);
   }
 
   /**

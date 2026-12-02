@@ -161,6 +161,7 @@ export type EffectVisualKind =
   /** 만천화우: poison needle landing (radius); x2 = 1 when it paralyses (★3) */
   | 'VENOM'
   | 'ROOT'
+  /** lightning hop (x, y) → (x2, y2); radius = look: 0 violet, 1 백보신권 punch (first hop), 2 백보신권 blue hop */
   | 'CHAIN'
   | 'ORB_BLAST'
   /** 구천뇌격: bolt from (x, y) in the sky down to (x2, y2) */
@@ -206,6 +207,13 @@ const ORBIT_SPIN = 7;
 const ORBIT_SQUASH = 0.55;
 /** 만천화우 thrown needle: safety cap on its flight (s) if the target keeps fleeing. */
 const THROWN_NEEDLE_MAX_LIFE = 3;
+/** chainFrom looks: 구천뇌격 / thunder projectiles (violet) or 백보신권·뇌전 (blue, opening with the punch) */
+const CHAIN_LOOK_SKY = 0;
+const CHAIN_LOOK_FIST = 1;
+/** EffectVisualEvent.radius codes for 'CHAIN' (read by MartialArtFX) */
+const CHAIN_FX_VIOLET = 0;
+const CHAIN_FX_FIST = 1;
+const CHAIN_FX_BLUE = 2;
 
 /**
  * Pure TypeScript Weapon & Auxiliary Martial Arts System.
@@ -950,7 +958,8 @@ export class WeaponSystem {
       damage,
       evo?.chainDamage ?? 0.85,
       def.element,
-      evo?.chainStagger ?? 0.15
+      evo?.chainStagger ?? 0.15,
+      CHAIN_LOOK_FIST
     );
     if (end < 0) return;
     this.emitCast(def, star, this.player.facingAngle, 10);
@@ -1260,7 +1269,8 @@ export class WeaponSystem {
     damage: number,
     falloff: number,
     element: ElementType,
-    stagger: number
+    stagger: number,
+    look = CHAIN_LOOK_SKY
   ): number {
     const picked = this.chainPicked;
     const n = Math.min(MAX_CHAIN, hops);
@@ -1293,14 +1303,18 @@ export class WeaponSystem {
       if (best < 0) break;
       picked[pickedCount++] = best;
       const target = this.enemyAI.pool[best];
-      this.emitEffect('CHAIN', cx, cy, target.x, target.y, 0);
+      // radius carries the look: violet sky lightning, or 백보신권's blue — its first hop is the punch itself
+      const style = look === CHAIN_LOOK_SKY ? CHAIN_FX_VIOLET : hop === 0 && fromIdx < 0 ? CHAIN_FX_FIST : CHAIN_FX_BLUE;
+      this.emitEffect('CHAIN', cx, cy, target.x, target.y, style);
       const angle = Math.atan2(target.y - cy, target.x - cx);
       cx = target.x;
       cy = target.y;
       last = best;
       this.lastChainX = cx;
       this.lastChainY = cy;
+      if (look === CHAIN_LOOK_FIST) this.hitFx = 'THUNDER_ORB'; // blue sparks, not 구천뇌격's violet
       this.damageEnemy(target, Math.max(1, Math.round(dmg)), element, angle, false, false, HIT_FEEL_RULES.defaultKnockback, stagger);
+      this.hitFx = null;
       dmg *= falloff;
     }
     return last;

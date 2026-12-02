@@ -185,7 +185,8 @@ const SPECS: readonly BakeSpec[] = [
   // until the channel crumbles; the darkening veil before it is left out. The frame is tall (the bolt comes from
   // high up), so it is kept short and sampled at 16 fps, one atlas row (~4 MB) — the lingering scorch is drawn by MartialArtFX.
   { key: 'skyStrike', mod: pfx.lightningStrike, opts: { palette: pfx.PAL.arcane }, t0: 0.79, t1: 1.8, outline: RIM, fps: 16, light: 0.45 },
-  { key: 'plasmaBlast', mod: pfx.plasmaExplosion, opts: { accent: pfx.PAL.arcane.slice(0, 5), palette: pfx.PAL.arcane }, t0: 0.03, t1: 0.75, outline: RIM, fps: 24, light: 0.45, centre: true },
+  // 백보신권·뇌전 ★3: the blue thunder orb bursting out of the last enemy
+  { key: 'plasmaBlast', mod: pfx.plasmaExplosion, opts: { accent: pfx.PAL.electric.slice(0, 5), palette: pfx.PAL.electric }, t0: 0.03, t1: 0.75, outline: RIM, fps: 24, light: 0.45, centre: true },
 ];
 
 const SIM_STEP = 1 / 60;
