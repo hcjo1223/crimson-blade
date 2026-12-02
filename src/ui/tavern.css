@@ -1568,6 +1568,10 @@ html,
   color: #fff;
 }
 
+div.pause-weapon {
+  cursor: default;
+}
+
 .pause-weapon-name {
   font-size: 0.98rem;
   font-weight: 900;
@@ -1583,6 +1587,20 @@ html,
   font-size: 0.8rem;
   line-height: 1.4;
   opacity: 0.85;
+}
+
+.pause-weapon-kit {
+  font-size: 0.8rem;
+  line-height: 1.4;
+  word-break: keep-all;
+}
+
+.title-weapon-kit {
+  display: block;
+  margin-top: 3px;
+  color: #8f160e;
+  font-weight: 700;
+  font-size: 0.76rem;
 }
 
 .pause-toggle {

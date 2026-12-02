@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { MAX_AUX_SLOTS, shopPrice, useGameStore } from "@/store/useGameStore";
-import { AUXILIARY_SKILLS, ELEMENT_LABELS } from "@/data/martialArts";
+import { MAX_AUX_SLOTS, shopPrice, skillPrice, useGameStore, weaponKit } from "@/store/useGameStore";
+import { AUXILIARY_SKILLS, ELEMENT_LABELS, PRIMARY_WEAPONS, SYNERGY_RULES } from "@/data/martialArts";
 import { SHOP_ECONOMY } from "@/data/augments";
 
 export const TavernOverlay: React.FC = () => {
@@ -13,14 +13,15 @@ export const TavernOverlay: React.FC = () => {
     kills,
     equippedSkills,
     shopSkills,
+    primaryWeaponId,
     augmentChoices,
     hasChosenAugment,
     buySkill,
-    rerollShop,
     selectAugment,
     meditateHeal,
     startNextWave,
     restartGame,
+    returnToTitle,
   } = useGameStore();
 
   // Departing without taking the free augment needs a second tap, so it can't be skipped by accident
@@ -33,6 +34,14 @@ export const TavernOverlay: React.FC = () => {
 
   // Chapter 0 = the opening visit before the first fight: no augment, just pick starting martial arts
   const isOpening = currentWave === 0;
+
+  // The weapon's fixed 3-art kit and the 오행 상생 its elements can set off
+  const weapon = PRIMARY_WEAPONS[primaryWeaponId];
+  const kit = weaponKit(primaryWeaponId);
+  const kitElements = kit.map((k) => k.element);
+  const kitSynergies = SYNERGY_RULES.filter(
+    (r) => kitElements.includes(r.statusTrigger) && kitElements.includes(r.incomingTrigger),
+  ).map((r) => r.name);
 
   if (phase === "VICTORY" || phase === "DEFEAT") {
     const isVictory = phase === "VICTORY";
@@ -69,6 +78,9 @@ export const TavernOverlay: React.FC = () => {
           >
             다시 강호로 출진 (재시작)
           </button>
+          <button type="button" className="ink-btn result-restart" onClick={returnToTitle}>
+            다른 무기로 시작 (주무기 선택)
+          </button>
         </div>
       </div>
     );
@@ -91,8 +103,9 @@ export const TavernOverlay: React.FC = () => {
               </p>
             )}
             <p>
-              보조 무공은 최대 {MAX_AUX_SLOTS}슬롯까지 장착하며, 동일 무공 구매
-              시 자동 합성(★1+★1→★2, ★2+★2→★3 초식 진화)됩니다.
+              {weapon?.school} 보조 무공 {kit.length}종을 객잔에 들를 때마다 각각
+              한 번씩 수련할 수 있습니다. 같은 무공을 거듭 수련하면 합성(★1+★1→★2,
+              ★2+★2→★3 초식 진화)되며, 수련할수록 값이 오릅니다.
             </p>
           </div>
           <div className="tavern-stat-row">
@@ -139,35 +152,27 @@ export const TavernOverlay: React.FC = () => {
           </div>
         )}
 
-        {/* 2. 객잔 무공 비급 상점 */}
+        {/* 2. 객잔 무공 비급 상점: the weapon's own kit */}
         <div className="tavern-section">
           <div className="tavern-section-title">
             <span>
-              【 무공 비급 상점 (화풍연환 · 빙뢰파쇄 · 뇌화폭렬 · 빙풍한파 4대
-              상생) 】
+              【 {weapon?.school} 비급 · {weapon?.name} 】
             </span>
-            <button
-              type="button"
-              className="ink-btn"
-              disabled={coins < shopPrice(SHOP_ECONOMY.rerollCost, currentWave)}
-              onClick={rerollShop}
-              style={{ fontSize: "0.8rem", padding: "5px 12px" }}
-            >
-              비급 새로고침 ({shopPrice(SHOP_ECONOMY.rerollCost, currentWave)}
-              냥)
-            </button>
+            {kitSynergies.length > 0 && (
+              <span style={{ fontSize: "0.8rem", color: "#8f160e" }}>
+                상생: {kitSynergies.join(" · ")}
+              </span>
+            )}
           </div>
           <div className="card-grid">
-            {shopSkills.map((skill) => {
+            {kit.map((skill) => {
               const existing = equippedSkills.find(
                 (s) => s.skillId === skill.id,
               );
               const isMaxStar = existing?.star === 3;
-              // Allow purchase if merging with an owned skill even when 3 slots are full
-              const slotsFull =
-                !existing && equippedSkills.length >= MAX_AUX_SLOTS;
-              const price = shopPrice(skill.cost, currentWave);
-              const canBuy = coins >= price && !isMaxStar && !slotsFull;
+              const trainedThisVisit = !shopSkills.some((s) => s.id === skill.id);
+              const price = skillPrice(skill, existing?.count ?? 0, currentWave);
+              const canBuy = coins >= price && !isMaxStar && !trainedThisVisit;
 
               return (
                 <div key={skill.id} className="martial-card">
@@ -203,8 +208,8 @@ export const TavernOverlay: React.FC = () => {
                   >
                     {isMaxStar
                       ? "★3 초식 진화 달성"
-                      : slotsFull
-                        ? `보조 슬롯(${MAX_AUX_SLOTS}개) 가득 참`
+                      : trainedThisVisit
+                        ? "이번 객잔에서 수련 완료"
                         : existing
                           ? `합성 수련 (${price}냥)`
                           : `비급 전수 (${price}냥)`}
