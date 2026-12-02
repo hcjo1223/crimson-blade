@@ -18,7 +18,7 @@ export type MartialFxKind =
   | 'FLAME_LOTUS' // 이십사수매화검법: 마무리 일격 매화 폭발
   | 'WIND_CRESCENT' // 무영쾌검·일섬: 직선 수묵 섬광
   | 'WHIRLWIND' // 태극혜검진: 몸 주위 상시 회전 검기
-  | 'ICE_NEEDLE' // 만천화우: 한빙 은침
+  | 'POISON_NEEDLE' // 만천화우: 하늘에서 쏟아지는 독침
   | 'FROST_NOVA' // 현무빙갑: 반응형 서리 파동
   | 'LIGHTNING_BOLT' // 구천뇌격: 하늘 벼락
   | 'THUNDER_ORB' // 백보신권·뇌전: 연쇄 번개
@@ -71,7 +71,7 @@ export interface SkillEvolution {
   knockback3?: number;
   /** ★3 burst repeats once more after this many seconds (a second wave). */
   echoDelay3?: number;
-  /** ★3 hits freeze (stun) the target for this long. */
+  /** ★3 hits stun the target for this long (만천화우: 독기 마비). */
   freeze3?: number;
   /** ★3 hits root the target (no movement, can still attack) for this long. */
   root3?: number;
@@ -399,18 +399,18 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     name: '만천화우',
     hanja: '滿天花雨',
     sect: '사천당가',
-    element: 'CHILL',
+    element: 'BURN',
     behavior: 'DISTINCT_VOLLEY',
-    description: '허공에 펼친 한빙 은침이 서로 다른 적에게 하나씩 꽂혀 결빙을 퍼뜨립니다.',
-    evolutionDesc: '★3 초식 진화: 6발의 거대 빙침이 꽂힌 적을 얼음 조각상으로 즉시 동결시킵니다.',
+    description: '맹독을 먹인 암기를 하늘 가득 흩뿌려, 서로 다른 적에게 비처럼 쏟아붓고 독으로 내상을 입힙니다.',
+    evolutionDesc: '★3 초식 진화: 6발의 맹독침이 쏟아지고, 꽂힌 적은 독기가 퍼져 그 자리에서 마비됩니다.',
     cooldown: 1.6,
     damage: 38,
     range: 380,
     projectileSpeed: 620,
     count: 3,
-    color: 0x2b5b84,
-    accentColor: 0xdff1ff,
-    fx: 'ICE_NEEDLE',
+    color: 0x2f6b2a,
+    accentColor: 0xb6e86a,
+    fx: 'POISON_NEEDLE',
     cost: 30,
     evo: { count3: 6, freeze3: 0.8, radius3: 14 },
   },

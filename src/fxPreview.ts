@@ -1,0 +1,215 @@
+// 무공 이펙트 미리보기 (dev only — the production build bundles index.html only).
+// `npm run dev` → /fx-preview.html?scale=0.51, then in the console e.g. __fx.plum(3) / __fx.line(3) / __fx.taiji(3) / __fx.volley(3) / __fx.nova(3) / __fx.sky(3);
+// __fx.step(0.2) advances the simulation.
+import { Application, Container, Graphics, Texture, TilingSprite } from 'pixi.js';
+import { TextureFactory } from '@/core/TextureFactory';
+import { MartialArtFX, type ProjectileRenderView } from '@/effects/MartialArtFX';
+import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
+import { AUXILIARY_SKILLS, type AuxiliarySkillDef, type ElementType } from '@/data/martialArts';
+
+const app = new Application();
+await app.init({ resizeTo: document.getElementById('m')!, backgroundColor: 0xe8dfd1, antialias: true, resolution: 2, autoDensity: true });
+document.getElementById('m')!.appendChild(app.canvas);
+app.ticker.stop();
+const world = new Container();
+const scale = Number(new URLSearchParams(location.search).get('scale') ?? 0.51);
+world.scale.set(scale);
+app.stage.addChild(world);
+world.addChild(new TilingSprite({ texture: Texture.from(TextureFactory.getHanjiCanvas()), width: 2000, height: 2000 }));
+const ground = new Container();
+const ents = new Container();
+const top = new Container();
+world.addChild(ground, ents, top);
+const W = app.screen.width / scale;
+const H = app.screen.height / scale;
+const cx = W / 2;
+const cy = H / 2;
+
+// the real hero, plus a few enemy stand-ins (red discs) for scale
+const heroX = cx - 90;
+const heroY = cy + 40;
+const hero = new SwordsmanAnimator(ents, ground);
+const foeGfx = new Graphics();
+ents.addChild(foeGfx);
+const foes = [[20, -10], [60, 30], [-10, 40], [40, -50], [140, 10]].map(([dx, dy]) => ({ x: cx + dx, y: cy + dy }));
+for (const f of foes) foeGfx.circle(f.x, f.y, 16).fill({ color: 0x7a1010, alpha: 0.7 });
+
+const fx = new MartialArtFX(ground, top, 180);
+fx.prepare(['FLAME_LOTUS', 'WIND_CRESCENT', 'WHIRLWIND', 'POISON_NEEDLE', 'FROST_NOVA', 'LIGHTNING_BOLT'], ['BURN', 'WIND', 'CHILL', 'THUNDER']);
+const skill = (id: string): AuxiliarySkillDef => AUXILIARY_SKILLS.find((d) => d.id === id)!;
+const starRange = (star: number) => (star === 3 ? 1.38 : star === 2 ? 1.15 : 1);
+
+// minimal projectile sim: straight flight, pierce everything, a hit visual per foe passed
+type Proj = ProjectileRenderView & { life: number; hit: Set<number>; element: ElementType; home?: number; freeze?: boolean };
+const projs: Proj[] = [];
+const none: never[] = [];
+// repeating cast (auras recast on cooldown while the previous one is still fading)
+let guard = 0;
+let repeat: null | { every: number; next: number; cast: () => void } = null;
+
+const simStep = (dt: number) => {
+  if (repeat) {
+    repeat.next -= dt;
+    if (repeat.next <= 0) {
+      repeat.next += repeat.every;
+      repeat.cast();
+    }
+  }
+  for (const p of projs) {
+    if (!p.active) continue;
+    if (p.home !== undefined) {
+      // 만천화우 thrown needle: steer at its foe and land on it (mirrors WeaponSystem.stepThrownNeedle)
+      const f = foes[p.home];
+      const sp = Math.hypot(p.vx, p.vy);
+      p.age += dt;
+      const d = Math.hypot(f.x - p.x, f.y - p.y);
+      if (d > sp * dt) {
+        p.vx = ((f.x - p.x) / d) * sp;
+        p.vy = ((f.y - p.y) / d) * sp;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        const flown = p.age * sp;
+        p.arcU = flown / (flown + d - sp * dt);
+      } else {
+        p.active = false;
+        fx.spawnHit(f.x, f.y, Math.atan2(p.vy, p.vx), p.element, false, p.fx);
+        fx.spawnEffect('VENOM', f.x, f.y, p.freeze ? 1 : 0, 0, 16);
+      }
+      continue;
+    }
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.age += dt;
+    p.life -= dt;
+    if (p.life <= 0) p.active = false;
+    foes.forEach((f, i) => {
+      if (p.hit.has(i) || Math.hypot(f.x - p.x, f.y - p.y) > 16 + p.radius) return;
+      p.hit.add(i);
+      fx.spawnHit(f.x, f.y, Math.atan2(p.vy, p.vx), p.element, false);
+    });
+  }
+};
+
+(window as any).__fx = {
+  /** 이십사수매화검법 (FINISHER_BURST) */
+  plum(star: 1 | 2 | 3, echo = false) {
+    const def = skill('fire_lotus');
+    const r = def.range * starRange(star) * (echo ? 1.25 : 1);
+    fx.spawnCast('FLAME_LOTUS', cx + 30, cy, -0.3, r, star, def.color, def.accentColor, 0, echo);
+    fx.spawnEffect('PLUM', cx + 30, cy, star === 3 ? 1 : 0, 0, r);
+  },
+  /** 무영쾌검·일섬 (MOVE_LINE): ★2 two parallel flashes, ★3 a cross of four */
+  line(star: 1 | 2 | 3, angle = -0.12) {
+    const def = skill('wind_blade');
+    const dirs = star === 3 ? 4 : 1;
+    const per = star === 2 ? 2 : 1;
+    fx.spawnCast('WIND_CRESCENT', heroX, heroY, angle, 12, star, def.color, def.accentColor);
+    for (let d = 0; d < dirs; d++)
+      for (let c = 0; c < per; c++) {
+        const a = angle + d * (Math.PI / 2) + (c - (per - 1) * 0.5) * 0.09;
+        projs.push({
+          active: true, x: heroX, y: heroY, vx: Math.cos(a) * def.projectileSpeed, vy: Math.sin(a) * def.projectileSpeed,
+          radius: star === 3 ? 16 : 12, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
+          seed: Math.random(), life: def.range / def.projectileSpeed, hit: new Set<number>(), element: def.element,
+          arcD0: 0, arcU: 0,
+        });
+      }
+  },
+  /** 만천화우 (DISTINCT_VOLLEY): needles thrown up and poured onto distinct foes (nearest first); ★3 six that paralyse */
+  volley(star: 1 | 2 | 3) {
+    const def = skill('ice_needle');
+    const n = star === 3 ? 6 : def.count + (star === 2 ? 1 : 0);
+    const order = foes.map((_, i) => i).sort((a, b) => Math.hypot(foes[a].x - heroX, foes[a].y - heroY) - Math.hypot(foes[b].x - heroX, foes[b].y - heroY));
+    const ang = (i: number) => Math.atan2(foes[i].y - heroY, foes[i].x - heroX);
+    fx.spawnCast(def.fx, heroX, heroY, ang(order[0]), star === 3 ? 13 : 10, star, def.color, def.accentColor);
+    for (let c = 0; c < n; c++) {
+      const home = order[c % order.length];
+      const a = ang(home);
+      projs.push({
+        active: true, x: heroX, y: heroY, vx: Math.cos(a) * def.projectileSpeed, vy: Math.sin(a) * def.projectileSpeed,
+        radius: star === 3 ? 13 : 10, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
+        seed: Math.random(), life: 3, hit: new Set<number>(), element: def.element,
+        home, freeze: star === 3, arcD0: Math.hypot(foes[home].x - heroX, foes[home].y - heroY), arcU: 0,
+      });
+    }
+  },
+  /** 현무빙갑 (REACTIVE_NOVA): shell bursts into a frost wave; ★3 roots foes in range and raises the 3 s guard */
+  nova(star: 1 | 2 | 3) {
+    const def = skill('ice_prison');
+    const r = def.range * starRange(star);
+    fx.spawnCast(def.fx, heroX, heroY, 0, r, star, def.color, def.accentColor);
+    for (const f of foes) {
+      if (Math.hypot(f.x - heroX, f.y - heroY) > r) continue;
+      fx.spawnHit(f.x, f.y, Math.atan2(f.y - heroY, f.x - heroX), 'CHILL', false);
+      if (star === 3) fx.spawnEffect('ROOT', f.x, f.y, def.evo!.root3!, 0, 16);
+    }
+    if (star === 3) guard = def.evo!.guardDuration3!;
+  },
+  /** 구천뇌격 (SKY_STRIKE): bolts on the nearest foes (★2 two, ★3 three), ★3 each forking to three more */
+  sky(star: 1 | 2 | 3) {
+    const def = skill('lightning_step');
+    const n = star === 3 ? 3 : star === 2 ? 2 : 1;
+    const order = foes.map((_, i) => i).sort((a, b) => Math.hypot(foes[a].x - heroX, foes[a].y - heroY) - Math.hypot(foes[b].x - heroX, foes[b].y - heroY));
+    for (let t = 0; t < n; t++) {
+      const f = foes[order[t]];
+      fx.spawnEffect('SKY_BOLT', f.x + 30, f.y - 300, f.x, f.y, 16);
+      fx.spawnHit(f.x, f.y, Math.PI / 2, 'THUNDER', false);
+      if (star === 3) for (const o of foes) if (o !== f && Math.hypot(o.x - f.x, o.y - f.y) < 170) fx.spawnEffect('CHAIN', f.x, f.y, o.x, o.y, 0);
+    }
+    fx.spawnCast(def.fx, heroX, heroY, -Math.PI / 2, 0, star, def.color, def.accentColor);
+  },
+  /** 태극혜검진 (AURA): recast on its real cooldown, each cast lingering for its 4 ticks; ★3 deflects a few shots */
+  taiji(star: 1 | 2 | 3) {
+    const def = skill('wind_vortex');
+    const r = def.range * starRange(star);
+    const evo = def.evo!;
+    const dur = (evo.ticks ?? 1) * (evo.tickInterval ?? 0) + 0.2;
+    const cast = () => {
+      fx.spawnCast('WHIRLWIND', heroX, heroY, 0, r, star, def.color, def.accentColor, dur);
+      for (const f of foes) if (Math.hypot(f.x - heroX, f.y - heroY) <= r) fx.spawnHit(f.x, f.y, Math.atan2(f.y - heroY, f.x - heroX), 'WIND', false);
+      if (star === 3) for (let k = 0; k < 2; k++) fx.spawnEffect('DEFLECT', heroX + (Math.random() - 0.5) * r, heroY + (Math.random() - 0.5) * r * 0.6, 0, 0, 22);
+    };
+    cast();
+    repeat = { every: def.cooldown / (star === 3 ? 1.35 : star === 2 ? 1.15 : 1), next: 0, cast };
+    repeat.next = repeat.every;
+  },
+  /** baked pixelfx atlas pixels per key (texture memory ≈ pixels × 4 bytes) */
+  atlas(keys: string[]) {
+    const bank = (fx as any).pixel;
+    const out: Record<string, string> = {};
+    for (const k of keys) {
+      bank.baked.delete(k);
+      const before = bank.atlasPixels;
+      const ms = bank.bakeMs;
+      bank.get(k);
+      out[k] = `${((bank.atlasPixels - before) * 4 / 1048576).toFixed(1)}MB ${(bank.bakeMs - ms).toFixed(0)}ms`;
+    }
+    return out;
+  },
+  /** ms per frame for fx.update alone and for the full render, over `frames` frames of the current scene */
+  bench(frames = 240) {
+    let upd = 0;
+    let ren = 0;
+    for (let i = 0; i < frames; i++) {
+      simStep(1 / 60);
+      const t0 = performance.now();
+      fx.update(1 / 60, heroX, heroY, projs, none, guard);
+      const t1 = performance.now();
+      app.render();
+      ren += performance.now() - t1;
+      upd += t1 - t0;
+    }
+    return { update: +(upd / frames).toFixed(3), render: +(ren / frames).toFixed(3) };
+  },
+  step(sec: number) {
+    const n = Math.round(sec * 60);
+    for (let i = 0; i < n; i++) {
+      simStep(1 / 60);
+      hero.update(1 / 60, heroX, heroY, false, false, false, false, 0);
+      guard = Math.max(0, guard - 1 / 60);
+      fx.update(1 / 60, heroX, heroY, projs, none, guard);
+    }
+    app.render();
+  },
+};
+(window as any).__ready = true;

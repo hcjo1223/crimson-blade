@@ -46,6 +46,7 @@ export const frostNova: PixelFxModule;
 export const iceShatter: PixelFxModule;
 export const blizzardVortex: PixelFxModule;
 export const thunderclap: PixelFxModule;
+export const lightningStrike: PixelFxModule;
 export const zapHit: PixelFxModule;
 export const arcaneOrb: PixelFxModule;
 export const hitSpark: PixelFxModule;

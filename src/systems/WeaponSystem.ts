@@ -85,6 +85,16 @@ export interface ProjectileInstance {
   orbitT: number;
   orbitA: number;
   orbitR: number;
+  /**
+   * 만천화우: the enemy slot this needle is thrown at (-1 = none). It arcs through the sky and drops onto that
+   * enemy wherever it has moved, touching nothing on the way; homeX/Y is the last known landing spot.
+   */
+  homeIdx: number;
+  homeX: number;
+  homeY: number;
+  /** distance to the target when thrown (sets the arc's height) and flight progress 0..1 (MartialArtFX) */
+  arcD0: number;
+  arcU: number;
 }
 
 /** 화염독장 lingering burning ground (장판). */
@@ -124,6 +134,8 @@ export interface HitVisualEvent {
   element: ElementType;
   /** Hit by the 3rd swing of the primary 연타 (heavier sound / ink). */
   isFinisher: boolean;
+  /** The martial art whose projectile landed this hit, when its spark should differ from its element's. */
+  fx: MartialFxKind | null;
 }
 
 /** Fired once per auxiliary martial art cast (AoE bloom or projectile muzzle flash). */
@@ -146,7 +158,8 @@ export interface SkillCastVisualEvent {
 
 /** ★3 side effects that need their own visuals. */
 export type EffectVisualKind =
-  | 'FREEZE'
+  /** 만천화우: poison needle landing (radius); x2 = 1 when it paralyses (★3) */
+  | 'VENOM'
   | 'ROOT'
   | 'CHAIN'
   | 'ORB_BLAST'
@@ -156,7 +169,9 @@ export type EffectVisualKind =
   | 'POOL'
   | 'POOL_TICK'
   /** 매화검법: plum petals bursting (radius); x2 = 1 for the ★3 blossoming tree */
-  | 'PLUM';
+  | 'PLUM'
+  /** 태극혜검진 ★3: an enemy shot swallowed by the qi wall */
+  | 'DEFLECT';
 
 export interface EffectVisualEvent {
   kind: EffectVisualKind;
@@ -189,6 +204,8 @@ const MAX_POOLS = 12;
 /** 어검술 orbit spin (rad/s) and its vertical squash on the 2.5D floor. */
 const ORBIT_SPIN = 7;
 const ORBIT_SQUASH = 0.55;
+/** 만천화우 thrown needle: safety cap on its flight (s) if the target keeps fleeing. */
+const THROWN_NEEDLE_MAX_LIFE = 3;
 
 /**
  * Pure TypeScript Weapon & Auxiliary Martial Arts System.
@@ -248,7 +265,10 @@ export class WeaponSystem {
     isKill: false,
     element: 'NONE',
     isFinisher: false,
+    fx: null,
   };
+  /** Tags HitVisualEvent.fx while a projectile with its own impact look deals damage. */
+  private hitFx: MartialFxKind | null = null;
   /** True while the finisher swing is dealing its hits (tags HitVisualEvent.isFinisher). */
   private finisherActive = false;
   private readonly castEvent: SkillCastVisualEvent = {
@@ -276,7 +296,7 @@ export class WeaponSystem {
     duration: 0,
     comboStep: 0,
   };
-  private readonly effectEvent: EffectVisualEvent = { kind: 'FREEZE', x: 0, y: 0, x2: 0, y2: 0, radius: 0 };
+  private readonly effectEvent: EffectVisualEvent = { kind: 'VENOM', x: 0, y: 0, x2: 0, y2: 0, radius: 0 };
 
   constructor() {
     for (let i = 0; i < this.maxProjectiles; i++) {
@@ -311,6 +331,11 @@ export class WeaponSystem {
         orbitT: 0,
         orbitA: 0,
         orbitR: 0,
+        homeIdx: -1,
+        homeX: 0,
+        homeY: 0,
+        arcD0: 0,
+        arcU: 0,
       });
     }
     for (let i = 0; i < MAX_PENDING; i++) {
@@ -562,6 +587,11 @@ export class WeaponSystem {
         continue;
       }
 
+      if (p.homeIdx >= 0) {
+        this.stepThrownNeedle(p, dt);
+        continue;
+      }
+
       p.age += dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
@@ -584,9 +614,9 @@ export class WeaponSystem {
           this.damageEnemy(enemy, dmg, p.element, hitAngle, isCrit, true);
 
           if (p.freeze > 0 && enemy.active) {
-            // 빙백은침 ★3: frozen solid on the spot
+            // ★3 stun on hit (만천화우 needles thrown with no target in range fly straight)
             enemy.stunTimer = Math.max(enemy.stunTimer, WeaponSystem.ccFor(enemy, p.freeze));
-            this.emitEffect('FREEZE', enemy.x, enemy.y, 0, 0, enemy.def.radius);
+            this.emitEffect('VENOM', enemy.x, enemy.y, 1, 0, enemy.def.radius);
           }
           if (p.chain > 0) {
             this.chainFrom(ex, ey, idx, p.chain, p.chainRange, p.chainRange, Math.round(p.damage * p.chainDamage), 1, 'THUNDER', 0);
@@ -805,12 +835,66 @@ export class WeaponSystem {
     const pierce = s3 ? 2 : 1;
     this.emitCast(def, star, found > 0 ? this.angleTo(this.pickIdx[0]) : player.facingAngle, radius);
     for (let c = 0; c < n; c++) {
-      const angle =
-        found > 0
-          ? this.angleTo(this.pickIdx[c % found]) + (c >= found ? (Math.random() - 0.5) * 0.3 : 0)
-          : player.facingAngle + (c - (n - 1) * 0.5) * 0.2;
-      this.fireProjectile(def, star, angle, damage, range * 1.15, radius, pierce);
+      if (found === 0) {
+        // nobody in range: a straight fan ahead
+        this.fireProjectile(def, star, player.facingAngle + (c - (n - 1) * 0.5) * 0.2, damage, range * 1.15, radius, pierce);
+        continue;
+      }
+      // 만천화우: each needle is thrown up and drops onto its own target (extra needles double up)
+      const idx = this.pickIdx[c % found];
+      const target = this.enemyAI.pool[idx];
+      const p = this.fireProjectile(def, star, this.angleTo(idx), damage, range * 1.15, radius, pierce);
+      if (!p) break;
+      p.homeIdx = idx;
+      p.homeX = target.x;
+      p.homeY = target.y;
+      p.arcD0 = Math.max(1, Math.hypot(target.x - player.x, target.y - player.y));
+      // fly until it lands, however the target runs (a safety cap only)
+      p.life = THROWN_NEEDLE_MAX_LIFE;
     }
+  }
+
+  /**
+   * 만천화우 needle in flight: steer at the target (or where it fell), and land on it — one sure hit, the ★3
+   * paralysis, and a burst of venom. The arc itself is only drawn (MartialArtFX); on the ground it runs straight.
+   */
+  private stepThrownNeedle(p: ProjectileInstance, dt: number): void {
+    const target = this.enemyAI.pool[p.homeIdx];
+    if (target.active) {
+      p.homeX = target.x;
+      p.homeY = target.y;
+    }
+    p.age += dt;
+    const dx = p.homeX - p.x;
+    const dy = p.homeY - p.y;
+    const d = Math.sqrt(dx * dx + dy * dy);
+    const step = p.speed * dt;
+    if (d > step) {
+      p.vx = (dx / d) * p.speed;
+      p.vy = (dy / d) * p.speed;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      const flown = p.age * p.speed;
+      p.arcU = flown / (flown + d - step);
+      return;
+    }
+    p.x = p.homeX;
+    p.y = p.homeY;
+    p.arcU = 1;
+    let paralysed = false;
+    if (target.active) {
+      const isCrit = Math.random() < this.stats.critChance;
+      this.hitFx = p.fx;
+      this.damageEnemy(target, isCrit ? Math.round(p.damage * COMBAT_RULES.critMultiplier) : p.damage, p.element, Math.atan2(p.vy, p.vx), isCrit, true);
+      this.hitFx = null;
+      if (p.freeze > 0 && target.active) {
+        target.stunTimer = Math.max(target.stunTimer, WeaponSystem.ccFor(target, p.freeze));
+        paralysed = true;
+      }
+    }
+    this.emitEffect('VENOM', p.x, p.y, paralysed ? 1 : 0, 0, target.def.radius);
+    p.homeIdx = -1;
+    this.endProjectile(p);
   }
 
   /** 구천뇌격: instant bolts from the sky, enemies carrying 내상 / 결빙 first (★3: three, each forking). */
@@ -1035,10 +1119,11 @@ export class WeaponSystem {
       );
       if (!enemy.active) continue;
       if (root > 0) {
-        enemy.rootTimer = Math.max(enemy.rootTimer, WeaponSystem.ccFor(enemy, root));
+        const rootFor = WeaponSystem.ccFor(enemy, root);
+        enemy.rootTimer = Math.max(enemy.rootTimer, rootFor);
         if (rootVisuals < 10) {
           rootVisuals++;
-          this.emitEffect('ROOT', enemy.x, enemy.y, 0, 0, enemy.def.radius);
+          this.emitEffect('ROOT', enemy.x, enemy.y, rootFor, 0, enemy.def.radius);
         }
       }
     }
@@ -1051,7 +1136,10 @@ export class WeaponSystem {
         if (!sp.active) continue;
         const dx = sp.x - cx;
         const dy = sp.y - cy;
-        if (dx * dx + dy * dy <= r2) sp.active = false;
+        if (dx * dx + dy * dy <= r2) {
+          sp.active = false;
+          this.emitEffect('DEFLECT', sp.x, sp.y, 0, 0, 22);
+        }
       }
     }
   }
@@ -1100,6 +1188,9 @@ export class WeaponSystem {
       p.orbitT = 0;
       p.orbitA = 0;
       p.orbitR = 0;
+      p.homeIdx = -1;
+      p.arcD0 = 0;
+      p.arcU = 0;
       return p;
     }
     return null;
@@ -1413,6 +1504,7 @@ export class WeaponSystem {
     hit.isKill = killed;
     hit.element = element;
     hit.isFinisher = this.finisherActive;
+    hit.fx = this.hitFx;
     this.onHitVisual(hit);
   }
 }

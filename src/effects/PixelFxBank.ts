@@ -32,7 +32,8 @@ export type PixelFxKey =
   | 'spinCounter'
   | 'freeze'
   | 'iceRoot'
-  | 'plasmaBlast';
+  | 'plasmaBlast'
+  | 'skyStrike';
 
 interface BakeSpec {
   key: PixelFxKey;
@@ -180,6 +181,10 @@ const SPECS: readonly BakeSpec[] = [
   // ★3 evolutions
   { key: 'freeze', mod: pfx.freeze, opts: { palette: ICE_INK }, t0: 0.35, t1: 1.6, outline: RIM, fps: 24, light: 0.4 },
   { key: 'iceRoot', mod: pfx.iceSpikes, opts: { palette: ICE_INK, reach: 44, height: 30 }, t0: 0.15, t1: 1.4, outline: RIM, fps: 24, light: 0.4 },
+  // 구천뇌격: sampled from the instant the bolt meets the floor (damage lands on the cast) through its re-strokes
+  // until the channel crumbles; the darkening veil before it is left out. The frame is tall (the bolt comes from
+  // high up), so it is kept short and sampled at 16 fps, one atlas row (~4 MB) — the lingering scorch is drawn by MartialArtFX.
+  { key: 'skyStrike', mod: pfx.lightningStrike, opts: { palette: pfx.PAL.arcane }, t0: 0.79, t1: 1.8, outline: RIM, fps: 16, light: 0.45 },
   { key: 'plasmaBlast', mod: pfx.plasmaExplosion, opts: { accent: pfx.PAL.arcane.slice(0, 5), palette: pfx.PAL.arcane }, t0: 0.03, t1: 0.75, outline: RIM, fps: 24, light: 0.45, centre: true },
 ];
 

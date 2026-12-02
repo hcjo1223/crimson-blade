@@ -309,7 +309,7 @@ export const App: React.FC = () => {
           } else {
             SoundSynth.playHit(ev.isCrit);
           }
-          martialFx.spawnHit(ev.x, ev.y, ev.angle, ev.element, ev.isCrit || ev.isFinisher);
+          martialFx.spawnHit(ev.x, ev.y, ev.angle, ev.element, ev.isCrit || ev.isFinisher, ev.fx);
           inkPool.spawnBurst(ev.x, ev.y, 0xb81d13, 6, ev.angle, Math.PI * 0.55, 80, 260, true);
           inkPool.spawnBurst(ev.x, ev.y, 0x1a1817, 4, ev.angle, Math.PI * 0.7, 60, 200, true);
           if (ev.isFinisher) {
@@ -428,7 +428,7 @@ export const App: React.FC = () => {
 
         inkPool.update(dt);
         swordTrail.update(dt);
-        martialFx.update(dt, player.x, player.y, weaponSystem.projectiles, enemyAI.pool);
+        martialFx.update(dt, player.x, player.y, weaponSystem.projectiles, enemyAI.pool, player.guardRemaining);
 
         const waveCleared = waveSpawner.update(dt, enemyAI, player, ARENA_WIDTH, ARENA_HEIGHT);
         const dashRatio = player.dashCooldownRemaining / player.dashCooldownTotal;
