@@ -20,6 +20,9 @@ export interface ProjectileRenderView {
   star: 1 | 2 | 3;
   age: number;
   seed: number;
+  /** 만천화우: distance to the target when thrown (0 = flies flat) and flight progress 0..1 */
+  arcD0: number;
+  arcU: number;
 }
 
 /** Read-only view of an enemy for status-effect ambience (structurally matches `EnemyInstance`). */
@@ -55,14 +58,18 @@ const TAIJI_SPIN = 7.5;
 const TAIJI_SQUASH = 0.6;
 const TAIJI_FADE_IN = 0.15;
 const TAIJI_FADE_OUT = 0.3;
-const B_NEEDLE_FAN = 7; // 만천화우: 머리 위에 은침이 부채꼴로 펼쳐지는 서리 호
-const B_FROST_FLOWER = 8; // 만천화우: 꽂힌 자리에 피었다 부서지는 얼음꽃
-/** 만천화우: needles appear fanned over the head and swoop into their flight line over this long (s) */
-const NEEDLE_SWOOP = 0.2;
-const NEEDLE_FAN_SPREAD = 2.0;
-const NEEDLE_FAN_R = 62;
-const NEEDLE_HEAD_Y = -92;
-const FROST_EDGE = 0x4a89bc;
+const B_VENOM = 7; // 만천화우: 독침이 꽂힌 자리에 번지는 독 얼룩
+/** 만천화우: needles leave the hand this high, arc this high per px thrown (capped), three to a throw */
+const NEEDLE_HAND_Y = 40;
+const NEEDLE_ARC_BASE = 90;
+const NEEDLE_ARC_PER_PX = 0.45;
+const NEEDLE_ARC_MAX = 240;
+const NEEDLE_CLUSTER = 3;
+const NEEDLE_LAG_PX = 24;
+/** 독 palette (visual only) */
+const VENOM_DARK = 0x1f3d1a;
+const VENOM_GREEN = 0x3f8f2e;
+const VENOM_LIME = 0xb6e86a;
 const MAX_CHAIN_ARCS = 24;
 const CHAIN_ARC_LIFE = 0.22;
 /** 무영쾌검·일섬 cuts: the line left in space once a flash ends, and the slash mark on each wind hit */
@@ -72,11 +79,8 @@ const CUT_LINE = 1;
 const CUT_HIT = 2;
 const CUT_LINE_LIFE = 0.4;
 const CUT_HIT_LIFE = 0.22;
-/** per projectile slot: tail x, tail y, head x, head y, last age, half width (needles: star) */
+/** per projectile slot: tail x, tail y, head x, head y, last age, half width */
 const LINE_STRIDE = 6;
-/** lineLive values: what a projectile slot leaves behind when it ends */
-const LIVE_LINE = 1;
-const LIVE_NEEDLE = 2;
 
 /** pixelfx melee arcs per primary weapon, and the native reach each was baked with. */
 // `squash` narrows the arc across the swing direction so the drawn crescent matches the weapon's hit cone
@@ -211,7 +215,7 @@ export class MartialArtFX {
   /** 무영쾌검 lingering cuts / hit slashes (see CUT_STRIDE) */
   private readonly cuts = new Float32Array(MAX_CUTS * CUT_STRIDE);
   private cutCursor = 0;
-  /** 무영쾌검 flashes / 만천화우 needles in flight, per projectile slot — kept so they can leave a cut / ice flower */
+  /** 무영쾌검 flashes in flight, per projectile slot — kept so the line can linger after the flash ends */
   private readonly lineState: Float32Array;
   private readonly lineLive: Uint8Array;
   private readonly orbIdx: Int16Array;
@@ -247,7 +251,7 @@ export class MartialArtFX {
       FLAME_LOTUS: Texture.from(TextureFactory.getFireballCanvas()),
       WIND_CRESCENT: Texture.from(TextureFactory.getWindCrescentCanvas()),
       WHIRLWIND: Texture.from(TextureFactory.getWindCrescentCanvas()),
-      ICE_NEEDLE: Texture.from(TextureFactory.getIceNeedleCanvas()),
+      POISON_NEEDLE: Texture.from(TextureFactory.getIceNeedleCanvas()),
       FROST_NOVA: Texture.from(TextureFactory.getIceNeedleCanvas()),
       LIGHTNING_BOLT: orb,
       THUNDER_ORB: orb,
@@ -343,7 +347,6 @@ export class MartialArtFX {
       if (pk) this.pixel.get(pk);
       if (k === 'FIREBALL') this.pixel.get('fireRing');
       if (k === 'FROST_NOVA') this.pixel.prepare(['frostNova', 'iceRoot']);
-      if (k === 'ICE_NEEDLE') this.pixel.get('freeze');
       if (k === 'THUNDER_ORB') this.pixel.get('plasmaBlast');
     }
     if (has('BURN') && has('WIND')) this.pixel.prepare(['fireTornado', 'fireRing']);
@@ -388,14 +391,18 @@ export class MartialArtFX {
         break;
       }
 
-      case 'ICE_NEEDLE':
-        // 만천화우: a frost arc opens over the head like a fan, where the needles appear
-        this.spawnBurst(B_NEEDLE_FAN, x, y, 0, NEEDLE_FAN_R, star, FROST_WHITE, FROST_EDGE, 0.36, true);
-        for (let i = 0; i < (big ? 10 : 6); i++) {
-          const f = (Math.random() - 0.5) * NEEDLE_FAN_SPREAD;
-          this.emit(TEX_SNOW, x + Math.sin(f) * NEEDLE_FAN_R, y + NEEDLE_HEAD_Y - Math.cos(f) * 20, (Math.random() - 0.5) * 30, 10 + Math.random() * 20, 0.5 + Math.random() * 0.3, 0.35 + Math.random() * 0.2, 0.1, FROST_WHITE, 0.9, 0.97, 0, (Math.random() - 0.5) * 3);
+      case 'POISON_NEEDLE': {
+        // 만천화우: a flick of the wrist — glints of needles and drops of venom thrown up into the sky
+        const hy = y - NEEDLE_HAND_Y;
+        this.emit(TEX_GLOW, x, hy, 0, -20, 0.3, big ? 1.6 : 1.2, 0.4, VENOM_GREEN, 0.45, 0.95, 0, 0);
+        for (let i = 0; i < (big ? 12 : 8); i++) {
+          const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.3;
+          const sp = 220 + Math.random() * 220;
+          const glint = i % 2 === 0;
+          this.emit(glint ? TEX_SHARD : TEX_INK, x, hy, Math.cos(a) * sp, Math.sin(a) * sp, 0.3 + Math.random() * 0.2, glint ? 0.4 : 0.18, 0.1, glint ? VENOM_LIME : VENOM_GREEN, 0.9, 0.9, 500, 0);
         }
         break;
+      }
 
       case 'WIND_CRESCENT': {
         // 무영쾌검·일섬: no flare — just a flick of ink thrown back off the draw
@@ -548,10 +555,29 @@ export class MartialArtFX {
         // 태극혜검진 ★3: an enemy shot swallowed by the qi wall leaves a small ink ripple
         this.spawnBurst(B_RIPPLE, x, y, 0, radius, 3, INK, PAPER_WHITE, 0.32, false);
         return;
-      case 'FREEZE':
-        // an ice block crystallising round the target, standing on its feet
-        this.pixel.play('freeze', x, y + radius * 0.8, (radius / 15) * 0.55, 0.8);
-        break;
+      case 'VENOM': {
+        // 만천화우 landing: green venom splashes out, a stain spreads on the floor, toxic mist curls up
+        // (x2 = 1: ★3 paralysis — a denser cloud and lime sparks crackling round the body)
+        const para = x2 === 1;
+        this.spawnBurst(B_VENOM, x, y, 0, radius * (para ? 2.4 : 1.8), para ? 3 : 1, VENOM_GREEN, VENOM_LIME, 0.9, false);
+        for (let i = 0; i < 7; i++) {
+          const a = Math.random() * TAU;
+          const sp = 80 + Math.random() * 120;
+          this.emit(TEX_INK, x, y - radius * 0.6, Math.cos(a) * sp, Math.sin(a) * sp * 0.6 - 90, 0.35 + Math.random() * 0.2, 0.2 + Math.random() * 0.12, 0.06, i % 3 === 0 ? VENOM_LIME : VENOM_GREEN, 0.9, 0.92, 420, 0);
+        }
+        const mist = para ? 6 : 3;
+        for (let i = 0; i < mist; i++) {
+          this.emit(TEX_GLOW, x + (Math.random() - 0.5) * radius * 1.6, y - Math.random() * radius, (Math.random() - 0.5) * 16, -25 - Math.random() * 25, 0.7 + Math.random() * 0.4, 0.9 + Math.random() * 0.5, 1.6, i % 2 ? VENOM_GREEN : 0x5c7a2e, 0.32, 0.97, 0, 0);
+        }
+        if (para) {
+          for (let i = 0; i < 6; i++) {
+            const a = Math.random() * TAU;
+            const sp = 140 + Math.random() * 140;
+            this.emit(TEX_GLOW, x, y - radius * 0.8, Math.cos(a) * sp, Math.sin(a) * sp, 0.18, 0.32, 0.05, i % 2 ? VENOM_LIME : 0xe8ffb0, 1, 0.82, 0, 0);
+          }
+        }
+        return;
+      }
       case 'ROOT':
         this.pixel.play('iceRoot', x - radius * 1.1, y + radius * 0.8, radius / 22, 0.9, 0, false, false, 0, 0, true);
         break;
@@ -615,7 +641,16 @@ export class MartialArtFX {
   }
 
   /** Element-tinted impact sparks layered on top of the generic ink splatter. */
-  public spawnHit(x: number, y: number, angle: number, element: ElementType, isCrit: boolean): void {
+  public spawnHit(
+    x: number,
+    y: number,
+    angle: number,
+    element: ElementType,
+    isCrit: boolean,
+    fx: MartialFxKind | null = null
+  ): void {
+    // 만천화우's own venom splash (VENOM) stands in for the 내상 embers
+    if (fx === 'POISON_NEEDLE') element = 'NONE';
     switch (element) {
       case 'BURN':
         for (let i = 0; i < 6; i++) {
@@ -733,23 +768,12 @@ export class MartialArtFX {
     for (let i = 0; i < n; i++) {
       const p = projectiles[i];
       const sp = this.projSprites[i];
-      const live = this.lineLive[i];
-      if (
-        live !== 0 &&
-        (!p.active ||
-          p.fx !== (live === LIVE_LINE ? 'WIND_CRESCENT' : 'ICE_NEEDLE') ||
-          p.age < this.lineState[i * LINE_STRIDE + 4])
-      ) {
-        // it ended (or its slot was reused): a flash leaves its cut hanging in the air, a needle an ice flower
+      if (this.lineLive[i] === 1 && (!p.active || p.fx !== 'WIND_CRESCENT' || p.age < this.lineState[i * LINE_STRIDE + 4])) {
+        // the flash ended (or its slot was reused): leave its cut hanging in the air
         this.lineLive[i] = 0;
         const k = i * LINE_STRIDE;
         const ls = this.lineState;
-        if (live === LIVE_LINE) {
-          this.addCut(CUT_LINE, ls[k], ls[k + 1], ls[k + 2], ls[k + 3], CUT_LINE_LIFE, ls[k + 5]);
-        } else {
-          const big = ls[k + 5] === 3;
-          this.spawnBurst(B_FROST_FLOWER, ls[k + 2], ls[k + 3], ls[k], big ? 30 : 22, ls[k + 5], FROST_WHITE, FROST_EDGE, 0.5, false);
-        }
+        this.addCut(CUT_LINE, ls[k], ls[k + 1], ls[k + 2], ls[k + 3], CUT_LINE_LIFE, ls[k + 5]);
       }
       if (!p.active) {
         sp.visible = false;
@@ -765,7 +789,7 @@ export class MartialArtFX {
         sp.anchor.set(
           p.fx === 'FIREBALL' || p.fx === 'FLAME_LOTUS'
             ? 0.75
-            : p.fx === 'ICE_NEEDLE' || p.fx === 'FROST_NOVA'
+            : p.fx === 'POISON_NEEDLE' || p.fx === 'FROST_NOVA'
               ? 0.7
               : p.fx === 'INK_SWORD'
                 ? 0.6
@@ -802,9 +826,9 @@ export class MartialArtFX {
       }
 
       switch (p.fx) {
-        case 'ICE_NEEDLE': {
+        case 'POISON_NEEDLE': {
           sp.visible = false;
-          this.drawNeedle(g, p, i);
+          this.drawNeedles(g, p);
           break;
         }
         case 'WIND_CRESCENT': {
@@ -822,7 +846,7 @@ export class MartialArtFX {
           ls[k + 3] = p.y;
           ls[k + 4] = p.age;
           ls[k + 5] = hw;
-          this.lineLive[i] = LIVE_LINE;
+          this.lineLive[i] = 1;
           if (Math.random() < 0.35) {
             // ink spitting off the edge of the cut
             const side = Math.random() < 0.5 ? -1 : 1;
@@ -1184,155 +1208,103 @@ export class MartialArtFX {
     else if (b.kind === B_PLUM_ZIGZAG) this.drawPlumZigzag(g, b, t);
     else if (b.kind === B_TAIJI) this.drawTaiji(g, b);
     else if (b.kind === B_RIPPLE) this.drawRipple(g, b, t);
-    else if (b.kind === B_NEEDLE_FAN) this.drawNeedleFan(g, b, t);
-    else if (b.kind === B_FROST_FLOWER) this.drawFrostFlower(g, b, t);
+    else if (b.kind === B_VENOM) this.drawVenom(b, t);
   }
 
-  /** 만천화우 cast: a thin frost arc fanning open over the head, with glints along it. */
-  private drawNeedleFan(g: Graphics, b: FxBurst, t: number): void {
-    const open = easeOutCubic(clamp01(t / 0.4));
-    const fade = 1 - clamp01((t - 0.4) / 0.6);
-    const half = NEEDLE_FAN_SPREAD * 0.5 * open;
-    const segs = 12;
-    for (let pass = 0; pass < 2; pass++) {
-      for (let s = 0; s <= segs; s++) {
-        const f = -half + (2 * half * s) / segs;
-        const px = Math.sin(f) * b.radius;
-        const py = NEEDLE_HEAD_Y - Math.cos(f) * 20;
-        if (s === 0) g.moveTo(px, py);
-        else g.lineTo(px, py);
-      }
-      this.st(g, pass === 0 ? 5 : 1.6, pass === 0 ? b.accent : b.color, (pass === 0 ? 0.35 : 0.9) * fade);
-    }
-    const glints = b.star === 3 ? 6 : 4;
-    for (let k = 0; k < glints; k++) {
-      const f = -half + (2 * half * (k + 0.5)) / glints;
-      const px = Math.sin(f) * b.radius;
-      const py = NEEDLE_HEAD_Y - Math.cos(f) * 20;
-      const r = 3 + 3 * fade;
-      g.moveTo(px - r, py);
-      g.lineTo(px + r, py);
-      g.moveTo(px, py - r);
-      g.lineTo(px, py + r);
-    }
-    this.st(g, 1.4, b.color, 0.95 * fade);
-  }
-
-  /**
-   * 만천화우 impact: a six-armed ice flower (arms with side twigs) snaps open, holds, then shatters into
-   * shards. b.angle carries nothing; b.step marks the shatter.
-   */
-  private drawFrostFlower(g: Graphics, b: FxBurst, t: number): void {
-    const grow = easeOutCubic(clamp01(t / 0.3));
-    const fade = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
-    const r = b.radius * grow;
-    const rot = b.seed * TAU;
-    if (t >= 0.6 && b.step === 0) {
-      b.step = 1;
-      for (let i = 0; i < (b.star === 3 ? 9 : 6); i++) {
-        const a = rot + (i * TAU) / 6 + (Math.random() - 0.5) * 0.5;
-        const sp = 90 + Math.random() * 120;
-        this.emit(TEX_SHARD, b.x + Math.cos(a) * r * 0.6, b.y + Math.sin(a) * r * 0.6, Math.cos(a) * sp, Math.sin(a) * sp, 0.3 + Math.random() * 0.15, 0.6, 0.2, i % 2 ? FROST_WHITE : b.accent, 0.95, 0.88, 120, (Math.random() - 0.5) * 10);
-      }
-    }
+  /** 만천화우 landing stain on the floor: a green splotch spreading under a thin ring, then soaking away. */
+  private drawVenom(b: FxBurst, t: number): void {
+    const gg = this.groundGfx;
+    const spread = easeOutCubic(clamp01(t / 0.25));
+    const fade = 1 - clamp01((t - 0.3) / 0.7);
     if (fade <= 0) return;
-    // pale core
-    g.circle(0, 0, r * 0.32);
-    this.fl(g, b.color, 0.75 * fade);
-    for (let pass = 0; pass < 2; pass++) {
-      for (let k = 0; k < 6; k++) {
-        const a = rot + (k * TAU) / 6;
-        const ux = Math.cos(a);
-        const uy = Math.sin(a);
-        g.moveTo(0, 0);
-        g.lineTo(ux * r, uy * r);
-        // side twigs at 55% of the arm
-        const bx = ux * r * 0.55;
-        const by = uy * r * 0.55;
-        for (let sd = -1; sd <= 1; sd += 2) {
-          const ta = a + sd * 0.7;
-          g.moveTo(bx, by);
-          g.lineTo(bx + Math.cos(ta) * r * 0.3, by + Math.sin(ta) * r * 0.3);
-        }
-      }
-      this.st(g, pass === 0 ? 4.5 : 1.8, pass === 0 ? b.accent : b.color, (pass === 0 ? 0.75 : 1) * fade);
+    const r = b.radius * (0.5 + 0.5 * spread);
+    // a lumpy splotch: three overlapping ellipses offset by the seed
+    for (let k = 0; k < 3; k++) {
+      const a = b.seed * TAU + k * 2.1;
+      const o = r * 0.22;
+      gg.ellipse(b.x + Math.cos(a) * o, b.y + Math.sin(a) * o * 0.5, r * (0.7 - k * 0.1), r * (0.7 - k * 0.1) * 0.5);
     }
+    this.fl(gg, b.color, 0.3 * fade);
+    gg.ellipse(b.x, b.y, r * 1.05, r * 0.52);
+    this.st(gg, 1.6, b.accent, 0.6 * fade * (1 - spread * 0.5));
   }
 
   /**
-   * 만천화우 silver needle: it appears fanned out over the head and swoops down into its true flight line,
-   * trailing a curved frost tail. Its path is analytic (straight flight + a decaying fan offset), so the
-   * tail is sampled back along it with no stored history.
+   * 만천화우 needles in flight: each thrown projectile is drawn as a little cluster of dark poison needles
+   * arcing up out of the hand and pouring down onto the target, with lime-glinting tails and a shadow
+   * sliding along the floor beneath. The arc height comes from the throw distance; progress from the
+   * projectile (arcU). Needles fired straight (no target in range) fly flat.
    */
-  private drawNeedle(g: Graphics, p: ProjectileRenderView, slot: number): void {
+  private drawNeedles(g: Graphics, p: ProjectileRenderView): void {
     const big = p.star === 3;
-    const fan = (p.seed - 0.5) * NEEDLE_FAN_SPREAD;
-    const fx0 = Math.sin(fan) * NEEDLE_FAN_R;
-    const fy0 = NEEDLE_HEAD_Y - Math.cos(fan) * 20;
+    const d0 = p.arcD0;
+    const speed = Math.hypot(p.vx, p.vy) || 1;
+    const gx = p.vx / speed;
+    const gy = p.vy / speed;
+    const nx = -gy;
+    const ny = gx;
+    const H = d0 > 0 ? Math.min(NEEDLE_ARC_MAX, NEEDLE_ARC_BASE + d0 * NEEDLE_ARC_PER_PX) : 0;
+    // the cluster tightens onto the target as it comes down
+    const converge = d0 > 0 ? clamp01((1 - p.arcU) * 3) : 1;
     const pts = this.boltPts;
-    const samples = 7;
-    for (let j = 0; j <= samples; j++) {
-      let a = p.age - j * 0.018;
-      if (a < 0) a = 0;
-      const e = 1 - clamp01(a / NEEDLE_SWOOP);
-      const e2 = e * e;
-      pts[j * 2] = p.x - p.vx * (p.age - a) + fx0 * e2;
-      pts[j * 2 + 1] = p.y - p.vy * (p.age - a) + fy0 * e2;
+    const len = big ? 34 : 26;
+    const w = big ? 2.8 : 2;
+
+    for (let k = 0; k < NEEDLE_CLUSTER; k++) {
+      const lag = k * NEEDLE_LAG_PX * converge;
+      if (d0 > 0 && p.arcU * d0 < lag + 4) continue; // not out of the hand yet
+      const side = (k === 0 ? 0 : k === 1 ? 1 : -1) * 9 * converge + (p.seed - 0.5) * 6 * converge;
+      // head + 5 tail samples, each `back` px behind the head along the ground line, lifted by the arc
+      for (let j = 0; j <= 5; j++) {
+        const back = lag + j * 15;
+        const u = d0 > 0 ? clamp01(p.arcU - back / d0) : 1;
+        const h = d0 > 0 ? H * 4 * u * (1 - u) + NEEDLE_HAND_Y * (1 - u) : 0;
+        pts[j * 2] = p.x - gx * back + nx * side;
+        pts[j * 2 + 1] = p.y - gy * back + ny * side - h;
+      }
+      const hx = pts[0];
+      const hy = pts[1];
+      let dx = hx - pts[2];
+      let dy = hy - pts[3];
+      const d = Math.sqrt(dx * dx + dy * dy) || 1;
+      dx /= d;
+      dy /= d;
+
+      // venom tail
+      g.moveTo(hx, hy);
+      for (let j = 1; j <= 5; j++) g.lineTo(pts[j * 2], pts[j * 2 + 1]);
+      this.st(g, big ? 4.5 : 3.5, VENOM_GREEN, 0.28);
+      g.moveTo(hx, hy);
+      for (let j = 1; j <= 3; j++) g.lineTo(pts[j * 2], pts[j * 2 + 1]);
+      this.st(g, 1.2, VENOM_LIME, 0.85);
+
+      // the needle: dark steel sliver, lime-poisoned tip
+      const tx = hx + dx * len * 0.35;
+      const ty = hy + dy * len * 0.35;
+      const bx = hx - dx * len * 0.65;
+      const by = hy - dy * len * 0.65;
+      g.moveTo(bx, by);
+      g.lineTo(hx - dy * w, hy + dx * w);
+      g.lineTo(tx, ty);
+      g.lineTo(hx + dy * w, hy - dx * w);
+      g.closePath();
+      this.fl(g, VENOM_DARK, 0.95);
+      g.moveTo(hx, hy);
+      g.lineTo(tx, ty);
+      this.st(g, 1.6, VENOM_LIME, 1);
+
+      if (k === 0 && d0 > 0) {
+        // shadow sliding on the floor, sharper as the needles come down
+        const u = p.arcU;
+        const lift = 4 * u * (1 - u);
+        this.groundGfx.ellipse(p.x, p.y, 7 - lift * 3, 2.6 - lift);
+        this.fl(this.groundGfx, VENOM_DARK, 0.28 - lift * 0.15);
+      }
+      if (k === 0 && Math.random() < 0.22) {
+        // a drop of venom falling off
+        this.emit(TEX_GLOW, hx, hy, (Math.random() - 0.5) * 30, 20, 0.35, 0.22, 0.08, VENOM_GREEN, 0.9, 0.96, 380, 0);
+      }
     }
-    const hx = pts[0];
-    const hy = pts[1];
-    let dx = hx - pts[2];
-    let dy = hy - pts[3];
-    let d = Math.sqrt(dx * dx + dy * dy);
-    if (d < 0.001) {
-      dx = p.vx;
-      dy = p.vy;
-      d = Math.sqrt(dx * dx + dy * dy) || 1;
-    }
-    dx /= d;
-    dy /= d;
-    const nx = -dy;
-    const ny = dx;
-
-    // frost tail along the sampled path (head → back)
-    g.moveTo(hx, hy);
-    for (let j = 1; j <= samples; j++) g.lineTo(pts[j * 2], pts[j * 2 + 1]);
-    this.st(g, big ? 5 : 3.5, FROST_EDGE, 0.2);
-    g.moveTo(hx, hy);
-    for (let j = 1; j <= samples - 2; j++) g.lineTo(pts[j * 2], pts[j * 2 + 1]);
-    this.st(g, 1.3, FROST_WHITE, 0.85);
-
-    // the needle: a long thin diamond, icy edge, white spine
-    const len = big ? 44 : 32;
-    const w = big ? 3.4 : 2.3;
-    const tx = hx + dx * len * 0.3;
-    const ty = hy + dy * len * 0.3;
-    const bx = hx - dx * len * 0.7;
-    const by = hy - dy * len * 0.7;
-    g.moveTo(bx, by);
-    g.lineTo(hx + nx * w, hy + ny * w);
-    g.lineTo(tx, ty);
-    g.lineTo(hx - nx * w, hy - ny * w);
-    g.closePath();
-    this.fl(g, FROST_WHITE, 0.98);
-    this.st(g, 1.3, FROST_EDGE, 0.95);
-    g.moveTo(bx + dx * len * 0.2, by + dy * len * 0.2);
-    g.lineTo(tx - dx * 3, ty - dy * 3);
-    this.st(g, 1.1, 0xffffff, 1);
-
-    if (Math.random() < 0.3) {
-      this.emit(TEX_SNOW, hx - dx * 10, hy - dy * 10, nx * (Math.random() - 0.5) * 50, ny * (Math.random() - 0.5) * 50 + 10, 0.4, 0.3, 0.08, FROST_WHITE, 0.85, 0.95, 0, (Math.random() - 0.5) * 4);
-    }
-
-    const k = slot * LINE_STRIDE;
-    const ls = this.lineState;
-    ls[k] = Math.atan2(dy, dx);
-    ls[k + 1] = 0;
-    ls[k + 2] = hx + dx * len * 0.2;
-    ls[k + 3] = hy + dy * len * 0.2;
-    ls[k + 4] = p.age;
-    ls[k + 5] = p.star;
-    this.lineLive[slot] = LIVE_NEEDLE;
   }
 
   /**

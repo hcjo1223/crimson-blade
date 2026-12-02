@@ -35,12 +35,12 @@ const foes = [[20, -10], [60, 30], [-10, 40], [40, -50], [140, 10]].map(([dx, dy
 for (const f of foes) foeGfx.circle(f.x, f.y, 16).fill({ color: 0x7a1010, alpha: 0.7 });
 
 const fx = new MartialArtFX(ground, top, 180);
-fx.prepare(['FLAME_LOTUS', 'WIND_CRESCENT', 'WHIRLWIND', 'ICE_NEEDLE'], ['BURN', 'WIND', 'CHILL']);
+fx.prepare(['FLAME_LOTUS', 'WIND_CRESCENT', 'WHIRLWIND', 'POISON_NEEDLE'], ['BURN', 'WIND']);
 const skill = (id: string): AuxiliarySkillDef => AUXILIARY_SKILLS.find((d) => d.id === id)!;
 const starRange = (star: number) => (star === 3 ? 1.38 : star === 2 ? 1.15 : 1);
 
 // minimal projectile sim: straight flight, pierce everything, a hit visual per foe passed
-type Proj = ProjectileRenderView & { life: number; hit: Set<number>; element: ElementType; pierce?: number; freeze?: boolean };
+type Proj = ProjectileRenderView & { life: number; hit: Set<number>; element: ElementType; home?: number; freeze?: boolean };
 const projs: Proj[] = [];
 const none: never[] = [];
 // repeating cast (auras recast on cooldown while the previous one is still fading)
@@ -56,6 +56,26 @@ const simStep = (dt: number) => {
   }
   for (const p of projs) {
     if (!p.active) continue;
+    if (p.home !== undefined) {
+      // 만천화우 thrown needle: steer at its foe and land on it (mirrors WeaponSystem.stepThrownNeedle)
+      const f = foes[p.home];
+      const sp = Math.hypot(p.vx, p.vy);
+      p.age += dt;
+      const d = Math.hypot(f.x - p.x, f.y - p.y);
+      if (d > sp * dt) {
+        p.vx = ((f.x - p.x) / d) * sp;
+        p.vy = ((f.y - p.y) / d) * sp;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        const flown = p.age * sp;
+        p.arcU = flown / (flown + d - sp * dt);
+      } else {
+        p.active = false;
+        fx.spawnHit(f.x, f.y, Math.atan2(p.vy, p.vx), p.element, false, p.fx);
+        fx.spawnEffect('VENOM', f.x, f.y, p.freeze ? 1 : 0, 0, 16);
+      }
+      continue;
+    }
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     p.age += dt;
@@ -65,8 +85,6 @@ const simStep = (dt: number) => {
       if (p.hit.has(i) || Math.hypot(f.x - p.x, f.y - p.y) > 16 + p.radius) return;
       p.hit.add(i);
       fx.spawnHit(f.x, f.y, Math.atan2(p.vy, p.vx), p.element, false);
-      if (p.freeze) fx.spawnEffect('FREEZE', f.x, f.y, 0, 0, 16);
-      if (p.pierce !== undefined && --p.pierce <= 0) p.active = false;
     });
   }
 };
@@ -92,27 +110,26 @@ const simStep = (dt: number) => {
           active: true, x: heroX, y: heroY, vx: Math.cos(a) * def.projectileSpeed, vy: Math.sin(a) * def.projectileSpeed,
           radius: star === 3 ? 16 : 12, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
           seed: Math.random(), life: def.range / def.projectileSpeed, hit: new Set<number>(), element: def.element,
+          arcD0: 0, arcU: 0,
         });
       }
   },
-  /** 만천화우 (DISTINCT_VOLLEY): one needle at each of the nearest distinct foes; ★3 six big needles that freeze */
+  /** 만천화우 (DISTINCT_VOLLEY): needles thrown up and poured onto distinct foes (nearest first); ★3 six that paralyse */
   volley(star: 1 | 2 | 3) {
     const def = skill('ice_needle');
     const n = star === 3 ? 6 : def.count + (star === 2 ? 1 : 0);
-    const range = def.range * starRange(star);
-    const targets = [...foes].sort((a, b) => Math.hypot(a.x - heroX, a.y - heroY) - Math.hypot(b.x - heroX, b.y - heroY));
-    const ang = (f: { x: number; y: number }) => Math.atan2(f.y - heroY, f.x - heroX);
-    fx.spawnCast('ICE_NEEDLE', heroX, heroY, ang(targets[0]), star === 3 ? 13 : 10, star, def.color, def.accentColor);
+    const order = foes.map((_, i) => i).sort((a, b) => Math.hypot(foes[a].x - heroX, foes[a].y - heroY) - Math.hypot(foes[b].x - heroX, foes[b].y - heroY));
+    const ang = (i: number) => Math.atan2(foes[i].y - heroY, foes[i].x - heroX);
+    fx.spawnCast(def.fx, heroX, heroY, ang(order[0]), star === 3 ? 13 : 10, star, def.color, def.accentColor);
     for (let c = 0; c < n; c++) {
-      const a = ang(targets[c % targets.length]) + (c >= targets.length ? (Math.random() - 0.5) * 0.3 : 0);
-      const p: Proj = {
+      const home = order[c % order.length];
+      const a = ang(home);
+      projs.push({
         active: true, x: heroX, y: heroY, vx: Math.cos(a) * def.projectileSpeed, vy: Math.sin(a) * def.projectileSpeed,
         radius: star === 3 ? 13 : 10, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
-        seed: Math.random(), life: (range * 1.15) / def.projectileSpeed, hit: new Set<number>(), element: def.element,
-      };
-      p.pierce = star === 3 ? 2 : 1;
-      p.freeze = star === 3;
-      projs.push(p);
+        seed: Math.random(), life: 3, hit: new Set<number>(), element: def.element,
+        home, freeze: star === 3, arcD0: Math.hypot(foes[home].x - heroX, foes[home].y - heroY), arcU: 0,
+      });
     }
   },
   /** 태극혜검진 (AURA): recast on its real cooldown, each cast lingering for its 4 ticks; ★3 deflects a few shots */
