@@ -59,17 +59,17 @@ const TAIJI_SQUASH = 0.6;
 const TAIJI_FADE_IN = 0.15;
 const TAIJI_FADE_OUT = 0.3;
 const B_VENOM = 7; // 만천화우: 독침이 꽂힌 자리에 번지는 독 얼룩
-const B_TORTOISE = 8; // 현무빙갑: 거북 등껍질 얼음 방패가 덮였다 터지며 서리 파동
+const B_TORTOISE = 8; // 현무빙갑: 발밑 거북 등껍질 + 몸을 감싸는 서리 아우라, 등껍질이 터지며 서리 파동
 const B_ICE_ROOT = 9; // 현무빙갑 ★3: 속박된 적의 발을 가두는 얼음 가시
-/** 현무빙갑 shell dome over the hero (local to the feet) */
-const SHELL_CY = -38;
-const SHELL_RX = 44;
-const SHELL_RY = 52;
-const SHELL_BURST_T = 0.3; // fraction of the cast when the shell shatters
+/** 현무빙갑: frost aura wrapping the hero's body (centre above the feet, radii) */
+const AURA_CY = -36;
+const AURA_RX = 30;
+const AURA_RY = 46;
+/** 현무빙갑: tortoise shell laid flat under the feet */
+const GROUND_SHELL_R = 60;
+const SHELL_BURST_T = 0.3; // fraction of the cast when the shell's rim cracks and the frost wave runs out
 const ICE_BLUE = 0x4a89bc;
 const ICE_DEEP = 0x1d3b57;
-/** 현무 결빙진 radius under the feet while the ★3 guard holds */
-const GUARD_SEAL_R = 72;
 /** 만천화우: needles leave the hand this high, arc this high per px thrown (capped), three to a throw */
 const NEEDLE_HAND_Y = 40;
 const NEEDLE_ARC_BASE = 90;
@@ -235,6 +235,8 @@ export class MartialArtFX {
   private time = 0;
   /** seconds the 현무빙갑 ★3 guard has been up (fade-in) */
   private guardTime = 0;
+  /** this frame's dt, for burst drawers that shed particles */
+  private frameDt = 0;
   private playerX = 0;
   private playerY = 0;
 
@@ -758,6 +760,7 @@ export class MartialArtFX {
     guardRemaining = 0
   ): void {
     this.time += dt;
+    this.frameDt = dt;
     this.playerX = playerX;
     this.playerY = playerY;
 
@@ -776,8 +779,8 @@ export class MartialArtFX {
   }
 
   /**
-   * 현무빙갑 ★3 guard: while the damage cut holds, a 현무 결빙진 turns under the feet and a faint ice shell
-   * shimmers round the hero, fading in after the cast and out over the last moments.
+   * 현무빙갑 ★3 guard: while the damage cut holds, the tortoise shell stays laid under the feet and the frost
+   * aura keeps wrapping the hero, fading in after the cast and out over the last moments.
    */
   private updateGuard(dt: number, remaining: number): void {
     if (remaining <= 0) {
@@ -787,80 +790,103 @@ export class MartialArtFX {
     this.guardTime += dt;
     const a = clamp01((this.guardTime - 0.2) / 0.3) * clamp01(remaining / 0.5);
     if (a <= 0) return;
-    const x = this.playerX;
-    const y = this.playerY;
-    const gg = this.groundGfx;
-    const sq = TAIJI_SQUASH;
-    const R = GUARD_SEAL_R;
-    const rot = this.time * 0.6;
-    // seal: pale disc, double rim, a turning hexagon and six tick marks like trigram bars
-    gg.ellipse(x, y, R, R * sq);
-    this.fl(gg, FROST_WHITE, 0.16 * a);
-    gg.ellipse(x, y, R, R * sq);
-    this.st(gg, 2.2, ICE_BLUE, 0.6 * a);
-    gg.ellipse(x, y, R * 0.86, R * 0.86 * sq);
-    this.st(gg, 1, ICE_BLUE, 0.45 * a);
-    for (let k = 0; k <= 6; k++) {
-      const ang = rot + (k * TAU) / 6;
-      const px = x + Math.cos(ang) * R * 0.62;
-      const py = y + Math.sin(ang) * R * 0.62 * sq;
-      if (k === 0) gg.moveTo(px, py);
-      else gg.lineTo(px, py);
-    }
-    this.st(gg, 1.6, ICE_BLUE, 0.55 * a);
-    for (let k = 0; k < 6; k++) {
-      const ang = rot + ((k + 0.5) * TAU) / 6;
-      const c = Math.cos(ang);
-      const sn = Math.sin(ang);
-      for (let bar = 0; bar < 2; bar++) {
-        const rr = R * (0.7 + bar * 0.07);
-        const tx = -sn * 6;
-        const ty = c * 6 * sq;
-        gg.moveTo(x + c * rr - tx, y + sn * rr * sq - ty);
-        gg.lineTo(x + c * rr + tx, y + sn * rr * sq + ty);
-      }
-    }
-    this.st(gg, 2, ICE_DEEP, 0.5 * a);
-    // faint shell shimmering round the body
-    const shimmer = 0.75 + 0.25 * Math.sin(this.time * 5);
-    this.drawShell(this.trailGfx, x, y + SHELL_CY, 1.06, 0.1 * a * shimmer, 0.32 * a * shimmer, 1.2);
+    const shimmer = 0.8 + 0.2 * Math.sin(this.time * 4);
+    this.drawGroundShell(this.playerX, this.playerY, GROUND_SHELL_R * 1.12, 0.2 * a, 0.6 * a * shimmer, 1.6);
+    this.drawAura(this.trailGfx, this.playerX, this.playerY, 0.7 * a);
+    this.auraMotes(dt, this.playerX, this.playerY, 7 * a);
   }
 
-  /** Tortoise-shell ice dome centred at (cx, cy), scaled by `s`: centre hexagon, outer ring of plates, rim. */
-  private drawShell(g: Graphics, cx: number, cy: number, s: number, fillA: number, lineA: number, lineW: number): void {
-    const rx = SHELL_RX * s;
-    const ry = SHELL_RY * s;
-    g.ellipse(cx, cy, rx, ry);
+  /**
+   * Tortoise shell laid flat on the floor at (x, y), radius r: a frosted disc, the centre plate, the ring of
+   * plates round it (turned 30°), spokes out to a rim of small marginal scutes.
+   */
+  private drawGroundShell(x: number, y: number, r: number, fillA: number, lineA: number, lineW: number): void {
+    const g = this.groundGfx;
+    const sq = TAIJI_SQUASH;
+    const rx = r;
+    const ry = r * sq;
+    g.ellipse(x, y, rx, ry);
     this.fl(g, FROST_WHITE, fillA);
-    // centre plate and the ring of plates round it (outer hex turned 30°), spokes out to the rim
     for (let ring = 0; ring < 2; ring++) {
-      const rr = ring === 0 ? 0.36 : 0.74;
+      const rr = ring === 0 ? 0.34 : 0.7;
       const off = ring === 0 ? 0 : Math.PI / 6;
       for (let k = 0; k <= 6; k++) {
         const ang = off + (k * TAU) / 6 - Math.PI / 2;
-        const px = cx + Math.cos(ang) * rr * rx;
-        const py = cy + Math.sin(ang) * rr * ry;
+        const px = x + Math.cos(ang) * rr * rx;
+        const py = y + Math.sin(ang) * rr * ry;
         if (k === 0) g.moveTo(px, py);
         else g.lineTo(px, py);
       }
     }
     for (let k = 0; k < 6; k++) {
       const a0 = (k * TAU) / 6 - Math.PI / 2;
-      // centre-plate corner → outer ring (between two of its corners)
-      g.moveTo(cx + Math.cos(a0) * 0.36 * rx, cy + Math.sin(a0) * 0.36 * ry);
-      g.lineTo(cx + Math.cos(a0) * 0.64 * rx, cy + Math.sin(a0) * 0.64 * ry);
-      // outer ring corner → rim
+      g.moveTo(x + Math.cos(a0) * 0.34 * rx, y + Math.sin(a0) * 0.34 * ry);
+      g.lineTo(x + Math.cos(a0) * 0.61 * rx, y + Math.sin(a0) * 0.61 * ry);
       const a1 = a0 + Math.PI / 6;
-      g.moveTo(cx + Math.cos(a1) * 0.74 * rx, cy + Math.sin(a1) * 0.74 * ry);
-      g.lineTo(cx + Math.cos(a1) * rx, cy + Math.sin(a1) * ry);
+      g.moveTo(x + Math.cos(a1) * 0.7 * rx, y + Math.sin(a1) * 0.7 * ry);
+      g.lineTo(x + Math.cos(a1) * 0.86 * rx, y + Math.sin(a1) * 0.86 * ry);
     }
     this.st(g, lineW, ICE_BLUE, lineA);
-    g.ellipse(cx, cy, rx, ry);
-    this.st(g, lineW + 1, ICE_DEEP, lineA * 0.9);
-    // a glint on the upper-left of the dome
-    g.moveTo(cx - rx * 0.62, cy - ry * 0.3);
-    g.quadraticCurveTo(cx - rx * 0.5, cy - ry * 0.72, cx - rx * 0.12, cy - ry * 0.86);
-    this.st(g, lineW + 0.8, 0xffffff, lineA);
+    // marginal scutes: an inner rim with ticks out to the edge
+    g.ellipse(x, y, rx * 0.86, ry * 0.86);
+    for (let k = 0; k < 16; k++) {
+      const ang = (k * TAU) / 16;
+      g.moveTo(x + Math.cos(ang) * 0.86 * rx, y + Math.sin(ang) * 0.86 * ry);
+      g.lineTo(x + Math.cos(ang) * rx, y + Math.sin(ang) * ry);
+    }
+    this.st(g, lineW * 0.7, ICE_BLUE, lineA * 0.8);
+    g.ellipse(x, y, rx, ry);
+    this.st(g, lineW + 1, ICE_DEEP, lineA * 0.85);
+  }
+
+  /**
+   * Frost aura wrapping the hero at feet (x, y): layered breathing rings round the body (soft blue haze, an
+   * ice-blue band, a white core line) with flame-like frost wisps licking upward off its rim.
+   */
+  private drawAura(g: Graphics, x: number, y: number, a: number): void {
+    if (a <= 0) return;
+    const br = 1 + 0.05 * Math.sin(this.time * 6);
+    const cy = y + AURA_CY;
+    const rx = AURA_RX * br;
+    const ry = AURA_RY * br;
+    // soft haze: nested fills thickening toward the rim
+    g.ellipse(x, cy, rx + 10, ry + 10);
+    this.fl(g, 0xc9e6ff, 0.1 * a);
+    g.ellipse(x, cy, rx, ry);
+    this.fl(g, FROST_WHITE, 0.14 * a);
+    g.ellipse(x, cy, rx + 4, ry + 4);
+    this.st(g, 18, 0xc9e6ff, 0.3 * a);
+    g.ellipse(x, cy, rx, ry);
+    this.st(g, 6, ICE_BLUE, 0.45 * a);
+    g.ellipse(x, cy, rx, ry);
+    this.st(g, 2, 0xffffff, 0.9 * a);
+    for (let k = 0; k < 8; k++) {
+      const ang = (k / 8) * TAU + this.time * 0.9;
+      const ex = x + Math.cos(ang) * rx;
+      const ey = cy + Math.sin(ang) * ry;
+      const flick = 0.6 + 0.4 * Math.sin(this.time * 9 + k * 1.7);
+      const len = (10 + 10 * flick) * (0.6 + 0.4 * (1 - Math.sin(ang))); // taller over the head
+      g.moveTo(ex, ey);
+      g.quadraticCurveTo(ex + Math.cos(ang) * 8, ey - len * 0.5, ex + Math.cos(ang) * 3, ey - len);
+    }
+    this.st(g, 4, 0xc9e6ff, 0.6 * a);
+    for (let k = 0; k < 8; k++) {
+      const ang = (k / 8) * TAU + this.time * 0.9;
+      const ex = x + Math.cos(ang) * rx;
+      const ey = cy + Math.sin(ang) * ry;
+      const flick = 0.6 + 0.4 * Math.sin(this.time * 9 + k * 1.7);
+      const len = (10 + 10 * flick) * (0.6 + 0.4 * (1 - Math.sin(ang)));
+      g.moveTo(ex, ey);
+      g.quadraticCurveTo(ex + Math.cos(ang) * 8, ey - len * 0.5, ex + Math.cos(ang) * 3, ey - len);
+    }
+    this.st(g, 1.4, ICE_BLUE, 0.8 * a);
+  }
+
+  /** Frost motes rising round the feet, `rate` per second. */
+  private auraMotes(dt: number, x: number, y: number, rate: number): void {
+    if (Math.random() >= dt * rate) return;
+    const ang = Math.random() * TAU;
+    this.emit(TEX_SNOW, x + Math.cos(ang) * AURA_RX, y + Math.sin(ang) * 8, (Math.random() - 0.5) * 14, -60 - Math.random() * 40, 0.8, 0.3 + Math.random() * 0.2, 0.1, FROST_WHITE, 0.9, 0.98, 0, (Math.random() - 0.5) * 3);
   }
 
   private updateProjectiles(projectiles: readonly ProjectileRenderView[]): void {
@@ -1317,27 +1343,37 @@ export class MartialArtFX {
   }
 
   /**
-   * 현무빙갑 cast — the shell dome snaps shut over the hero (overshooting a little), glows, and at
-   * SHELL_BURST_T bursts into shards; from there a jagged frost ring runs out over the floor to the radius
-   * with ice spikes jutting up along its front.
+   * 현무빙갑 cast — a tortoise shell of ice spreads flat under the feet (overshooting a little) while a frost
+   * aura wraps the body; at SHELL_BURST_T the shell's rim cracks, shards skitter out and a jagged frost ring
+   * runs over the floor to the radius with ice spikes jutting up along its front. The aura then lets go
+   * (★3: the guard keeps both shell and aura up).
    */
   private drawTortoise(g: Graphics, b: FxBurst, t: number): void {
     const big = b.star === 3;
+    const shellR = GROUND_SHELL_R * (big ? 1.12 : 1);
     if (t < SHELL_BURST_T) {
       const k = t / SHELL_BURST_T;
-      const s = k < 0.45 ? 0.55 + 0.6 * easeOutCubic(k / 0.45) : 1.15 - 0.1 * ((k - 0.45) / 0.55);
+      const s = k < 0.45 ? 0.5 + 0.62 * easeOutCubic(k / 0.45) : 1.12 - 0.12 * ((k - 0.45) / 0.55);
       const glow = k > 0.6 ? (k - 0.6) / 0.4 : 0;
-      this.drawShell(g, 0, SHELL_CY, s, 0.2 + 0.15 * glow, 0.95, 2 + glow * 1.5);
-    } else if (b.step === 0) {
-      b.step = 1;
-      const n = big ? 16 : 11;
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * TAU + Math.random() * 0.3;
-        const sp = 220 + Math.random() * 200;
-        this.emit(TEX_SHARD, b.x + Math.cos(a) * SHELL_RX, b.y + SHELL_CY + Math.sin(a) * SHELL_RY, Math.cos(a) * sp, Math.sin(a) * sp * 0.7 - 60, 0.35 + Math.random() * 0.2, 0.7 + Math.random() * 0.4, 0.2, i % 2 ? FROST_WHITE : b.accent, 0.95, 0.88, 420, (Math.random() - 0.5) * 12);
+      this.drawGroundShell(b.x, b.y, shellR * s, 0.32 + 0.25 * glow, 0.95, 2 + glow * 1.4);
+    } else {
+      const k = clamp01((t - SHELL_BURST_T) / 0.3);
+      if (k < 1) this.drawGroundShell(b.x, b.y, shellR * (1 + 0.08 * k), 0.3 * (1 - k), 0.9 * (1 - k), 2);
+      if (b.step === 0) {
+        b.step = 1;
+        const n = big ? 16 : 11;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * TAU + Math.random() * 0.3;
+          const sp = 200 + Math.random() * 180;
+          this.emit(TEX_SHARD, b.x + Math.cos(a) * shellR, b.y + Math.sin(a) * shellR * TAIJI_SQUASH, Math.cos(a) * sp, Math.sin(a) * sp * TAIJI_SQUASH - 70, 0.3 + Math.random() * 0.2, 0.6 + Math.random() * 0.35, 0.2, i % 2 ? FROST_WHITE : b.accent, 0.95, 0.88, 380, (Math.random() - 0.5) * 12);
+        }
+        this.emit(TEX_GLOW, b.x, b.y - 10, 0, 0, 0.2, 3.4, 1, FROST_WHITE, 0.75, 1, 0, 0);
       }
-      this.emit(TEX_GLOW, b.x, b.y + SHELL_CY, 0, 0, 0.18, 3.2, 1, FROST_WHITE, 0.8, 1, 0, 0);
     }
+    // the aura gathers fast, holds through the burst and lets go
+    const auraA = clamp01(t / 0.12) * (1 - clamp01((t - 0.55) / 0.45));
+    this.drawAura(g, 0, 0, auraA);
+    this.auraMotes(this.frameDt, b.x, b.y, 25 * auraA);
 
     // frost wave across the floor (world coords on the ground layer)
     const wt = (t - SHELL_BURST_T * 0.8) / (1 - SHELL_BURST_T * 0.8);
