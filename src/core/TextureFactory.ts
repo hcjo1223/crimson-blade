@@ -411,6 +411,39 @@ export class TextureFactory {
     });
   }
 
+  /**
+   * A flame tongue standing on its base (bottom centre), in baked colours: crimson edge, orange body, yellow-white
+   * core low down — 화염독장's pool fire. `poison` bakes the green version. Drawn once; flames flicker by scale.
+   */
+  public static getFlameCanvas(poison = false): HTMLCanvasElement {
+    return this.make(poison ? 'fx_flame_poison' : 'fx_flame', 32, 64, (ctx) => {
+      const layers: Array<[number, number, string]> = poison
+        ? [
+            [1, 1, 'rgba(47,107,42,0.85)'],
+            [0.66, 0.72, 'rgba(92,174,58,0.92)'],
+            [0.34, 0.42, 'rgba(200,240,150,0.95)'],
+          ]
+        : [
+            [1, 1, 'rgba(184,29,19,0.85)'],
+            [0.68, 0.74, 'rgba(255,123,58,0.95)'],
+            [0.36, 0.44, 'rgba(255,214,130,1)'],
+          ];
+      for (const [wk, hk, col] of layers) {
+        const w = 14 * wk;
+        const h = 60 * hk;
+        const x = 16;
+        const y = 62;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(x - w, y);
+        ctx.quadraticCurveTo(x - w * 1.05, y - h * 0.55, x, y - h);
+        ctx.quadraticCurveTo(x + w * 1.05, y - h * 0.55, x + w, y);
+        ctx.quadraticCurveTo(x, y + w * 0.15, x - w, y);
+        ctx.fill();
+      }
+    });
+  }
+
   /** White lotus petal (tintable) — 홍련검화. */
   public static getPetalCanvas(): HTMLCanvasElement {
     return this.make('fx_petal', 28, 16, (ctx) => {
