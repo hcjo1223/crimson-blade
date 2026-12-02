@@ -60,7 +60,7 @@ export const PauseOverlay: React.FC = () => {
           onClick={toggleAutoAttack}
         >
           <span>자동베기</span>
-          <span className="pause-toggle-state">{autoAttack ? 'ON · 가장 가까운 적을 자동 조준' : 'OFF · 직접 조준'}</span>
+          <span className="pause-toggle-state">{autoAttack ? 'ON · 바라보는 방향의 적을 자동 베기' : 'OFF · 직접 베기'}</span>
         </button>
 
         <button
