@@ -51,6 +51,15 @@ const PLUM_DRAW_T = 0.32;
 const PLUM_DURATION = 0.55;
 const MAX_CHAIN_ARCS = 24;
 const CHAIN_ARC_LIFE = 0.22;
+/** 무영쾌검·일섬 cuts: the line left in space once a flash ends, and the slash mark on each wind hit */
+const MAX_CUTS = 24;
+const CUT_STRIDE = 8; // kind, x0, y0, x1, y1, age, life, halfWidth
+const CUT_LINE = 1;
+const CUT_HIT = 2;
+const CUT_LINE_LIFE = 0.4;
+const CUT_HIT_LIFE = 0.22;
+/** per projectile slot: tail x, tail y, head x, head y, last age, half width */
+const LINE_STRIDE = 6;
 
 /** pixelfx melee arcs per primary weapon, and the native reach each was baked with. */
 // `squash` narrows the arc across the swing direction so the drawn crescent matches the weapon's hit cone
@@ -64,7 +73,6 @@ const PRIMARY_SLASH: Readonly<Record<string, { key: PixelFxKey; reach: number; s
 const PROJ_PIXEL: Readonly<Partial<Record<MartialFxKind, PixelFxKey>>> = {
   FIREBALL: 'fireball',
   FLAME_LOTUS: 'fireball',
-  WIND_CRESCENT: 'windDisc',
   WHIRLWIND: 'windDisc',
   ICE_NEEDLE: 'iceLance',
   FROST_NOVA: 'iceLance',
@@ -75,7 +83,6 @@ const PROJ_PIXEL: Readonly<Partial<Record<MartialFxKind, PixelFxKey>>> = {
 const PROJ_PIXEL_SCALE: Readonly<Partial<Record<MartialFxKind, number>>> = {
   FIREBALL: 2.0,
   FLAME_LOTUS: 2.0,
-  WIND_CRESCENT: 1.3,
   WHIRLWIND: 1.3,
   ICE_NEEDLE: 1.05,
   FROST_NOVA: 1.05,
@@ -186,6 +193,12 @@ export class MartialArtFX {
   /** 벽력섬 ★3 chain arcs: x1, y1, x2, y2, age per slot */
   private readonly chainArcs = new Float32Array(MAX_CHAIN_ARCS * 5);
   private chainCursor = 0;
+  /** 무영쾌검 lingering cuts / hit slashes (see CUT_STRIDE) */
+  private readonly cuts = new Float32Array(MAX_CUTS * CUT_STRIDE);
+  private cutCursor = 0;
+  /** 무영쾌검 flashes in flight, per projectile slot — kept so the line can linger after the flash ends */
+  private readonly lineState: Float32Array;
+  private readonly lineLive: Uint8Array;
   private readonly orbIdx: Int16Array;
 
   private particleCursor = 0;
@@ -201,6 +214,8 @@ export class MartialArtFX {
     maxBursts = 28
   ) {
     this.orbIdx = new Int16Array(maxProjectiles);
+    this.lineState = new Float32Array(maxProjectiles * LINE_STRIDE);
+    this.lineLive = new Uint8Array(maxProjectiles);
 
     this.particleTextures = [
       Texture.from(TextureFactory.getGlowCanvas()),
@@ -358,6 +373,16 @@ export class MartialArtFX {
       case 'FROST_NOVA': {
         // pixelfx frost nova: crystals erupting in a ring from the feet outward
         this.pixel.play('frostNova', x, y, radius / 104, big ? 1.0 : 0.85, 0, false, false, 0, 0, true);
+        break;
+      }
+
+      case 'WIND_CRESCENT': {
+        // 무영쾌검·일섬: no flare — just a flick of ink thrown back off the draw
+        for (let i = 0; i < (big ? 7 : 5); i++) {
+          const a = angle + Math.PI + (Math.random() - 0.5) * 1.6;
+          const sp = 60 + Math.random() * 140;
+          this.emit(TEX_INK, x + Math.cos(angle) * 18, y + Math.sin(angle) * 18, Math.cos(a) * sp, Math.sin(a) * sp, 0.25 + Math.random() * 0.2, 0.22 + Math.random() * 0.12, 0.05, INK, 0.8, 0.88, 0, 0);
+        }
         break;
       }
 
@@ -615,6 +640,8 @@ export class MartialArtFX {
         this.sparkBurst(x, y, 7, Math.random() < 0.5 ? THUNDER_WHITE : THUNDER_VIOLET);
         break;
       case 'WIND':
+        // a quick ink cross-cut across the target
+        this.addCut(CUT_HIT, x, y, angle + Math.PI * 0.5 + 0.4, isCrit ? 54 : 44, CUT_HIT_LIFE, isCrit ? 9 : 7);
         break;
       default:
         break;
@@ -643,6 +670,8 @@ export class MartialArtFX {
     }
     this.pixel.clear();
     this.chainArcs.fill(0);
+    this.cuts.fill(0);
+    this.lineLive.fill(0);
     this.trailGfx.clear();
   }
 
@@ -664,6 +693,7 @@ export class MartialArtFX {
 
     this.updateProjectiles(projectiles);
     this.updateChainArcs(dt);
+    this.updateCuts(dt);
     this.updateStatusAmbience(dt, enemies);
     this.updateBursts(dt);
     this.updateParticles(dt);
@@ -678,6 +708,13 @@ export class MartialArtFX {
     for (let i = 0; i < n; i++) {
       const p = projectiles[i];
       const sp = this.projSprites[i];
+      if (this.lineLive[i] === 1 && (!p.active || p.fx !== 'WIND_CRESCENT' || p.age < this.lineState[i * LINE_STRIDE + 4])) {
+        // the flash ended (or its slot was reused): leave its cut hanging in the air
+        this.lineLive[i] = 0;
+        const k = i * LINE_STRIDE;
+        const ls = this.lineState;
+        this.addCut(CUT_LINE, ls[k], ls[k + 1], ls[k + 2], ls[k + 3], CUT_LINE_LIFE, ls[k + 5]);
+      }
       if (!p.active) {
         sp.visible = false;
         continue;
@@ -729,6 +766,30 @@ export class MartialArtFX {
       }
 
       switch (p.fx) {
+        case 'WIND_CRESCENT': {
+          // 무영쾌검·일섬: a brush line cut from the draw point to a white blade-light tip
+          sp.visible = false;
+          const sx = p.x - p.vx * p.age;
+          const sy = p.y - p.vy * p.age;
+          const hw = p.star === 3 ? 11 : p.star === 2 ? 9 : 8;
+          this.drawFlashLine(g, sx, sy, p.x, p.y, dx, dy, nx, ny, hw, p.color, p.accentColor, 1, true);
+          const k = i * LINE_STRIDE;
+          const ls = this.lineState;
+          ls[k] = sx;
+          ls[k + 1] = sy;
+          ls[k + 2] = p.x;
+          ls[k + 3] = p.y;
+          ls[k + 4] = p.age;
+          ls[k + 5] = hw;
+          this.lineLive[i] = 1;
+          if (Math.random() < 0.35) {
+            // ink spitting off the edge of the cut
+            const side = Math.random() < 0.5 ? -1 : 1;
+            const sp2 = 40 + Math.random() * 70;
+            this.emit(TEX_INK, p.x - dx * 20, p.y - dy * 20, nx * side * sp2 - dx * 30, ny * side * sp2 - dy * 30, 0.3, 0.16 + Math.random() * 0.1, 0.04, p.color, 0.75, 0.9, 0, 0);
+          }
+          break;
+        }
         case 'INK_SWORD': {
           sp.scale.set(base * 0.95);
           if (Math.random() < 0.55) {
@@ -781,6 +842,142 @@ export class MartialArtFX {
         this.strokePolyline(pts, segs, 5, pa.color, 0.3);
         this.strokePolyline(pts, segs, 1.6, pa.accentColor, 0.9);
         links++;
+      }
+    }
+  }
+
+  /**
+   * 무영쾌검 brush line from (sx, sy) to the head: a faint ink wash, an ink wedge swelling from nothing at the
+   * tail to `hw` near the head, a paper-white core along its front half and (in flight) a white blade-light tip.
+   */
+  private drawFlashLine(
+    g: Graphics,
+    sx: number,
+    sy: number,
+    hx: number,
+    hy: number,
+    ux: number,
+    uy: number,
+    nx: number,
+    ny: number,
+    hw: number,
+    color: number,
+    accent: number,
+    alpha: number,
+    tip: boolean
+  ): void {
+    const bx = hx - ux * 18;
+    const by = hy - uy * 18;
+    const tl = tip ? 34 : 8;
+    for (let pass = 0; pass < 2; pass++) {
+      const w = pass === 0 ? hw * 2.4 : hw;
+      g.moveTo(sx, sy);
+      g.lineTo(bx + nx * w, by + ny * w);
+      g.lineTo(hx + ux * tl, hy + uy * tl);
+      g.lineTo(bx - nx * w, by - ny * w);
+      g.closePath();
+      this.fl(g, color, (pass === 0 ? 0.16 : 0.92) * alpha);
+    }
+    g.moveTo(sx + (hx - sx) * 0.45, sy + (hy - sy) * 0.45);
+    g.lineTo(hx + ux * (tl - 10), hy + uy * (tl - 10));
+    this.st(g, Math.max(1.5, hw * 0.3), accent, 0.95 * alpha);
+    if (tip) {
+      // the blade-light: a long white lens inside the ink head of the cut
+      g.moveTo(hx - ux * 70, hy - uy * 70);
+      g.lineTo(hx + nx * hw * 0.62, hy + ny * hw * 0.62);
+      g.lineTo(hx + ux * (tl - 4), hy + uy * (tl - 4));
+      g.lineTo(hx - nx * hw * 0.62, hy - ny * hw * 0.62);
+      g.closePath();
+      this.fl(g, accent, alpha);
+    }
+  }
+
+  /**
+   * Adds a cut: CUT_LINE (x0, y0)→(x1, y1) is a finished 무영쾌검 line; CUT_HIT is a slash mark centred at
+   * (x0, y0) along angle x1 with half-length y1.
+   */
+  private addCut(kind: number, x0: number, y0: number, x1: number, y1: number, life: number, hw: number): void {
+    const k = this.cutCursor * CUT_STRIDE;
+    this.cutCursor = (this.cutCursor + 1) % MAX_CUTS;
+    const c = this.cuts;
+    c[k] = kind;
+    c[k + 1] = x0;
+    c[k + 2] = y0;
+    c[k + 3] = x1;
+    c[k + 4] = y1;
+    c[k + 5] = 0;
+    c[k + 6] = life;
+    c[k + 7] = hw;
+    if (kind === CUT_LINE) {
+      // a few ink drops flicked off along the cut as it parts
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const d = Math.sqrt(dx * dx + dy * dy) || 1;
+      for (let i = 0; i < 5; i++) {
+        const f = 0.2 + Math.random() * 0.8;
+        const side = i % 2 === 0 ? 1 : -1;
+        const sp = 25 + Math.random() * 45;
+        this.emit(TEX_INK, x0 + dx * f, y0 + dy * f, (-dy / d) * side * sp, (dx / d) * side * sp, 0.35 + Math.random() * 0.2, 0.18 + Math.random() * 0.1, 0.04, INK, 0.7, 0.9, 30, 0);
+      }
+    }
+  }
+
+  /** Lingering 무영쾌검 cuts part into two hairlines and fade; hit slashes flick open and vanish. */
+  private updateCuts(dt: number): void {
+    const g = this.trailGfx;
+    const c = this.cuts;
+    for (let i = 0; i < MAX_CUTS; i++) {
+      const k = i * CUT_STRIDE;
+      const kind = c[k];
+      if (kind === 0) continue;
+      c[k + 5] += dt;
+      const t = c[k + 5] / c[k + 6];
+      if (t >= 1) {
+        c[k] = 0;
+        continue;
+      }
+      const fade = 1 - t;
+      const hw = c[k + 7];
+      if (kind === CUT_LINE) {
+        const x0 = c[k + 1];
+        const y0 = c[k + 2];
+        const x1 = c[k + 3];
+        const y1 = c[k + 4];
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const d = Math.sqrt(dx * dx + dy * dy) || 1;
+        const ux = dx / d;
+        const uy = dy / d;
+        const nx = -uy;
+        const ny = ux;
+        // the ink body thins away…
+        this.drawFlashLine(g, x0, y0, x1, y1, ux, uy, nx, ny, hw * Math.sqrt(fade), INK, PAPER_WHITE, fade * fade, false);
+        // …as the cut parts into two hairlines drifting apart
+        const off = 2 + 9 * easeOutCubic(t);
+        for (let s = -1; s <= 1; s += 2) {
+          g.moveTo(x0 + nx * off * s * 0.3, y0 + ny * off * s * 0.3);
+          g.lineTo(x1 + nx * off * s, y1 + ny * off * s);
+        }
+        this.st(g, 2.2, INK, 0.75 * fade);
+      } else {
+        // hit slash: snaps open to full length in the first third, then thins out
+        const open = easeOutCubic(clamp01(t * 3));
+        const a = c[k + 3];
+        const half = c[k + 4] * open;
+        const ux = Math.cos(a);
+        const uy = Math.sin(a);
+        const x = c[k + 1];
+        const y = c[k + 2];
+        const w = hw * fade;
+        g.moveTo(x - ux * half, y - uy * half);
+        g.lineTo(x - uy * w, y + ux * w);
+        g.lineTo(x + ux * half, y + uy * half);
+        g.lineTo(x + uy * w, y - ux * w);
+        g.closePath();
+        this.fl(g, INK, 0.9 * fade);
+        g.moveTo(x - ux * half * 0.7, y - uy * half * 0.7);
+        g.lineTo(x + ux * half * 0.7, y + uy * half * 0.7);
+        this.st(g, 2, PAPER_WHITE, 0.95 * fade);
       }
     }
   }
