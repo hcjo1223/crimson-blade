@@ -1,14 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { useGameStore, weaponKit } from '@/store/useGameStore';
-import { PRIMARY_WEAPONS } from '@/data/martialArts';
+import { innateSkillOf, useGameStore } from '@/store/useGameStore';
+import { useMetaStore } from '@/store/useMetaStore';
+import { FACTIONS, PRIMARY_WEAPONS } from '@/data/martialArts';
+import { getRealmTier } from '@/data/meta';
 import { SoundSynth } from '@/effects/SoundSynth';
 
 /**
- * Main Title Screen (`무명검록 / 無名劍錄`)
+ * Main Title Screen (`무문 / 無門 · Sectless`)
  * Plays a sequential intro animation (background -> calligraphy -> seal -> crimson slash -> menu reveal after intro completes).
  */
 export const TitleOverlay: React.FC = () => {
   const { phase, primaryWeaponId, muted, setPrimaryWeapon, startGameFromTitle, toggleMute } = useGameStore();
+  const { realmLevel, fame, setCodexOpen } = useMetaStore();
   const [introDone, setIntroDone] = useState(false);
   const [slashTriggered, setSlashTriggered] = useState(false);
   // 'title': logo + small "게임 시작" button; 'select': weapon picker & 출진 sheet
@@ -40,6 +43,10 @@ export const TitleOverlay: React.FC = () => {
   }, [phase]);
 
   if (phase !== 'TITLE') return null;
+
+  const innate = innateSkillOf(primaryWeaponId);
+  const innateFaction = FACTIONS[innate.faction];
+  const currentRealm = getRealmTier(realmLevel);
 
   return (
     <div
@@ -100,14 +107,15 @@ export const TitleOverlay: React.FC = () => {
       {/* Bottom Interactive Weapon Selector & Start Action — Only Appears AFTER Intro Finishes */}
       <div className="title-content-wrapper">
         {/* Logo is HTML text: the pixel background art carries no lettering */}
-        <header className="title-logo" aria-label="무명검록 (無名劍錄) — 강호의 모든 무공이 내 검 끝에 깃든다">
+        <header className="title-logo" aria-label="무문 (無門 / Sectless) — 문파가 없기에, 강호의 모든 비급을 훔쳐 섞는다">
           <div className="title-logo-row">
-            <h1 className="title-logo-main" aria-hidden="true">무명검록</h1>
-            <span className="title-logo-seal" aria-hidden="true">無名劍錄</span>
+            <h1 className="title-logo-main" aria-hidden="true">무문</h1>
+            <span className="title-logo-seal" aria-hidden="true">無門</span>
           </div>
-          <p className="title-logo-sub" aria-hidden="true">강호의 모든 무공이 내 검 끝에 깃든다</p>
+          <p className="title-logo-eng" aria-hidden="true">SECTLESS</p>
+          <p className="title-logo-sub" aria-hidden="true">문파가 없기에, 강호의 모든 비급을 훔쳐 섞는다</p>
         </header>
-        {/* Title screen: only a small start button */}
+        {/* Title screen: start button + 무문록 (codex & realm) */}
         <div
           className={`title-action-panel ${introDone && screen === 'title' ? 'menu-visible' : 'menu-hidden'}`}
           onClick={(e) => e.stopPropagation()}
@@ -119,6 +127,14 @@ export const TitleOverlay: React.FC = () => {
             onClick={() => setScreen('select')}
           >
             게임 시작
+          </button>
+          <button
+            type="button"
+            className="title-codex-btn"
+            disabled={!introDone || screen !== 'title'}
+            onClick={() => setCodexOpen(true)}
+          >
+            무문록 · {currentRealm.name} ({fame} 명성)
           </button>
         </div>
       </div>
@@ -165,7 +181,7 @@ export const TitleOverlay: React.FC = () => {
           <p className="title-weapon-desc">
             {PRIMARY_WEAPONS[primaryWeaponId]?.description}
             <span className="title-weapon-kit">
-              보조 무공: {weaponKit(primaryWeaponId).map((k) => k.name).join(' · ')}
+              전용 초식(★1 시작): {innate.name} ({innateFaction.name}) · 나머지 3칸은 4대 진영 비급 자유 조합 &amp; 문파 융합
             </span>
           </p>
 

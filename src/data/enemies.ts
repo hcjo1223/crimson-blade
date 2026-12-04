@@ -6,7 +6,9 @@ export type EnemyArchetypeId =
   | 'ENM_BOMBER'
   | 'ENM_MAGE'
   | 'BOSS_LEFT_GUARD'
-  | 'BOSS_BLOOD_LORD';
+  | 'BOSS_BLOOD_LORD'
+  | 'BOSS_SWORD_SAINT'
+  | 'BOSS_IMPERIAL_CHIEF';
 
 export interface EnemyDef {
   id: EnemyArchetypeId;
@@ -153,5 +155,37 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     coinDrop: 300,
     isBoss: true,
     dashSpeed: 600,
+  },
+  BOSS_SWORD_SAINT: {
+    id: 'BOSS_SWORD_SAINT',
+    name: '구파일방 대장로 · 검선',
+    hanja: '九派一幫 劍仙',
+    maxHp: 4400,
+    speed: 145,
+    radius: 38,
+    damage: 38,
+    attackRange: 270,
+    telegraphTime: 0.52,
+    executeTime: 0.32,
+    recoverTime: 0.5,
+    coinDrop: 320,
+    isBoss: true,
+    dashSpeed: 580,
+  },
+  BOSS_IMPERIAL_CHIEF: {
+    id: 'BOSS_IMPERIAL_CHIEF',
+    name: '황실 금의위 총통 · 백면수라',
+    hanja: '錦衣衛 總統',
+    maxHp: 4600,
+    speed: 162,
+    radius: 36,
+    damage: 44,
+    attackRange: 240,
+    telegraphTime: 0.48,
+    executeTime: 0.3,
+    recoverTime: 0.48,
+    coinDrop: 350,
+    isBoss: true,
+    dashSpeed: 660,
   },
 };

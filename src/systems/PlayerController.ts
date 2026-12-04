@@ -38,6 +38,8 @@ export class PlayerController {
 
   // Triggered when Just Dodge succeeds; consumed by WeaponSystem to emit 120px counter slash
   public pendingCounterSlash = false;
+  /** 심안 (心眼): 2.5s window after Just Dodge empowering the next primary swing into 파갑 일섬. */
+  public mindEyeRemaining = 0;
 
   // Overdrive (심법 개방: 5 seconds duration)
   public overdriveRemaining = 0;
@@ -77,6 +79,7 @@ export class PlayerController {
     this.justDodgeWindowRemaining = 0;
     this.invulnerableRemaining = 0;
     this.pendingCounterSlash = false;
+    this.mindEyeRemaining = 0;
     this.overdriveRemaining = 0;
     this.joyX = 0;
     this.joyY = 0;
@@ -203,6 +206,9 @@ export class PlayerController {
     if (this.invulnerableRemaining > 0) {
       this.invulnerableRemaining = Math.max(0, this.invulnerableRemaining - dt);
     }
+    if (this.mindEyeRemaining > 0) {
+      this.mindEyeRemaining = Math.max(0, this.mindEyeRemaining - dt);
+    }
 
     // Check Dash input: Mobile Touch Button / Shift / Right-Click
     if (
@@ -299,6 +305,7 @@ export class PlayerController {
       this.qi = Math.min(this.maxQi, this.qi + 30);
       this.dashCooldownRemaining = 0;
       this.pendingCounterSlash = true;
+      this.mindEyeRemaining = 2.5;
       return 'JUST_DODGE';
     }
 

@@ -4,12 +4,14 @@ import {
   COMBAT_RULES,
   DEFAULT_PRIMARY_WEAPON,
   ElementType,
+  FUSION_BITS,
   HIT_FEEL_RULES,
   MartialFxKind,
   PRIMARY_COMBO,
   PRIMARY_HIT_FEEL,
   PRIMARY_WEAPONS,
   PrimaryWeaponDef,
+  computeFusionMask,
 } from '@/data/martialArts';
 import { Collision } from '@/core/Collision';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
@@ -45,6 +47,8 @@ export interface CombatStatModifiers {
   synergyDamageMultiplier: number;
   critChance: number;
   vampirism: number;
+  dodgeSkillReset?: number;
+  mindEyeStatusApply?: number;
 }
 
 export interface ProjectileInstance {
@@ -111,8 +115,8 @@ interface GroundPool {
 }
 
 export interface SlashVisualEvent {
-  /** PRIMARY = weapon swing, COUNTER = 흘리기 반격, AURA = 심법 회전 검강 */
-  kind: 'PRIMARY' | 'COUNTER' | 'AURA';
+  /** PRIMARY = weapon swing, COUNTER = 흘리기 반격, AURA = 심법 회전 검강, ARMOR_BREAK = 심안 파갑 일섬 */
+  kind: 'PRIMARY' | 'COUNTER' | 'AURA' | 'ARMOR_BREAK';
   weaponId: string;
   x: number;
   y: number;
@@ -245,6 +249,10 @@ export class WeaponSystem {
   private readonly pickD = new Float32Array(MAX_CHAIN);
   /** Slots equipped this frame (read by the finisher-linked art in primarySwing). */
   private equipped: EquippedSkillSlot[] = [];
+  /** Zero-GC bitmask of currently unlocked 문파 융합 초식 (recomputed once per frame). */
+  private fusionMask = 0;
+  /** Counter for 독화태극진 periodic pool drop under the hero. */
+  private auraFusionTick = 0;
   private orbitPhase = 0;
   /**
    * Private copies of grid queries. damageEnemy() can run synergy / chain queries on the shared grid
@@ -377,6 +385,7 @@ export class WeaponSystem {
     for (let i = 0; i < MAX_POOLS; i++) {
       this.pools[i].active = false;
     }
+    this.auraFusionTick = 0;
   }
 
   public update(
@@ -405,6 +414,8 @@ export class WeaponSystem {
     this.onSynergyTriggered = onSynergyTriggered;
     this.onSkillCast = onSkillCast;
     this.onEffectVisual = onEffectVisual;
+    this.equipped = equippedSkills;
+    this.fusionMask = computeFusionMask(equippedSkills);
 
     if (this.primaryCooldown > 0) {
       this.primaryCooldown -= dt;
@@ -413,6 +424,22 @@ export class WeaponSystem {
     // 0. Just Dodge 120px Counter Sword Wave (반격 검기 방출 + 0.04s 히트스톱)
     if (player.pendingCounterSlash) {
       player.pendingCounterSlash = false;
+      // 능파미보 · 반격 심법: 흘리기 성공 시 가장 긴 보조 무공 1개 쿨타임 즉시 초기화
+      if ((stats.dodgeSkillReset ?? 0) > 0 && equippedSkills.length > 0) {
+        let bestId: string | null = null;
+        let bestCd = 0;
+        for (let s = 0; s < equippedSkills.length; s++) {
+          const id = equippedSkills[s].skillId;
+          const cd = this.auxCooldowns.get(id) ?? 0;
+          if (cd > bestCd) {
+            bestCd = cd;
+            bestId = id;
+          }
+        }
+        if (bestId !== null) {
+          this.auxCooldowns.set(bestId, 0);
+        }
+      }
       const counterRadius = 120;
       const counterDmg = Math.round(85 * stats.attackMultiplier);
 
@@ -433,7 +460,8 @@ export class WeaponSystem {
             true,
             false,
             HIT_FEEL_RULES.counterKnockback,
-            HIT_FEEL_RULES.counterStagger
+            HIT_FEEL_RULES.counterStagger,
+            true
           );
         }
       }
@@ -543,6 +571,9 @@ export class WeaponSystem {
         this.emitBurstAt(def, q.star, q.x, q.y, q.range, true);
         this.emitEffect('PLUM', q.x, q.y, q.star === 3 ? 1 : 0, 0, q.range);
         this.burstHit(def, q.star, q.damage, q.range, q.x, q.y);
+        if (this.fusionMask & FUSION_BITS.plum_thunder) {
+          this.triggerPlumThunder(q.x, q.y, q.range, q.damage);
+        }
       } else {
         if (q.kind === 2) this.emitBurstVisual(def, q.star, q.range, 0, true);
         this.burstHit(def, q.star, q.damage, q.range, player.x, player.y);
@@ -632,6 +663,10 @@ export class WeaponSystem {
           if (p.chain > 0) {
             this.chainFrom(ex, ey, idx, p.chain, p.chainRange, p.chainRange, Math.round(p.damage * p.chainDamage), 1, 'THUNDER', 0);
           }
+          // 문파 융합 — 뇌광일섬: 무영쾌검·일섬 관통 시 주변 적에게 푸른 연쇄 번개 방전
+          if (p.fx === 'WIND_CRESCENT' && (this.fusionMask & FUSION_BITS.thunder_flash)) {
+            this.chainFrom(ex, ey, idx, 3, 180, 180, Math.round(p.damage * 0.6), 0.85, 'THUNDER', 0.12, CHAIN_LOOK_FIST);
+          }
 
           if (p.pierce < PIERCE_ALL) {
             p.pierce -= 1;
@@ -670,6 +705,13 @@ export class WeaponSystem {
           // 현무빙갑 ★3: tortoise-shell guard
           this.player.guardRemaining = evo.guardDuration3 ?? 3;
           this.player.guardReduction = evo.guardReduction3;
+        }
+        // 문파 융합 — 빙화호신강: 발밑에 화독 장판 전개 + 화염독장 남은 쿨타임 절반 단축
+        if (this.fusionMask & FUSION_BITS.frostfire_aegis) {
+          const poolR = Math.min(96, range * 0.65);
+          this.openPoolAt(this.player.x, this.player.y, poolR, Math.round(damage * 0.45), 2.0, this.player.facingAngle);
+          const palmCd = this.auxCooldowns.get('fire_palm') ?? 0;
+          if (palmCd > 0) this.auxCooldowns.set('fire_palm', palmCd * 0.5);
         }
         return;
       }
@@ -726,6 +768,10 @@ export class WeaponSystem {
       this.emitBurstAt(def, star, x, y, range, false);
       this.emitEffect('PLUM', x, y, s3 ? 1 : 0, 0, range);
       this.burstHit(def, star, damage, range, x, y);
+      // 문파 융합 — 자전매화뇌: 매화 폭발 범위 내 적들에게 자색 낙뢰 연쇄 기폭
+      if (this.fusionMask & FUSION_BITS.plum_thunder) {
+        this.triggerPlumThunder(x, y, range, damage);
+      }
       const echo = def.evo?.echoDelay3;
       if (s3 && echo) this.queue(3, echo, def, star, 0, damage, range * 1.25, 0, 0, x, y);
     }
@@ -866,6 +912,16 @@ export class WeaponSystem {
       p.arcD0 = Math.max(1, Math.hypot(target.x - player.x, target.y - player.y));
       // fly until it lands, however the target runs (a safety cap only)
       p.life = THROWN_NEEDLE_MAX_LIFE;
+    }
+    // 문파 융합 — 풍독선풍: 태극 기류가 독침을 재가속해 사방 360° 관통 독풍침 6발 추가 방사
+    if (this.fusionMask & FUSION_BITS.gale_venom) {
+      const galeDmg = Math.round(damage * 0.65);
+      const a0 = this.orbitPhase;
+      for (let g = 0; g < 6; g++) {
+        const gp = this.fireProjectile(def, star, a0 + (g / 6) * Math.PI * 2, galeDmg, range * 0.95, 11, 2);
+        if (!gp) break;
+        gp.element = 'WIND';
+      }
     }
   }
 
@@ -1015,6 +1071,19 @@ export class WeaponSystem {
     }
     p.vx = Math.cos(angle) * p.speed;
     p.vy = Math.sin(angle) * p.speed;
+    // 문파 융합 — 천독검우: 비검 발사 시 좌우로 맹독침 2발을 흩뿌림
+    if (this.fusionMask & FUSION_BITS.venom_swords) {
+      const needleDef = AUX_SKILL_BY_ID.ice_needle;
+      if (needleDef) {
+        const ndmg = Math.round(p.damage * 0.55);
+        for (let s = -1; s <= 1; s += 2) {
+          const np = this.fireProjectile(needleDef, p.star, angle + s * 0.24, ndmg, 320, 10, 1);
+          if (!np) break;
+          np.x = p.x;
+          np.y = p.y;
+        }
+      }
+    }
   }
 
   private angleTo(idx: number): number {
@@ -1143,6 +1212,20 @@ export class WeaponSystem {
         }
       }
     }
+    if (def.behavior === 'AURA' && (this.fusionMask & FUSION_BITS.toxic_taiji)) {
+      // 문파 융합 — 독화태극진: 회전 검기 펄스마다 화독 불길 추가 타격 + 4펄스마다 발밑 소형 화독 장판
+      const burnDmg = Math.max(1, Math.round(damage * 0.75));
+      for (let i = 0; i < count; i++) {
+        const enemy = this.enemyAI.pool[this.scratchA[i]];
+        if (!enemy.active) continue;
+        if (!Collision.checkCircleCircle(cx, cy, range, enemy.x, enemy.y, enemy.def.radius)) continue;
+        this.damageEnemy(enemy, burnDmg, 'BURN', Math.atan2(enemy.y - cy, enemy.x - cx), false, false, 0);
+      }
+      this.auraFusionTick++;
+      if (this.auraFusionTick % 4 === 0) {
+        this.openPoolAt(cx, cy, 68, Math.max(1, Math.round(damage * 2.2)), 1.6, this.player.facingAngle);
+      }
+    }
     if (s3 && def.evo?.deflect3) {
       // 태극혜검진 ★3: the qi wall swallows enemy shots inside it
       const shots = this.enemyAI.enemyProjectiles;
@@ -1157,6 +1240,18 @@ export class WeaponSystem {
           this.emitEffect('DEFLECT', sp.x, sp.y, 0, 0, 22);
         }
       }
+    }
+  }
+
+  /** 문파 융합 — 자전매화뇌: 매화 폭발 범위 내 적 2명에게 자색 낙뢰 연쇄 기폭. */
+  private triggerPlumThunder(x: number, y: number, range: number, baseDamage: number): void {
+    const found = this.pickNearest(x, y, range, 2, false, 0);
+    const dmg = Math.round(baseDamage * 0.85);
+    for (let t = 0; t < found; t++) {
+      const target = this.enemyAI.pool[this.pickIdx[t]];
+      if (!target.active) continue;
+      this.emitEffect('SKY_BOLT', target.x + 24, target.y - 260, target.x, target.y, target.def.radius);
+      this.damageEnemy(target, dmg, 'THUNDER', Math.PI / 2, false, false, HIT_FEEL_RULES.defaultKnockback, 0.1);
     }
   }
 
@@ -1226,20 +1321,40 @@ export class WeaponSystem {
   private openPool(p: ProjectileInstance): void {
     const def = AUX_SKILL_BY_ID.fire_palm;
     const evo = def?.evo;
+    this.openPoolAt(
+      p.x,
+      p.y,
+      p.poolRadius,
+      Math.max(1, Math.round(p.damage * (evo?.poolTickDamage ?? 0.35))),
+      evo?.poolDuration ?? 2.2,
+      Math.atan2(p.vy, p.vx),
+      p.element
+    );
+  }
+
+  private openPoolAt(
+    x: number,
+    y: number,
+    radius: number,
+    tickDamage: number,
+    duration: number,
+    heading: number,
+    element: ElementType = 'BURN'
+  ): void {
+    const evo = AUX_SKILL_BY_ID.fire_palm?.evo;
     for (let i = 0; i < MAX_POOLS; i++) {
       const z = this.pools[i];
       if (z.active) continue;
       z.active = true;
-      z.x = p.x;
-      z.y = p.y;
-      z.radius = p.poolRadius;
-      z.life = evo?.poolDuration ?? 2.2;
+      z.x = x;
+      z.y = y;
+      z.radius = radius;
+      z.life = duration;
       z.interval = evo?.poolTick ?? 0.4;
       z.tick = z.interval;
-      z.damage = Math.max(1, Math.round(p.damage * (evo?.poolTickDamage ?? 0.35)));
-      z.element = p.element;
-      // y2 carries the throw's heading, so the palm print lies the way it flew
-      this.emitEffect('POOL', z.x, z.y, z.life, Math.atan2(p.vy, p.vx), z.radius);
+      z.damage = tickDamage;
+      z.element = element;
+      this.emitEffect('POOL', z.x, z.y, z.life, heading, z.radius);
       return;
     }
   }
@@ -1359,29 +1474,46 @@ export class WeaponSystem {
     const steps = PRIMARY_COMBO.damageSteps;
     const step = Math.min(this.comboStep, steps.length - 1);
     const isFinisher = step === steps.length - 1;
+    // 흘리기(Just Dodge) 심안 상태: 다음 주무기 1타가 파갑 일섬(破甲一閃)으로 강화!
+    const isArmorBreak = player.mindEyeRemaining > 0;
+    if (isArmorBreak) {
+      player.mindEyeRemaining = 0;
+    }
+
     const feel = PRIMARY_HIT_FEEL[weapon.id] || PRIMARY_HIT_FEEL[DEFAULT_PRIMARY_WEAPON];
-    const knock = isFinisher ? feel.finisherKnockback : feel.knockback;
-    const stagger = isFinisher ? feel.finisherStagger : feel.stagger;
+    const knock = isArmorBreak ? feel.finisherKnockback * 1.25 : isFinisher ? feel.finisherKnockback : feel.knockback;
+    const stagger = isArmorBreak ? Math.max(0.28, feel.finisherStagger) : isFinisher ? feel.finisherStagger : feel.stagger;
+    const reach = isArmorBreak ? weapon.range * 1.45 : weapon.range;
+    const arc = isArmorBreak ? Math.min(Math.PI * 1.35, weapon.arcAngle * 1.35) : weapon.arcAngle;
 
     this.slashEvent.comboStep = step;
-    this.emitSlash(onSlashVisual, 'PRIMARY', weapon.id, player.facingAngle, weapon.range, weapon.arcAngle, weapon.color, 0.22);
+    this.emitSlash(
+      onSlashVisual,
+      isArmorBreak ? 'ARMOR_BREAK' : 'PRIMARY',
+      weapon.id,
+      player.facingAngle,
+      reach,
+      arc,
+      isArmorBreak ? 0xd91c12 : weapon.color,
+      isArmorBreak ? 0.34 : 0.22
+    );
 
-    const count = this.query(player.x, player.y, weapon.range + 45, this.scratchA);
+    const count = this.query(player.x, player.y, reach + 45, this.scratchA);
     let hitCrit = false;
     let hitAny = false;
     let sumX = 0;
     let sumY = 0;
     let hits = 0;
-    this.finisherActive = isFinisher;
+    this.finisherActive = isFinisher || isArmorBreak;
     for (let i = 0; i < count; i++) {
       const enemy = enemyAI.pool[this.scratchA[i]];
       if (!enemy.active) continue;
       const hit = Collision.checkSectorCircle(
         player.x,
         player.y,
-        weapon.range,
+        reach,
         player.facingAngle,
-        weapon.arcAngle,
+        arc,
         enemy.x,
         enemy.y,
         enemy.def.radius
@@ -1391,23 +1523,29 @@ export class WeaponSystem {
         sumX += enemy.x;
         sumY += enemy.y;
         hits++;
-        const isCrit = Math.random() < stats.critChance;
+        const isCrit = isArmorBreak || Math.random() < stats.critChance;
         if (isCrit) hitCrit = true;
-        const dmg = Math.round(
-          weapon.damage * steps[step] * stats.attackMultiplier * (isCrit ? COMBAT_RULES.critMultiplier : 1.0)
-        );
+        const critMult = isArmorBreak ? 2.0 : isCrit ? COMBAT_RULES.critMultiplier : 1.0;
+        const dmg = Math.round(weapon.damage * steps[step] * stats.attackMultiplier * critMult);
+        // 심안파갑 · 오행 심법: 파갑 일섬 적중 시 강제 내상/결빙 부여
+        const elem: ElementType =
+          isArmorBreak && (stats.mindEyeStatusApply ?? 0) > 0
+            ? enemy.statusEffect === 'BURN'
+              ? 'CHILL'
+              : 'BURN'
+            : 'NONE';
         // push straight away from the swordsman so the crowd fans out from the blade
         const away = Math.atan2(enemy.y - player.y, enemy.x - player.x);
-        this.damageEnemy(enemy, dmg, 'NONE', away, isCrit, false, knock, stagger);
+        this.damageEnemy(enemy, dmg, elem, away, isCrit, false, knock, stagger, isArmorBreak);
       }
     }
     this.finisherActive = false;
 
     if (hitAny) {
-      let freeze = isFinisher ? feel.finisherHitStop : feel.hitStop;
+      let freeze = isArmorBreak ? 0.06 : isFinisher ? feel.finisherHitStop : feel.hitStop;
       if (hitCrit) freeze = Math.max(freeze, HIT_FEEL_RULES.critHitStop);
-      // every swing only freezes — no camera shake, the finisher included
-      onHeavyHitStop(freeze, 0, 0);
+      // normal swings & finisher only freeze; 파갑 일섬 adds crisp impact shake
+      onHeavyHitStop(freeze, isArmorBreak ? 0.14 : 0, isArmorBreak ? 6 : 0);
       // 이십사수매화검법: blooms where the finisher landed
       if (isFinisher) this.castFinisherLinked(sumX / hits, sumY / hits);
     }
@@ -1415,7 +1553,7 @@ export class WeaponSystem {
 
   private emitSlash(
     cb: (ev: SlashVisualEvent) => void,
-    kind: 'PRIMARY' | 'COUNTER' | 'AURA',
+    kind: 'PRIMARY' | 'COUNTER' | 'AURA' | 'ARMOR_BREAK',
     weaponId: string,
     angle: number,
     radius: number,
@@ -1462,17 +1600,22 @@ export class WeaponSystem {
     isCrit: boolean,
     isProjectile: boolean,
     knockback: number = HIT_FEEL_RULES.defaultKnockback,
-    stagger = 0
+    stagger = 0,
+    ignoreShield = false
   ): void {
     const player = this.player;
     let finalDamage = damage;
 
-    // ENM_SHIELD (철갑 역졸): Frontal 120-degree projectile damage reduced by 70%
-    if (isProjectile && enemy.def.frontShieldReduction) {
+    // ENM_SHIELD (철갑 역졸): Frontal 120-degree projectile damage reduced by 70% (ignored by 파갑 일섬)
+    if (!ignoreShield && isProjectile && enemy.def.frontShieldReduction) {
       const incomingToEnemyFacing = Math.abs(Collision.normalizeAngle(hitAngle + Math.PI - enemy.facingAngle));
       if (incomingToEnemyFacing <= Math.PI / 3) {
         finalDamage = Math.max(1, Math.round(damage * (1 - enemy.def.frontShieldReduction)));
       }
+    }
+    // 파갑 일섬 (ignoreShield) also shatters ENM_SHIELD's posture for extra stun
+    if (ignoreShield && enemy.def.frontShieldReduction) {
+      enemy.stunTimer = Math.max(enemy.stunTimer, 0.85);
     }
 
     enemy.hp -= finalDamage;

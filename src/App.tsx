@@ -20,14 +20,16 @@ import { MartialArtFX } from '@/effects/MartialArtFX';
 import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
 import { AUXILIARY_SKILLS, DEFAULT_PRIMARY_WEAPON, PRIMARY_WEAPONS } from '@/data/martialArts';
 import type { ElementType, MartialFxKind } from '@/data/martialArts';
+import { getWaveHanjiTheme, HanjiThemeId } from '@/data/factions';
 import { BossAnimator } from '@/effects/BossAnimator';
 import { EnemyAnimator } from '@/effects/EnemyAnimator';
 import { SoundSynth } from '@/effects/SoundSynth';
-import { useGameStore } from '@/store/useGameStore';
+import { resolveFinalBossForRun, useGameStore } from '@/store/useGameStore';
 import { CombatHUD } from '@/ui/CombatHUD';
 import { TavernOverlay } from '@/ui/TavernOverlay';
 import { PauseOverlay } from '@/ui/PauseOverlay';
 import { TitleOverlay } from '@/ui/TitleOverlay';
+import { CodexOverlay } from '@/ui/CodexOverlay';
 
 const ARENA_WIDTH = 2200;
 const ARENA_HEIGHT = 2200;
@@ -103,19 +105,41 @@ export const App: React.FC = () => {
       const skillFxLayer = new Container();
       const particleLayer = new Container();
 
-      // Rice-paper background + arena border
-      const hanjiTex = Texture.from(TextureFactory.getHanjiCanvas());
+      // Rice-paper background (3 faction themes cached once) + arena border
+      const hanjiTextures: Record<HanjiThemeId, Texture> = {
+        blood: Texture.from(TextureFactory.getHanjiThemeCanvas('blood')),
+        orthodox: Texture.from(TextureFactory.getHanjiThemeCanvas('orthodox')),
+        imperial: Texture.from(TextureFactory.getHanjiThemeCanvas('imperial')),
+      };
       const bgTiling = new TilingSprite({
-        texture: hanjiTex,
+        texture: hanjiTextures.blood,
         width: ARENA_WIDTH,
         height: ARENA_HEIGHT,
       });
 
       const borderGfx = new Graphics();
-      borderGfx.rect(40, 40, ARENA_WIDTH - 80, ARENA_HEIGHT - 80);
-      borderGfx.stroke({ width: 6, color: 0x1a1817, alpha: 0.75 });
-      borderGfx.rect(52, 52, ARENA_WIDTH - 104, ARENA_HEIGHT - 104);
-      borderGfx.stroke({ width: 2, color: 0xb81d13, alpha: 0.55 });
+      let appliedThemeId: HanjiThemeId | null = null;
+      const applyArenaTheme = (waveNum: number) => {
+        const theme = getWaveHanjiTheme(waveNum);
+        if (appliedThemeId === theme.id) return;
+        appliedThemeId = theme.id;
+        bgTiling.texture = hanjiTextures[theme.id];
+        borderGfx.clear();
+        borderGfx.rect(40, 40, ARENA_WIDTH - 80, ARENA_HEIGHT - 80);
+        borderGfx.stroke({ width: 6, color: theme.outerBorderColor, alpha: 0.78 });
+        borderGfx.rect(52, 52, ARENA_WIDTH - 104, ARENA_HEIGHT - 104);
+        borderGfx.stroke({ width: 2.5, color: theme.innerBorderColor, alpha: 0.62 });
+        if (theme.hasFormationGrid) {
+          // Subtle grand arena formation rings at center (금빛 진법 / 황실 결계)
+          const cx = ARENA_WIDTH * 0.5;
+          const cy = ARENA_HEIGHT * 0.5;
+          borderGfx.circle(cx, cy, 420);
+          borderGfx.stroke({ width: 2, color: theme.innerBorderColor, alpha: 0.22 });
+          borderGfx.circle(cx, cy, 760);
+          borderGfx.stroke({ width: 1.5, color: theme.innerBorderColor, alpha: 0.16 });
+        }
+      };
+      applyArenaTheme(1);
 
       worldContainer.addChild(bgTiling);
       worldContainer.addChild(borderGfx);
@@ -188,9 +212,25 @@ export const App: React.FC = () => {
           cameraShakeTime = Math.max(0, cameraShakeTime - dt);
         }
 
+        const showWaveEventBanner = (text: string) => {
+          SoundSynth.playSynergy();
+          useGameStore.getState().triggerSynergyBanner(text);
+          if (synergyBannerTimeout !== null) {
+            window.clearTimeout(synergyBannerTimeout);
+          }
+          synergyBannerTimeout = window.setTimeout(() => {
+            useGameStore.getState().triggerSynergyBanner('');
+          }, 2600);
+        };
+
         // Check if wave changed or game restarted
         if (store.currentWave !== lastLoadedWave) {
           lastLoadedWave = store.currentWave;
+          applyArenaTheme(store.currentWave);
+          enemyAI.enemyAtkMult = store.waveMods.enemyAtkMult;
+          enemyAI.enemySpeedMult = store.waveMods.enemySpeedMult;
+          enemyAI.spawnHpMult = store.waveMods.enemyHpMult;
+          enemyAI.statusDecayRate = 1 / Math.max(0.5, store.stats.statusDurationMultiplier);
           if (store.currentWave === 1 && store.kills === 0) {
             inkPool.clearDecals();
           }
@@ -199,8 +239,26 @@ export const App: React.FC = () => {
           player.reset(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5, store.maxHp, store.hp);
           weaponSystem.clearProjectiles();
           martialFx.clear();
-          waveSpawner.startWave(store.currentWave, enemyAI, player, ARENA_WIDTH, ARENA_HEIGHT);
-          bossAnimator.prepare(waveSpawner.currentWaveDef.bossId);
+          const wave12Boss =
+            store.currentWave === 12
+              ? store.finalBossId ?? resolveFinalBossForRun(store.reputation, store.dealsAccepted)
+              : undefined;
+          waveSpawner.startWave(
+            store.currentWave,
+            enemyAI,
+            player,
+            ARENA_WIDTH,
+            ARENA_HEIGHT,
+            store.waveMods.ambushFaction,
+            showWaveEventBanner,
+            wave12Boss
+          );
+          if (wave12Boss === 'BOSS_SWORD_SAINT') {
+            showWaveEventBanner('【 정파 심판 】 구파일방 대장로 · 검선이 마도를 처단하러 강림합니다!');
+          } else if (wave12Boss === 'BOSS_IMPERIAL_CHIEF') {
+            showWaveEventBanner('【 토사구팽 】 황실 금의위 총통 · 백면수라가 강림합니다!');
+          }
+          bossAnimator.prepare(waveSpawner.activeBossId);
           enemyAnimator.prepare(waveSpawner.currentWaveDef.enemyPool);
           // Bake the pixelfx skill effects this loadout can show, behind the chapter transition
           prepKinds.length = 0;
@@ -264,15 +322,26 @@ export const App: React.FC = () => {
         let coinsEarned = 0;
         let killsEarned = 0;
 
-        const handleEnemyKilled = (enemy: { def: { coinDrop: number } }) => {
-          coinsEarned += enemy.def.coinDrop;
+        const handleEnemyKilled = (enemy: { def: { coinDrop: number }; bonusCoins?: number }) => {
+          coinsEarned += enemy.def.coinDrop + (enemy.bonusCoins ?? 0);
           killsEarned += 1;
-          if (store.stats.vampirism > 0) {
+          if (store.stats.vampirism > 0 && !store.stats.vampirismBlocked) {
             player.hp = Math.min(player.maxHp, player.hp + store.stats.vampirism);
           }
         };
 
         const handleSlashVisual = (ev: SlashVisualEvent) => {
+          if (ev.kind === 'ARMOR_BREAK') {
+            SoundSynth.playFinisher();
+            swordsmanAnimator.triggerSlash(ev.angle, 2);
+            // Bold sumi-ink + crimson brush stroke for 파갑 일섬 (破甲一閃)
+            swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius * 1.06, ev.arcAngle, 0x1a1817, ev.duration);
+            swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius * 0.94, ev.arcAngle, 0xd91c12, ev.duration * 0.92);
+            inkPool.spawnBurst(ev.x, ev.y, 0xd91c12, 16, ev.angle, ev.arcAngle * 0.7, 150, 420, true);
+            useGameStore.getState().incrementArmorBreak();
+            showWaveEventBanner('【 파갑 일섬 (破甲一閃) 】 방패 관통 확정 치명타!');
+            return;
+          }
           SoundSynth.playSlash();
           if (ev.arcAngle >= Math.PI * 1.95) {
             swordsmanAnimator.triggerSkillCast();
@@ -400,6 +469,7 @@ export const App: React.FC = () => {
             swordsmanAnimator.triggerHurt();
             gameLoop?.triggerHitStop(0.04);
             triggerCameraShake(0.2, 8);
+            useGameStore.getState().markWaveDamaged();
             inkPool.spawnBurst(player.x, player.y, 0xb81d13, 14, 0, Math.PI * 2, 90, 250, true);
           },
           handleEnemyKilled,
@@ -435,7 +505,14 @@ export const App: React.FC = () => {
         swordTrail.update(dt);
         martialFx.update(dt, player.x, player.y, weaponSystem.projectiles, enemyAI.pool, player.guardRemaining);
 
-        const waveCleared = waveSpawner.update(dt, enemyAI, player, ARENA_WIDTH, ARENA_HEIGHT);
+        const waveCleared = waveSpawner.update(
+          dt,
+          enemyAI,
+          player,
+          ARENA_WIDTH,
+          ARENA_HEIGHT,
+          showWaveEventBanner
+        );
         const dashRatio = player.dashCooldownRemaining / player.dashCooldownTotal;
 
         if (player.hp <= 0) {
@@ -528,7 +605,7 @@ export const App: React.FC = () => {
             const endY = enemyAI.bossLaserY + Math.sin(armAngle) * 520;
             dynamicGfx.moveTo(enemyAI.bossLaserX, enemyAI.bossLaserY);
             dynamicGfx.lineTo(endX, endY);
-            dynamicGfx.stroke({ width: 14, color: 0xb81d13, alpha: 0.35 });
+            dynamicGfx.stroke({ width: 14, color: enemyAI.bossLaserColor, alpha: 0.38 });
             dynamicGfx.moveTo(enemyAI.bossLaserX, enemyAI.bossLaserY);
             dynamicGfx.lineTo(endX, endY);
             dynamicGfx.stroke({ width: 4, color: 0xfff3e0, alpha: 0.9 });
@@ -567,6 +644,15 @@ export const App: React.FC = () => {
           if (!e.def.isBoss) {
             dynamicGfx.ellipse(e.x, feetY, e.def.radius * 1.15, e.def.radius * 0.42);
             dynamicGfx.fill({ color: 0x1a1817, alpha: 0.32 });
+            if (e.isEliteAmbush) {
+              dynamicGfx.ellipse(e.x, feetY, e.def.radius + 9, (e.def.radius + 9) * 0.45);
+              dynamicGfx.stroke({ width: 3, color: e.ambushColor || 0x6b3fa0, alpha: 0.92 });
+            } else if (e.factionTag !== 0) {
+              // 혼전의 밤: gold ring = 구파일방(1), crimson ring = 혈천교(2)
+              const fCol = e.factionTag === 1 ? 0xb8860b : 0xb81d13;
+              dynamicGfx.ellipse(e.x, feetY, e.def.radius + 5, (e.def.radius + 5) * 0.44);
+              dynamicGfx.stroke({ width: 2, color: fCol, alpha: 0.78 });
+            }
           }
 
           if (e.def.frontShieldReduction) {
@@ -614,10 +700,24 @@ export const App: React.FC = () => {
 
         // 2. Player projectiles are rendered by MartialArtFX (per-skill sprites & trails)
 
-        // 3. Draw Player Overdrive Aura Ring
+        // 3. Draw Player Overdrive Aura Ring & Mind Eye (심안) Ready Ring
         if (player.overdriveRemaining > 0) {
           dynamicGfx.circle(player.x, player.y, 135);
           dynamicGfx.stroke({ width: 2, color: 0xd97724, alpha: 0.45 });
+        }
+        if (player.mindEyeRemaining > 0) {
+          dynamicGfx.circle(player.x, player.y, 44);
+          dynamicGfx.stroke({ width: 3.5, color: 0xd91c12, alpha: 0.85 });
+          dynamicGfx.circle(player.x, player.y, 54);
+          dynamicGfx.stroke({ width: 2, color: 0xffca3a, alpha: 0.75 });
+        }
+
+        // 4. Outland Poison Fog (이방의 독안개): subtle jade mist perimeter around player
+        if (useGameStore.getState().waveMods.fogActive) {
+          dynamicGfx.circle(player.x, player.y, 330);
+          dynamicGfx.stroke({ width: 95, color: 0x1d4d3a, alpha: 0.24 });
+          dynamicGfx.circle(player.x, player.y, 440);
+          dynamicGfx.stroke({ width: 140, color: 0x133326, alpha: 0.34 });
         }
       };
 
@@ -733,6 +833,7 @@ export const App: React.FC = () => {
       <CombatHUD onJoystickChange={handleJoystickChange} />
       <PauseOverlay />
       <TavernOverlay />
+      <CodexOverlay />
     </div>
   );
 };

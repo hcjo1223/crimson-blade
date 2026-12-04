@@ -1,11 +1,10 @@
 import React from 'react';
-import { useGameStore, weaponKit } from '@/store/useGameStore';
-import { PRIMARY_WEAPONS } from '@/data/martialArts';
+import { MAX_AUX_SLOTS, useGameStore } from '@/store/useGameStore';
+import { AUXILIARY_SKILLS, FACTIONS, PRIMARY_WEAPONS, getActiveFusions } from '@/data/martialArts';
 
 /**
  * Pause menu (運氣調息). Opened from the HUD pause button, Esc/P, or automatically when the app
- * loses focus. Shows the run's weapon and its 보조 무공 kit (the weapon is fixed for the run, since it
- * decides the kit) and hosts the auto-attack and sound toggles.
+ * loses focus. Shows the run's weapon, 4 free-mix auxiliary slots, active 문파 융합 초식, and toggles.
  */
 export const PauseOverlay: React.FC = () => {
   const {
@@ -22,7 +21,7 @@ export const PauseOverlay: React.FC = () => {
 
   if (phase !== 'COMBAT' || !paused) return null;
   const weapon = PRIMARY_WEAPONS[primaryWeaponId];
-  const kit = weaponKit(primaryWeaponId);
+  const activeFusions = getActiveFusions(equippedSkills);
 
   return (
     <div className="tavern-overlay pause-overlay" role="dialog" aria-modal="true" aria-label="일시정지">
@@ -36,20 +35,30 @@ export const PauseOverlay: React.FC = () => {
           계속하기 (續行)
         </button>
 
-        <div className="pause-section-title">주무기 · 보조 무공</div>
+        <div className="pause-section-title">
+          주무기 · 장착 비급 ({equippedSkills.length}/{MAX_AUX_SLOTS})
+        </div>
         <div className="pause-weapons">
           <div className="pause-weapon active">
             <span className="pause-weapon-name">
               {weapon?.school} {weapon?.name} <span className="pause-weapon-hanja">{weapon?.hanja}</span>
             </span>
             <span className="pause-weapon-kit">
-              {kit
-                .map((k) => {
-                  const eq = equippedSkills.find((e) => e.skillId === k.id);
-                  return eq ? `${k.name} ★${eq.star}` : `${k.name} (미수련)`;
-                })
-                .join(' · ')}
+              {equippedSkills.length === 0
+                ? '장착 비급 없음'
+                : equippedSkills
+                    .map((eq) => {
+                      const def = AUXILIARY_SKILLS.find((a) => a.id === eq.skillId);
+                      if (!def) return eq.skillId;
+                      return `${def.name} ★${eq.star} (${FACTIONS[def.faction].name})`;
+                    })
+                    .join(' · ')}
             </span>
+            {activeFusions.length > 0 && (
+              <span className="pause-fusion-line">
+                ⚡ 문파 융합: {activeFusions.map((f) => `${f.name}(${f.hanja})`).join(' · ')}
+              </span>
+            )}
           </div>
         </div>
 

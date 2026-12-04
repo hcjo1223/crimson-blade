@@ -11,7 +11,9 @@ export interface AugmentDef {
     | 'dashCooldownReduction'
     | 'synergyDamageMultiplier'
     | 'critChance'
-    | 'vampirism';
+    | 'vampirism'
+    | 'dodgeSkillReset'
+    | 'mindEyeStatusApply';
   value: number;
   /** How many times this augment can be taken in one run. */
   maxStacks: number;
@@ -20,11 +22,10 @@ export interface AugmentDef {
 /** Tavern prices. Everything scales by (1 + priceGrowthPerWave × (wave − 1)) so coins stay meaningful late. */
 export const SHOP_ECONOMY = {
   /**
-   * The tavern teaches only the chosen weapon's 3-art kit, each at most once per visit. A copy costs the art's
-   * base price × this step for the copies already owned (1st ★1, 2nd → ★2, 3rd, 4th → ★3), so a run reaches
-   * ★2 on every art after chapter 2, two ★3 for the chapter-6 boss and the full ★3 kit around chapter 7.
+   * Copy pricing step by how many copies of that art are already held (1st ★1, 2nd → ★2, 3rd, 4th → ★3).
    */
   copyPriceSteps: [1, 2.5, 4.5, 7] as readonly number[],
+  rerollCost: 12,
   meditateCost: 20,
   meditateHealRatio: 0.4,
   priceGrowthPerWave: 0.12,
@@ -120,5 +121,23 @@ export const AUGMENT_POOL: AugmentDef[] = [
     statKey: 'attackSpeedMultiplier',
     value: 0.25,
     maxStacks: 2,
+  },
+  {
+    id: 'aug_dodge_instant_skill',
+    name: '능파미보 · 반격',
+    hanja: '凌波反擊',
+    description: '흘리기(Just Dodge) 성공 시 가장 긴 보조 무공 1개의 쿨타임이 즉시 초기화됩니다.',
+    statKey: 'dodgeSkillReset',
+    value: 1,
+    maxStacks: 1,
+  },
+  {
+    id: 'aug_mind_eye_element',
+    name: '심안파갑 · 오행',
+    hanja: '心眼破甲',
+    description: '흘리기 후 발동하는 파갑 일섬이 적중 대상에게 강제로 내상(화상) 또는 결빙을 부여합니다.',
+    statKey: 'mindEyeStatusApply',
+    value: 1,
+    maxStacks: 1,
   },
 ];

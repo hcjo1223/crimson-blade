@@ -33,6 +33,16 @@ export interface EnemyInstance {
   knockVy: number;
   /** 경직: no movement and attack timers pause while > 0 (short, from melee hits). */
   staggerTimer: number;
+  /** 혼전의 밤 삼파전 진영 태그: 0=일반, 1=구파일방(금), 2=혈천교(주홍). 서로 적대! */
+  factionTag: 0 | 1 | 2;
+  /** Cooldown between faction-vs-faction skirmish hits (Zero-GC). */
+  skirmishCd: number;
+  /** True when spawned as a hostile faction elite assassin ambush. */
+  isEliteAmbush: boolean;
+  /** Accent ring color for elite ambushers. */
+  ambushColor: number;
+  /** Extra coins dropped on death (e.g., elite ambushers). */
+  bonusCoins: number;
 }
 
 export interface EnemyProjectile {
@@ -73,12 +83,19 @@ export class EnemyAI {
   public readonly hazardZones: BloodHazardZone[] = [];
   public readonly maxHazards = 48;
 
-  // Boss 2 Phase 2 rotating cross laser state
+  // Boss Phase 2 rotating cross laser state (혈해검진 crimson / 천검진 gold)
   public bossLaserActive = false;
   public bossLaserX = 0;
   public bossLaserY = 0;
   public bossLaserAngle = 0;
+  public bossLaserColor = 0xb81d13;
   private bossLaserTickTimer = 0;
+
+  // Wave-level modifiers driven by tavern envoy pacts & curses (Zero-GC scalar fields)
+  public enemyAtkMult = 1.0;
+  public enemySpeedMult = 1.0;
+  public spawnHpMult = 1.0;
+  public statusDecayRate = 1.0;
 
   constructor(maxEnemies = 256) {
     this.maxEnemies = maxEnemies;
@@ -108,6 +125,11 @@ export class EnemyAI {
         knockVx: 0,
         knockVy: 0,
         staggerTimer: 0,
+        factionTag: 0,
+        skirmishCd: 0,
+        isEliteAmbush: false,
+        ambushColor: 0,
+        bonusCoins: 0,
       });
     }
 
@@ -157,7 +179,11 @@ export class EnemyAI {
     enemyId: EnemyArchetypeId,
     x: number,
     y: number,
-    hpMultiplier = 1.0
+    hpMultiplier = 1.0,
+    factionTag: 0 | 1 | 2 = 0,
+    isEliteAmbush = false,
+    ambushColor = 0,
+    bonusCoins = 0
   ): EnemyInstance | null {
     const def = ENEMY_DEFS[enemyId] || ENEMY_DEFS.ENM_THUG;
     for (let i = 0; i < this.maxEnemies; i++) {
@@ -168,7 +194,7 @@ export class EnemyAI {
       e.def = def;
       e.x = x;
       e.y = y;
-      e.maxHp = Math.round(def.maxHp * hpMultiplier);
+      e.maxHp = Math.round(def.maxHp * hpMultiplier * this.spawnHpMult);
       e.hp = e.maxHp;
       e.facingAngle = 0;
       e.state = 'CHASE';
@@ -184,6 +210,11 @@ export class EnemyAI {
       e.knockVx = 0;
       e.knockVy = 0;
       e.staggerTimer = 0;
+      e.factionTag = factionTag;
+      e.skirmishCd = 0;
+      e.isEliteAmbush = isEliteAmbush;
+      e.ambushColor = ambushColor;
+      e.bonusCoins = bonusCoins;
       this.activeCount++;
       return e;
     }
@@ -268,7 +299,7 @@ export class EnemyAI {
 
       // Status effect tick (BURN DoT or CHILL slow)
       if (e.statusTimer > 0) {
-        e.statusTimer -= dt;
+        e.statusTimer -= dt * this.statusDecayRate;
         if (e.statusEffect === 'BURN') {
           e.burnTickTimer -= dt;
           if (e.burnTickTimer <= 0) {
@@ -316,14 +347,18 @@ export class EnemyAI {
       const dist = Math.hypot(dx, dy);
       const angleToPlayer = Math.atan2(dy, dx);
       if (e.rootTimer > 0) e.rootTimer -= dt;
-      const speedMod = e.rootTimer > 0 ? 0 : e.statusEffect === 'CHILL' ? 0.55 : 1.0;
+      const speedMod = (e.rootTimer > 0 ? 0 : e.statusEffect === 'CHILL' ? 0.55 : 1.0) * this.enemySpeedMult;
 
-      // BOSS_BLOOD_LORD Phase 2 rotating cross laser (혈해검진)
-      if (e.def.id === 'BOSS_BLOOD_LORD' && e.hp <= e.maxHp * 0.5) {
+      // BOSS_BLOOD_LORD (혈해검진) & BOSS_SWORD_SAINT (금빛 천검진) Phase 2 rotating cross laser
+      if (
+        (e.def.id === 'BOSS_BLOOD_LORD' || e.def.id === 'BOSS_SWORD_SAINT') &&
+        e.hp <= e.maxHp * 0.5
+      ) {
         this.bossLaserActive = true;
         this.bossLaserX = e.x;
         this.bossLaserY = e.y;
-        this.bossLaserAngle += dt * 0.85;
+        this.bossLaserColor = e.def.id === 'BOSS_SWORD_SAINT' ? 0xd99b26 : 0xb81d13;
+        this.bossLaserAngle += dt * (e.def.id === 'BOSS_SWORD_SAINT' ? 1.05 : 0.85);
         this.bossLaserTickTimer -= dt;
         if (this.bossLaserTickTimer <= 0) {
           for (let arm = 0; arm < 4; arm++) {
@@ -341,8 +376,57 @@ export class EnemyAI {
         }
       }
 
+      if (e.skirmishCd > 0) e.skirmishCd -= dt;
+
       switch (e.state) {
         case 'CHASE': {
+          // 혼전의 밤 (3-way faction skirmish): 구파일방(1) vs 혈천교(2) fight each other when closer than hero!
+          if (e.factionTag !== 0 && !e.def.isBoss && !e.def.isBomber) {
+            const nearCount = grid.queryRadius(e.x, e.y, 260);
+            let rival: EnemyInstance | null = null;
+            let bestDistSq = dist * dist * 0.92;
+            for (let q = 0; q < nearCount; q++) {
+              const cand = this.pool[grid.queryResult[q]];
+              if (!cand.active || cand.index === i || cand.factionTag === 0 || cand.factionTag === e.factionTag) {
+                continue;
+              }
+              const rx = cand.x - e.x;
+              const ry = cand.y - e.y;
+              const dSq = rx * rx + ry * ry;
+              if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                rival = cand;
+              }
+            }
+            if (rival) {
+              const rx = rival.x - e.x;
+              const ry = rival.y - e.y;
+              const rDist = Math.sqrt(bestDistSq);
+              e.facingAngle = Math.atan2(ry, rx);
+              const engageDist = Math.min(90, e.def.attackRange) + rival.def.radius;
+              if (rDist <= engageDist) {
+                if (e.skirmishCd <= 0) {
+                  e.skirmishCd = 0.75;
+                  rival.hp -= Math.round(e.def.damage * 1.15);
+                  rival.hitFlashTimer = 0.12;
+                  if (rDist > 0.01) {
+                    rival.knockVx = (rx / rDist) * 140;
+                    rival.knockVy = (ry / rDist) * 140;
+                  }
+                  if (rival.hp <= 0) {
+                    rival.active = false;
+                    onEnemyKilled(rival);
+                  }
+                }
+              } else if (rDist > 0.001) {
+                const moveSpeed = e.def.speed * speedMod;
+                e.x += (rx / rDist) * moveSpeed * dt;
+                e.y += (ry / rDist) * moveSpeed * dt;
+              }
+              break;
+            }
+          }
+
           e.facingAngle = angleToPlayer;
 
           // Ranged Archer / Mage keep safe distance if too close
@@ -614,6 +698,69 @@ export class EnemyAI {
       }
     }
 
+    // 6. BOSS_SWORD_SAINT (구파일방 검선): Golden sword-qi fan + 3 delayed heavenly judgment seals
+    if (e.def.id === 'BOSS_SWORD_SAINT') {
+      const count = 8;
+      for (let r = 0; r < count; r++) {
+        const ra = e.attackAngle + ((r - (count - 1) * 0.5) * 0.22);
+        this.spawnEnemyProjectile(
+          e.x,
+          e.y,
+          Math.cos(ra) * 390,
+          Math.sin(ra) * 390,
+          9,
+          26,
+          0xd99b26,
+          2.5
+        );
+      }
+      // Drop 2 delayed golden judgment circles around player
+      this.spawnHazardZone(player.x, player.y, 72, 28, 1.05, 0.25, false);
+      const offA = e.patternCounter * 1.4;
+      this.spawnHazardZone(
+        player.x + Math.cos(offA) * 115,
+        player.y + Math.sin(offA) * 115,
+        66,
+        24,
+        1.15,
+        0.25,
+        false
+      );
+    }
+
+    // 7. BOSS_IMPERIAL_CHIEF (황실 금의위 총통): Fast violet execution daggers + phase-2 ambush ring
+    if (e.def.id === 'BOSS_IMPERIAL_CHIEF') {
+      for (let k = -2; k <= 2; k++) {
+        const a = e.attackAngle + k * 0.19;
+        this.spawnEnemyProjectile(
+          e.x,
+          e.y,
+          Math.cos(a) * 470,
+          Math.sin(a) * 470,
+          8,
+          26,
+          0x6b3fa0,
+          2.2
+        );
+      }
+      if (e.hp <= e.maxHp * 0.5) {
+        const blades = 12;
+        for (let r = 0; r < blades; r++) {
+          const ra = (r / blades) * Math.PI * 2 + e.patternCounter * 0.35;
+          this.spawnEnemyProjectile(
+            e.x,
+            e.y,
+            Math.cos(ra) * 350,
+            Math.sin(ra) * 350,
+            7,
+            22,
+            0x9b5de5,
+            2.5
+          );
+        }
+      }
+    }
+
     // Standard melee / dash line check
     const hit = Collision.checkSegmentCircle(
       e.x,
@@ -635,11 +782,12 @@ export class EnemyAI {
     onJustDodge: () => void,
     onPlayerHit: (damage: number) => void
   ): void {
-    const outcome = player.receiveAttack(damage);
+    const scaledDamage = Math.max(1, Math.round(damage * this.enemyAtkMult));
+    const outcome = player.receiveAttack(scaledDamage);
     if (outcome === 'JUST_DODGE') {
       onJustDodge();
     } else if (outcome === 'HIT') {
-      onPlayerHit(damage);
+      onPlayerHit(scaledDamage);
     }
   }
 }

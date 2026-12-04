@@ -1,8 +1,27 @@
 import { create } from 'zustand';
-import { AUXILIARY_SKILLS, AuxiliarySkillDef, DEFAULT_PRIMARY_WEAPON, PRIMARY_WEAPONS } from '@/data/martialArts';
+import {
+  AUXILIARY_SKILLS,
+  AuxiliarySkillDef,
+  DEFAULT_PRIMARY_WEAPON,
+  FactionId,
+  PRIMARY_WEAPONS,
+  SECT_FUSIONS,
+  computeFusionMask,
+  getActiveFusions,
+} from '@/data/martialArts';
+import {
+  ENVOY_DEALS,
+  EnvoyDealDef,
+  FACTION_RIVALS,
+  INITIAL_REPUTATION,
+  getDominantFaction,
+} from '@/data/factions';
+import { EnemyArchetypeId } from '@/data/enemies';
 import { AUGMENT_POOL, AugmentDef, SHOP_ECONOMY } from '@/data/augments';
+import { getRealmTier } from '@/data/meta';
 import { WAVE_DEFS } from '@/data/waves';
 import { SoundSynth } from '@/effects/SoundSynth';
+import { getActiveCurseMods, useMetaStore } from './useMetaStore';
 
 export interface MobileActions {
   readonly dash: boolean;
@@ -26,11 +45,37 @@ export interface PlayerStats {
   synergyDamageMultiplier: number;
   critChance: number;
   vampirism: number;
+  /** Orthodox envoy "혈기 봉인" pact blocks vampiric healing for the run. */
+  vampirismBlocked: boolean;
+  /** Outland envoy "비취독비" extends BURN/CHILL durations. */
+  statusDurationMultiplier: number;
+  /** 능파미보 · 반격: Just Dodge resets longest aux skill cooldown. */
+  dodgeSkillReset: number;
+  /** 심안파갑 · 오행: 파갑 일섬 inflicts elemental status on hit. */
+  mindEyeStatusApply: number;
 }
+
+export interface WaveModifiers {
+  enemyAtkMult: number;
+  enemySpeedMult: number;
+  enemyHpMult: number;
+  fogActive: boolean;
+  ambushFaction: FactionId | null;
+}
+
+export const DEFAULT_WAVE_MODS: WaveModifiers = {
+  enemyAtkMult: 1.0,
+  enemySpeedMult: 1.0,
+  enemyHpMult: 1.0,
+  fogActive: false,
+  ambushFaction: null,
+};
 
 export type GamePhase = 'TITLE' | 'COMBAT' | 'TAVERN' | 'VICTORY' | 'DEFEAT';
 
-export const MAX_AUX_SLOTS = 3;
+/** 1 innate weapon skill + 3 free-mix slots across all 4 factions (총 4슬롯). */
+export const MAX_AUX_SLOTS = 4;
+const SHOP_OFFER_COUNT = 4;
 
 /** Sound on/off is remembered per device (phones are often played muted). */
 const MUTE_STORAGE_KEY = 'crimson-blade:muted';
@@ -82,19 +127,40 @@ interface GameStoreState {
   equippedSkills: EquippedSkill[];
   stats: PlayerStats;
 
+  // 4-Faction Reputation & Tavern Envoy Deals (Phase 2)
+  reputation: Record<FactionId, number>;
+  dealsAccepted: Record<FactionId, number>;
+  envoyOffers: EnvoyDealDef[];
+  hasChosenEnvoy: boolean;
+  envoyNotice: string | null;
+  tookDamageLastWave: boolean;
+  /** Active modifiers running in the current combat wave. */
+  waveMods: WaveModifiers;
+  /** Modifiers queued during the current tavern visit, promoted on startNextWave. */
+  nextWaveMods: WaveModifiers;
+
   // Boss HUD tracking
   bossName: string | null;
   bossHp: number;
   bossMaxHp: number;
 
-  // Tavern Shop Offerings
+  // Tavern Shop Offerings (4 free-mix offers across all 4 factions + reroll)
   shopSkills: AuxiliarySkillDef[];
+  rerollCount: number;
+  /** Celebratory notice when a new 문파 융합 초식 unlocks in the tavern. */
+  fusionNotice: string | null;
   augmentChoices: AugmentDef[];
   hasChosenAugment: boolean;
   /** Times each augment id was taken this run (for maxStacks). */
   augmentStacks: Record<string, number>;
   justDodgeBannerTimer: number;
   synergyBannerText: string | null;
+  /** Number of 파갑 일섬 (Mind Eye armor-breaking slashes) landed this run. */
+  armorBreakCount: number;
+  /** Run milestone flags persisted into 무문록 codex when the run ends. */
+  survivedImperialAmbush: boolean;
+  clearedChaosNight: boolean;
+  finalBossId: EnemyArchetypeId | null;
 
   // Actions
   startGameFromTitle: () => void;
@@ -122,9 +188,13 @@ interface GameStoreState {
   ) => void;
   triggerJustDodgeBanner: () => void;
   triggerSynergyBanner: (text: string) => void;
+  incrementArmorBreak: () => void;
+  markWaveDamaged: () => void;
   completeWave: () => void;
   triggerDefeat: () => void;
   buySkill: (skill: AuxiliarySkillDef) => void;
+  rerollShop: () => void;
+  acceptEnvoyDeal: (deal: EnvoyDealDef) => void;
   selectAugment: (aug: AugmentDef) => void;
   meditateHeal: () => void;
   startNextWave: () => void;
@@ -142,9 +212,19 @@ const INITIAL_STATS: PlayerStats = {
   synergyDamageMultiplier: 1.0,
   critChance: 0.1,
   vampirism: 0,
+  vampirismBlocked: false,
+  statusDurationMultiplier: 1.0,
+  dodgeSkillReset: 0,
+  mindEyeStatusApply: 0,
 };
 
-/** The chosen weapon's 보조 무공 kit, in its fixed order. */
+/** Returns the primary weapon's innate 보조 무공 (auto-equipped at ★1 when a run begins). */
+export function innateSkillOf(weaponId: string): AuxiliarySkillDef {
+  const weapon = PRIMARY_WEAPONS[weaponId] ?? PRIMARY_WEAPONS[DEFAULT_PRIMARY_WEAPON];
+  return AUXILIARY_SKILLS.find((a) => a.id === weapon.innateSkillId) ?? AUXILIARY_SKILLS[0];
+}
+
+/** Suggested affinity kit (kept exported for reference / previews). */
 export function weaponKit(weaponId: string): AuxiliarySkillDef[] {
   const weapon = PRIMARY_WEAPONS[weaponId] ?? PRIMARY_WEAPONS[DEFAULT_PRIMARY_WEAPON];
   const kit: AuxiliarySkillDef[] = [];
@@ -155,9 +235,80 @@ export function weaponKit(weaponId: string): AuxiliarySkillDef[] {
   return kit;
 }
 
-/** Each tavern visit offers the whole kit once (an art leaves the counter for this visit when bought). */
-function rollShopSkills(weaponId: string): AuxiliarySkillDef[] {
-  return weaponKit(weaponId);
+function initialEquippedFor(weaponId: string): EquippedSkill[] {
+  const innate = innateSkillOf(weaponId);
+  return [{ skillId: innate.id, star: 1, count: 1 }];
+}
+
+function pickRandom<T>(arr: T[]): T {
+  const idx = Math.floor(Math.random() * arr.length);
+  return arr.splice(idx, 1)[0];
+}
+
+/**
+ * Rolls up to 4 skills across all 4 factions for the tavern counter:
+ * - When all 4 slots are occupied, offers only equipped non-maxed skills so synthesis never stalls.
+ * - Otherwise guarantees a healthy mix: 1~2 owned non-maxed upgrades + at least 1 unowned fusion partner
+ *   (when available) + random skills from the remaining pool.
+ */
+function rollShopSkills(equipped: readonly EquippedSkill[]): AuxiliarySkillDef[] {
+  const ownedMap = new Map<string, EquippedSkill>();
+  for (const eq of equipped) ownedMap.set(eq.skillId, eq);
+
+  const ownedUpgradable = AUXILIARY_SKILLS.filter((s) => {
+    const eq = ownedMap.get(s.id);
+    return eq !== undefined && eq.star < 3;
+  });
+
+  if (equipped.length >= MAX_AUX_SLOTS) {
+    // Slots full: show all owned non-maxed skills so the player can always synthesize to ★2/★3
+    const pool = [...ownedUpgradable];
+    const out: AuxiliarySkillDef[] = [];
+    while (out.length < SHOP_OFFER_COUNT && pool.length > 0) {
+      out.push(pickRandom(pool));
+    }
+    return out;
+  }
+
+  const chosen: AuxiliarySkillDef[] = [];
+  const chosenIds = new Set<string>();
+  const add = (def: AuxiliarySkillDef) => {
+    if (chosenIds.has(def.id)) return;
+    chosenIds.add(def.id);
+    chosen.push(def);
+  };
+
+  // 1. Seed 1~2 owned non-maxed skills (helps reach ★2 fusions & ★3 evolutions reliably)
+  const ownedPool = [...ownedUpgradable];
+  const ownedQuota = Math.min(ownedPool.length, equipped.length >= 2 ? 2 : 1);
+  for (let i = 0; i < ownedQuota; i++) {
+    add(pickRandom(ownedPool));
+  }
+
+  // 2. Seed 1 unowned fusion partner of an already-equipped skill (teaches & tempts 문파 융합!)
+  const unownedFusionPartners = AUXILIARY_SKILLS.filter((s) => {
+    if (ownedMap.has(s.id) || chosenIds.has(s.id)) return false;
+    return SECT_FUSIONS.some(
+      (f) =>
+        (f.skillA === s.id && ownedMap.has(f.skillB)) ||
+        (f.skillB === s.id && ownedMap.has(f.skillA))
+    );
+  });
+  if (unownedFusionPartners.length > 0 && chosen.length < SHOP_OFFER_COUNT) {
+    add(pickRandom(unownedFusionPartners));
+  }
+
+  // 3. Fill remaining slots from all non-maxed skills
+  const restPool = AUXILIARY_SKILLS.filter((s) => {
+    if (chosenIds.has(s.id)) return false;
+    const eq = ownedMap.get(s.id);
+    return !eq || eq.star < 3;
+  });
+  while (chosen.length < SHOP_OFFER_COUNT && restPool.length > 0) {
+    add(pickRandom(restPool));
+  }
+
+  return chosen;
 }
 
 /** Tavern price for a base cost at the given chapter (prices grow each chapter). */
@@ -172,6 +323,33 @@ export function skillPrice(skill: AuxiliarySkillDef, owned: number, wave: number
   return shopPrice(skill.cost * step, wave);
 }
 
+/** Tavern reroll price (scales gently per reroll in the same visit + chapter; 일류+ gets 1st reroll free). */
+export function rerollPrice(rerollCount: number, wave: number): number {
+  const tier = getRealmTier(useMetaStore.getState().realmLevel);
+  if (rerollCount === 0 && tier.freeFirstReroll) return 0;
+  return shopPrice(SHOP_ECONOMY.rerollCost + rerollCount * 6, wave);
+}
+
+/**
+ * Determines the Wave 12 Final Boss based on 4-faction reputation & Imperial deals:
+ * - 황실 밀약 2회 이상 또는 황실 편향 → 금의위 총통 (토사구팽 루트)
+ * - 혈천교 편향 → 구파일방 대장로 · 검선 (정파 심판 루트)
+ * - 기본 / 정파 편향 → 혈교 교주 · 천마혈존
+ */
+export function resolveFinalBossForRun(
+  reputation: Record<FactionId, number>,
+  dealsAccepted: Record<FactionId, number>
+): EnemyArchetypeId {
+  const dominant = getDominantFaction(reputation);
+  if ((dealsAccepted.IMPERIAL ?? 0) >= 2 || dominant === 'IMPERIAL') {
+    return 'BOSS_IMPERIAL_CHIEF';
+  }
+  if (dominant === 'BLOOD_SECT') {
+    return 'BOSS_SWORD_SAINT';
+  }
+  return 'BOSS_BLOOD_LORD';
+}
+
 /** Offers 3 augments, skipping ones already taken maxStacks times this run. */
 function rollAugmentChoices(stacks: Record<string, number> = {}): AugmentDef[] {
   const pool = AUGMENT_POOL.filter((a) => (stacks[a.id] ?? 0) < a.maxStacks);
@@ -183,6 +361,30 @@ function rollAugmentChoices(stacks: Record<string, number> = {}): AugmentDef[] {
   }
   return result;
 }
+
+/** Picks 2 random envoys from 2 distinct factions for the post-wave tavern. */
+function rollEnvoyOffers(count = 2): EnvoyDealDef[] {
+  const factions: FactionId[] = ['ORTHODOX', 'BLOOD_SECT', 'OUTLAND', 'IMPERIAL'];
+  const picked: EnvoyDealDef[] = [];
+  for (let i = 0; i < count && factions.length > 0; i++) {
+    const fIdx = Math.floor(Math.random() * factions.length);
+    const faction = factions.splice(fIdx, 1)[0];
+    const deals = ENVOY_DEALS.filter((d) => d.faction === faction);
+    if (deals.length > 0) {
+      picked.push(deals[Math.floor(Math.random() * deals.length)]);
+    }
+  }
+  return picked;
+}
+
+function initialReputationFor(weaponId: string): Record<FactionId, number> {
+  const rep: Record<FactionId, number> = { ...INITIAL_REPUTATION };
+  const innate = innateSkillOf(weaponId);
+  rep[innate.faction] += 1;
+  return rep;
+}
+
+const initialEquipped = initialEquippedFor(DEFAULT_PRIMARY_WEAPON);
 
 export const useGameStore = create<GameStoreState>((set, get) => ({
   phase: 'TITLE',
@@ -205,39 +407,50 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   pendingMobileOverdrive: false,
 
   primaryWeaponId: DEFAULT_PRIMARY_WEAPON,
-  equippedSkills: [],
+  equippedSkills: initialEquipped,
   stats: { ...INITIAL_STATS },
+
+  reputation: initialReputationFor(DEFAULT_PRIMARY_WEAPON),
+  dealsAccepted: { ...INITIAL_REPUTATION },
+  envoyOffers: [],
+  hasChosenEnvoy: true,
+  envoyNotice: null,
+  tookDamageLastWave: false,
+  waveMods: { ...DEFAULT_WAVE_MODS },
+  nextWaveMods: { ...DEFAULT_WAVE_MODS },
 
   bossName: null,
   bossHp: 0,
   bossMaxHp: 1,
 
-  shopSkills: rollShopSkills(DEFAULT_PRIMARY_WEAPON),
+  shopSkills: rollShopSkills(initialEquipped),
+  rerollCount: 0,
+  fusionNotice: null,
   augmentChoices: rollAugmentChoices(),
   hasChosenAugment: false,
   augmentStacks: {},
   justDodgeBannerTimer: 0,
   synergyBannerText: null,
+  armorBreakCount: 0,
+  survivedImperialAmbush: false,
+  clearedChaosNight: false,
+  finalBossId: null,
 
   startGameFromTitle: () => {
     SoundSynth.playSlash();
-    // The run opens in the tavern with no martial arts: the player buys their first ones before chapter 1.
-    set({
-      phase: 'TAVERN',
-      paused: false,
-      currentWave: 0,
-      waveTimeRemaining: WAVE_DEFS[0].duration,
-      equippedSkills: [],
-      shopSkills: rollShopSkills(get().primaryWeaponId),
-      hasChosenAugment: true, // no free augment before the first fight
-    });
+    get().restartGame();
   },
 
   setPrimaryWeapon: (weaponId: string) => {
-    // the weapon decides the whole 보조 무공 kit, so it is chosen once, on the title screen, for the run
     if (get().phase !== 'TITLE') return;
     if (PRIMARY_WEAPONS[weaponId]) {
-      set({ primaryWeaponId: weaponId, shopSkills: rollShopSkills(weaponId) });
+      const startEquipped = initialEquippedFor(weaponId);
+      set({
+        primaryWeaponId: weaponId,
+        equippedSkills: startEquipped,
+        reputation: initialReputationFor(weaponId),
+        shopSkills: rollShopSkills(startEquipped),
+      });
     }
   },
 
@@ -302,22 +515,84 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({ synergyBannerText: text });
   },
 
+  incrementArmorBreak: () => {
+    set((s) => ({ armorBreakCount: s.armorBreakCount + 1 }));
+  },
+
+  markWaveDamaged: () => {
+    if (!get().tookDamageLastWave) {
+      set({ tookDamageLastWave: true });
+    }
+  },
+
   completeWave: () => {
-    const { currentWave } = get();
+    const state = get();
+    const { currentWave, equippedSkills, augmentStacks } = state;
+    const survivedImperialAmbush =
+      state.survivedImperialAmbush || state.waveMods.ambushFaction === 'IMPERIAL';
+    const clearedChaosNight =
+      state.clearedChaosNight || currentWave === 7 || currentWave === 9;
+
     if (currentWave >= WAVE_DEFS.length) {
-      set({ phase: 'VICTORY', bossName: null });
+      const defeatedFinalBossId =
+        state.finalBossId ?? resolveFinalBossForRun(state.reputation, state.dealsAccepted);
+      useMetaStore.getState().recordRunEnd({
+        wave: currentWave,
+        kills: state.kills,
+        victory: true,
+        equippedSkillIds: equippedSkills.map((e) => e.skillId),
+        activeFusionIds: getActiveFusions(equippedSkills).map((f) => f.id),
+        armorBreakCount: state.armorBreakCount,
+        defeatedFinalBossId,
+        survivedImperialAmbush,
+        clearedChaosNight,
+      });
+      set({
+        phase: 'VICTORY',
+        bossName: null,
+        survivedImperialAmbush,
+        clearedChaosNight,
+        finalBossId: defeatedFinalBossId,
+      });
       return;
     }
+
+    if (currentWave === 6) {
+      useMetaStore.getState().recordBossDefeat('BOSS_LEFT_GUARD');
+    }
+
+    const tier = getRealmTier(useMetaStore.getState().realmLevel);
+    const envoyCount = Math.min(3, 2 + tier.extraEnvoyOffer);
     set({
       phase: 'TAVERN',
       bossName: null,
-      shopSkills: rollShopSkills(get().primaryWeaponId),
-      augmentChoices: rollAugmentChoices(get().augmentStacks),
+      survivedImperialAmbush,
+      clearedChaosNight,
+      shopSkills: rollShopSkills(equippedSkills),
+      rerollCount: 0,
+      fusionNotice: null,
+      envoyOffers: rollEnvoyOffers(envoyCount),
+      hasChosenEnvoy: false,
+      envoyNotice: null,
+      nextWaveMods: { ...DEFAULT_WAVE_MODS },
+      augmentChoices: rollAugmentChoices(augmentStacks),
       hasChosenAugment: false,
     });
   },
 
   triggerDefeat: () => {
+    const state = get();
+    useMetaStore.getState().recordRunEnd({
+      wave: state.currentWave,
+      kills: state.kills,
+      victory: false,
+      equippedSkillIds: state.equippedSkills.map((e) => e.skillId),
+      activeFusionIds: getActiveFusions(state.equippedSkills).map((f) => f.id),
+      armorBreakCount: state.armorBreakCount,
+      defeatedFinalBossId: null,
+      survivedImperialAmbush: state.survivedImperialAmbush,
+      clearedChaosNight: state.clearedChaosNight,
+    });
     set({ phase: 'DEFEAT', paused: false });
   },
 
@@ -338,7 +613,6 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   buySkill: (skill: AuxiliarySkillDef) => {
     const state = get();
-    // only the weapon's own kit is taught, each art once per visit
     if (!state.shopSkills.some((s) => s.id === skill.id)) return;
     const existingIdx = state.equippedSkills.findIndex((s) => s.skillId === skill.id);
     const owned = existingIdx >= 0 ? state.equippedSkills[existingIdx].count : 0;
@@ -349,6 +623,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return;
     }
 
+    const prevFusionMask = computeFusionMask(state.equippedSkills);
     const updated = [...state.equippedSkills];
     if (existingIdx >= 0) {
       const item = { ...updated[existingIdx] };
@@ -364,11 +639,167 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       updated.push({ skillId: skill.id, star: 1, count: 1 });
     }
 
-    SoundSynth.playCoin();
+    const meta = useMetaStore.getState();
+    meta.recordSkillDiscovery(skill.id);
+
+    const nextFusionMask = computeFusionMask(updated);
+    const newlyUnlockedBit = nextFusionMask & ~prevFusionMask;
+    let fusionNotice = state.fusionNotice;
+    if (newlyUnlockedBit !== 0) {
+      const unlocked = SECT_FUSIONS.find((f) => (newlyUnlockedBit & f.bit) !== 0);
+      if (unlocked) {
+        meta.recordFusionDiscovery(unlocked.id);
+        fusionNotice = `문파 융합 개방 · ${unlocked.name} (${unlocked.hanja})!`;
+        SoundSynth.playSynergy();
+      } else {
+        SoundSynth.playCoin();
+      }
+    } else {
+      SoundSynth.playCoin();
+    }
+
+    const nextRep = { ...state.reputation };
+    nextRep[skill.faction] = (nextRep[skill.faction] ?? 0) + 1;
+
     set({
       coins: state.coins - price,
       equippedSkills: updated,
+      reputation: nextRep,
       shopSkills: state.shopSkills.filter((s) => s.id !== skill.id),
+      fusionNotice,
+    });
+  },
+
+  rerollShop: () => {
+    const state = get();
+    const cost = rerollPrice(state.rerollCount, state.currentWave);
+    if (state.coins < cost) return;
+    SoundSynth.playCoin();
+    set({
+      coins: state.coins - cost,
+      rerollCount: state.rerollCount + 1,
+      shopSkills: rollShopSkills(state.equippedSkills),
+    });
+  },
+
+  acceptEnvoyDeal: (deal: EnvoyDealDef) => {
+    const state = get();
+    if (state.hasChosenEnvoy) return;
+
+    const newStats = { ...state.stats };
+    let newCoins = state.coins;
+    let newMaxHp = state.maxHp;
+    let newHp = state.hp;
+    const prevFusionMask = computeFusionMask(state.equippedSkills);
+    const updatedSkills = state.equippedSkills.map((eq) => ({ ...eq }));
+    const nextMods = { ...state.nextWaveMods };
+
+    const r = deal.reward;
+    if (r.coins) newCoins += r.coins;
+    if (r.attackMult) newStats.attackMultiplier += r.attackMult;
+    if (r.attackSpeedMult) newStats.attackSpeedMultiplier += r.attackSpeedMult;
+    if (r.moveSpeedMult) newStats.moveSpeedMultiplier += r.moveSpeedMult;
+    if (r.maxHpBonus) {
+      newStats.maxHpBonus += r.maxHpBonus;
+      newMaxHp += r.maxHpBonus;
+      newHp = Math.min(newMaxHp, newHp + r.maxHpBonus);
+    }
+    if (r.dashCdr) newStats.dashCooldownReduction = Math.min(0.45, newStats.dashCooldownReduction + r.dashCdr);
+    if (r.synergyMult) newStats.synergyDamageMultiplier += r.synergyMult;
+    if (r.critChance) newStats.critChance += r.critChance;
+    if (r.vampirism && !newStats.vampirismBlocked) newStats.vampirism += r.vampirism;
+    if (r.statusDurationMult) newStats.statusDurationMultiplier += r.statusDurationMult;
+
+    let extraRewardNote = '';
+    if (r.instantMaxStar) {
+      const candidates = updatedSkills.filter((eq) => eq.star < 3);
+      if (candidates.length > 0) {
+        const target = candidates[Math.floor(Math.random() * candidates.length)];
+        target.star = 3;
+        target.count = 4;
+        const def = AUXILIARY_SKILLS.find((a) => a.id === target.skillId);
+        extraRewardNote = ` · ${def?.name ?? target.skillId} ★3 승급!`;
+      } else {
+        newCoins += 65;
+        extraRewardNote = ' · 엽전 +65냥 대체 지급';
+      }
+    } else if (r.upgradeRandomOwnedStar) {
+      const candidates = updatedSkills.filter((eq) => eq.star < 3);
+      if (candidates.length > 0) {
+        const target = candidates[Math.floor(Math.random() * candidates.length)];
+        target.count = Math.min(4, target.count + 1);
+        target.star = target.count >= 4 ? 3 : target.count >= 2 ? 2 : 1;
+        const def = AUXILIARY_SKILLS.find((a) => a.id === target.skillId);
+        extraRewardNote = ` · ${def?.name ?? target.skillId} ★${target.star} 수련!`;
+      } else {
+        newCoins += 35;
+        extraRewardNote = ' · 엽전 +35냥';
+      }
+    }
+
+    // Apply Risks
+    const k = deal.risk;
+    if (k.blockVampirism) {
+      newStats.vampirismBlocked = true;
+      newStats.vampirism = 0;
+    }
+    if (k.critPenalty) {
+      newStats.critChance = Math.max(0.02, newStats.critChance - k.critPenalty);
+    }
+    if (k.maxHpRatioPenalty) {
+      const loss = Math.max(15, Math.round(newMaxHp * k.maxHpRatioPenalty));
+      newMaxHp = Math.max(60, newMaxHp - loss);
+      newHp = Math.min(newHp, newMaxHp);
+    }
+    if (k.nextWaveEnemyAtkMult) {
+      nextMods.enemyAtkMult = Math.max(nextMods.enemyAtkMult, k.nextWaveEnemyAtkMult);
+    }
+    if (k.nextWaveEnemySpeedMult) {
+      nextMods.enemySpeedMult = Math.max(nextMods.enemySpeedMult, k.nextWaveEnemySpeedMult);
+    }
+    if (k.nextWaveEnemyHpMult) {
+      nextMods.enemyHpMult = Math.max(nextMods.enemyHpMult, k.nextWaveEnemyHpMult);
+    }
+    if (k.nextWaveFog) {
+      nextMods.fogActive = true;
+    }
+    if (k.nextWaveAmbush) {
+      nextMods.ambushFaction = k.nextWaveAmbush;
+    }
+
+    const nextRep = { ...state.reputation };
+    nextRep[deal.faction] = (nextRep[deal.faction] ?? 0) + 2;
+
+    const nextDeals = { ...state.dealsAccepted };
+    nextDeals[deal.faction] = (nextDeals[deal.faction] ?? 0) + 1;
+    // Accepting 2+ deals from any faction triggers rival faction assassin ambush in the next wave!
+    if (nextDeals[deal.faction] >= 2 && !nextMods.ambushFaction) {
+      nextMods.ambushFaction = FACTION_RIVALS[deal.faction];
+    }
+
+    const nextFusionMask = computeFusionMask(updatedSkills);
+    const newlyUnlockedBit = nextFusionMask & ~prevFusionMask;
+    let fusionNotice = state.fusionNotice;
+    if (newlyUnlockedBit !== 0) {
+      const unlocked = SECT_FUSIONS.find((f) => (newlyUnlockedBit & f.bit) !== 0);
+      if (unlocked) {
+        fusionNotice = `문파 융합 개방 · ${unlocked.name} (${unlocked.hanja})!`;
+      }
+    }
+
+    SoundSynth.playSynergy();
+    set({
+      coins: newCoins,
+      maxHp: newMaxHp,
+      hp: newHp,
+      stats: newStats,
+      equippedSkills: updatedSkills,
+      reputation: nextRep,
+      dealsAccepted: nextDeals,
+      nextWaveMods: nextMods,
+      hasChosenEnvoy: true,
+      fusionNotice,
+      envoyNotice: `${deal.envoyTitle}와 「${deal.dealName}」 밀약 체결${extraRewardNote}`,
     });
   },
 
@@ -379,7 +810,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (taken >= aug.maxStacks) return;
 
     const newStats = { ...state.stats };
-    newStats[aug.statKey] += aug.value;
+    if (aug.statKey === 'vampirism' && newStats.vampirismBlocked) {
+      // 혈기 봉인 상태: 흡혈 수치 증가 차단
+    } else {
+      newStats[aug.statKey] += aug.value;
+    }
 
     let newMaxHp = state.maxHp;
     let newHp = state.hp;
@@ -413,38 +848,82 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const state = get();
     const nextWave = Math.min(WAVE_DEFS.length, state.currentWave + 1);
     const waveDef = WAVE_DEFS[nextWave - 1];
+    const curseMods = getActiveCurseMods(useMetaStore.getState().activeCurses);
+    const finalBossId =
+      nextWave === WAVE_DEFS.length
+        ? resolveFinalBossForRun(state.reputation, state.dealsAccepted)
+        : state.finalBossId;
     set({
       phase: 'COMBAT',
       paused: false,
       currentWave: nextWave,
       waveTimeRemaining: waveDef.duration,
       bossName: null,
+      fusionNotice: null,
+      envoyNotice: null,
+      tookDamageLastWave: false,
+      finalBossId,
+      waveMods: {
+        enemyAtkMult: state.nextWaveMods.enemyAtkMult * curseMods.enemyAtkMult,
+        enemySpeedMult: state.nextWaveMods.enemySpeedMult * curseMods.enemySpeedMult,
+        enemyHpMult: state.nextWaveMods.enemyHpMult * curseMods.enemyHpMult,
+        fogActive: state.nextWaveMods.fogActive,
+        ambushFaction: state.nextWaveMods.ambushFaction,
+      },
+      nextWaveMods: { ...DEFAULT_WAVE_MODS },
     });
   },
 
   restartGame: () => {
+    const weaponId = get().primaryWeaponId;
+    const startEquipped = initialEquippedFor(weaponId);
+    const meta = useMetaStore.getState();
+    const tier = getRealmTier(meta.realmLevel);
+    const curseMods = getActiveCurseMods(meta.activeCurses);
+    meta.clearLastRunReward();
+    meta.recordSkillDiscovery(startEquipped[0].skillId);
+    const baseHp = 150 + tier.maxHpBonus;
     set({
       phase: 'TAVERN',
       paused: false,
       currentWave: 0,
       waveTimeRemaining: WAVE_DEFS[0].duration,
-      hp: 150,
-      maxHp: 150,
+      hp: baseHp,
+      maxHp: baseHp,
       qi: 50,
       maxQi: 100,
       overdriveActive: false,
       dashCooldownRatio: 0,
-      coins: 45,
+      coins: 45 + tier.startingCoinsBonus,
       kills: 0,
-      equippedSkills: [],
-      stats: { ...INITIAL_STATS },
+      equippedSkills: startEquipped,
+      stats: {
+        ...INITIAL_STATS,
+        attackMultiplier: 1.0 + tier.attackBonus,
+        maxHpBonus: tier.maxHpBonus,
+        vampirismBlocked: curseMods.blockVampirism,
+      },
+      reputation: initialReputationFor(weaponId),
+      dealsAccepted: { ...INITIAL_REPUTATION },
+      envoyOffers: [],
+      hasChosenEnvoy: true,
+      envoyNotice: null,
+      tookDamageLastWave: false,
+      waveMods: { ...DEFAULT_WAVE_MODS },
+      nextWaveMods: { ...DEFAULT_WAVE_MODS },
       bossName: null,
       bossHp: 0,
       bossMaxHp: 1,
       hasChosenAugment: true, // opening tavern has no free augment
       augmentStacks: {},
       augmentChoices: rollAugmentChoices(),
-      shopSkills: rollShopSkills(get().primaryWeaponId),
+      shopSkills: rollShopSkills(startEquipped),
+      rerollCount: 0,
+      fusionNotice: null,
+      armorBreakCount: 0,
+      survivedImperialAmbush: false,
+      clearedChaosNight: false,
+      finalBossId: null,
     });
   },
 
