@@ -1,44 +1,83 @@
+import { EnemyArchetypeId } from '@/data/enemies';
+import { FactionId } from '@/data/martialArts';
 import { BOSS_DEATH_GRACE, WAVE_DEFS, WaveDef } from '@/data/waves';
 import { EnemyAI, EnemyInstance } from './EnemyAI';
 import { PlayerController } from './PlayerController';
 
+const AMBUSH_BANNER: Record<FactionId, string> = {
+  IMPERIAL: '【 금의위 난입 】 황실 암살조가 토사구팽을 위해 배후를 노립니다!',
+  ORTHODOX: '【 정파 토벌대 난입 】 구파일방의 정예가 이단아를 심판하려 합니다!',
+  BLOOD_SECT: '【 혈천교 숙청조 난입 】 마교의 피빛 자객들이 들이닥칩니다!',
+  OUTLAND: '【 새외 습격대 난입 】 북해·남만의 이방인들이 비급을 노립니다!',
+};
+
+const AMBUSH_COLOR: Record<FactionId, number> = {
+  IMPERIAL: 0x6b3fa0,
+  ORTHODOX: 0xb8860b,
+  BLOOD_SECT: 0xb81d13,
+  OUTLAND: 0x256347,
+};
+
 /**
  * 1~12 Wave Arena Perimeter Cluster Spawner.
- * Handles wave countdown, boss spawns (Wave 6 & Wave 12), and perimeter enemy encirclement.
+ * Handles wave countdown, boss spawns (Wave 6 & Wave 12 + branching),
+ * hostile faction assassin ambushes, and '혼전의 밤' (3-way faction skirmishes on Wave 7 & 9).
  */
 export class WaveSpawner {
   public currentWaveDef: WaveDef = WAVE_DEFS[0];
   public timeRemaining = 25;
   private spawnTimer = 0;
   public activeBoss: EnemyInstance | null = null;
+  /** Active boss archetype id for this wave (supports Phase 4 final boss branching). */
+  public activeBossId: EnemyArchetypeId | undefined = undefined;
   /** Time since the boss fell (boss waves hold the clear for BOSS_DEATH_GRACE). */
   private bossDownTime = 0;
+  /** Event wave flag: Wave 7 & Wave 9 spawn opposing 구파일방(1) vs 혈천교(2) squads! */
+  public isChaosNight = false;
+  private chaosClusterToggle = false;
+  /** Scheduled hostile faction assassin ambush for this wave. */
+  private pendingAmbushFaction: FactionId | null = null;
+  private ambushTimer = -1;
 
   public startWave(
     waveNumber: number,
     enemyAI: EnemyAI,
     player: PlayerController,
     arenaWidth: number,
-    arenaHeight: number
+    arenaHeight: number,
+    ambushFaction: FactionId | null = null,
+    onWaveEvent?: (bannerText: string) => void,
+    bossOverrideId?: EnemyArchetypeId
   ): void {
     const idx = Math.max(0, Math.min(WAVE_DEFS.length - 1, waveNumber - 1));
     this.currentWaveDef = WAVE_DEFS[idx];
     this.timeRemaining = this.currentWaveDef.duration;
     this.spawnTimer = 0.25;
     this.activeBoss = null;
+    this.activeBossId = bossOverrideId ?? this.currentWaveDef.bossId;
     this.bossDownTime = 0;
+    this.isChaosNight = waveNumber === 7 || waveNumber === 9;
+    this.chaosClusterToggle = false;
+    this.pendingAmbushFaction = ambushFaction;
+    this.ambushTimer = ambushFaction ? 7.5 : -1;
 
     enemyAI.clearAll();
 
-    // Initial skirmish ring
-    this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, 4);
+    // Initial skirmish ring (two opposing groups on 혼전의 밤!)
+    if (this.isChaosNight) {
+      this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, 3, 1);
+      this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, 3, 2);
+      onWaveEvent?.('【 혼전의 밤 】 구파일방과 혈천교가 맞붙었습니다 — 어부지리를 노리십시오!');
+    } else {
+      this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, 4, 0);
+    }
 
     // Spawn Boss if wave has one
-    if (this.currentWaveDef.bossId) {
+    if (this.activeBossId) {
       const bossX = Math.max(120, Math.min(arenaWidth - 120, player.x + 380));
       const bossY = Math.max(120, Math.min(arenaHeight - 120, player.y - 220));
       this.activeBoss = enemyAI.spawn(
-        this.currentWaveDef.bossId,
+        this.activeBossId,
         bossX,
         bossY,
         this.currentWaveDef.hpMultiplier
@@ -56,19 +95,36 @@ export class WaveSpawner {
     enemyAI: EnemyAI,
     player: PlayerController,
     arenaWidth: number,
-    arenaHeight: number
+    arenaHeight: number,
+    onWaveEvent?: (bannerText: string) => void
   ): boolean {
     this.timeRemaining -= dt;
     this.spawnTimer -= dt;
 
+    // Hostile faction assassin ambush mid-wave
+    if (this.pendingAmbushFaction && this.ambushTimer > 0) {
+      this.ambushTimer -= dt;
+      if (this.ambushTimer <= 0) {
+        const faction = this.pendingAmbushFaction;
+        this.pendingAmbushFaction = null;
+        this.spawnAmbushSquad(faction, enemyAI, player, arenaWidth, arenaHeight);
+        onWaveEvent?.(AMBUSH_BANNER[faction]);
+      }
+    }
+
     if (this.spawnTimer <= 0 && this.timeRemaining > 2.0) {
       this.spawnTimer = this.currentWaveDef.spawnInterval;
       const clusterSize = 2 + Math.floor(this.currentWaveDef.wave * 0.45);
-      this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, clusterSize);
+      let tag: 0 | 1 | 2 = 0;
+      if (this.isChaosNight) {
+        this.chaosClusterToggle = !this.chaosClusterToggle;
+        tag = this.chaosClusterToggle ? 1 : 2;
+      }
+      this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, clusterSize, tag);
     }
 
     // Boss wave: once the boss falls, stop reinforcements and move to the mop-up phase
-    if (this.currentWaveDef.bossId) {
+    if (this.activeBossId) {
       const bossDown = !this.activeBoss || !this.activeBoss.active;
       if (!bossDown) return false;
       if (this.timeRemaining > 0) this.timeRemaining = 0;
@@ -79,12 +135,46 @@ export class WaveSpawner {
     return this.timeRemaining <= 0 && enemyAI.activeCount === 0;
   }
 
+  private spawnAmbushSquad(
+    faction: FactionId,
+    enemyAI: EnemyAI,
+    player: PlayerController,
+    arenaWidth: number,
+    arenaHeight: number
+  ): void {
+    const color = AMBUSH_COLOR[faction];
+    const squad: EnemyArchetypeId[] =
+      faction === 'ORTHODOX'
+        ? ['ENM_SHIELD', 'ENM_ASSASSIN', 'ENM_MAGE']
+        : faction === 'OUTLAND'
+          ? ['ENM_ARCHER', 'ENM_ARCHER', 'ENM_ASSASSIN']
+          : ['ENM_ASSASSIN', 'ENM_ASSASSIN', 'ENM_SHIELD'];
+    const baseAngle = Math.random() * Math.PI * 2;
+    for (let i = 0; i < squad.length; i++) {
+      const angle = baseAngle + (i * Math.PI * 2) / squad.length;
+      const dist = 340;
+      const x = Math.max(72, Math.min(arenaWidth - 72, player.x + Math.cos(angle) * dist));
+      const y = Math.max(72, Math.min(arenaHeight - 72, player.y + Math.sin(angle) * dist));
+      enemyAI.spawn(
+        squad[i],
+        x,
+        y,
+        this.currentWaveDef.hpMultiplier * 1.45,
+        0,
+        true,
+        color,
+        15
+      );
+    }
+  }
+
   private spawnCluster(
     enemyAI: EnemyAI,
     player: PlayerController,
     arenaWidth: number,
     arenaHeight: number,
-    count: number
+    count: number,
+    factionTag: 0 | 1 | 2
   ): void {
     const pool = this.currentWaveDef.enemyPool;
     const baseAngle = Math.random() * Math.PI * 2;
@@ -98,7 +188,7 @@ export class WaveSpawner {
       const x = Math.max(64, Math.min(arenaWidth - 64, player.x + Math.cos(angle) * dist));
       const y = Math.max(64, Math.min(arenaHeight - 64, player.y + Math.sin(angle) * dist));
 
-      enemyAI.spawn(enemyId, x, y, this.currentWaveDef.hpMultiplier);
+      enemyAI.spawn(enemyId, x, y, this.currentWaveDef.hpMultiplier, factionTag);
     }
   }
 }

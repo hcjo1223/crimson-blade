@@ -33,6 +33,16 @@ export interface EnemyInstance {
   knockVy: number;
   /** 경직: no movement and attack timers pause while > 0 (short, from melee hits). */
   staggerTimer: number;
+  /** 혼전의 밤 삼파전 진영 태그: 0=일반, 1=구파일방(금), 2=혈천교(주홍). 서로 적대! */
+  factionTag: 0 | 1 | 2;
+  /** Cooldown between faction-vs-faction skirmish hits (Zero-GC). */
+  skirmishCd: number;
+  /** True when spawned as a hostile faction elite assassin ambush. */
+  isEliteAmbush: boolean;
+  /** Accent ring color for elite ambushers. */
+  ambushColor: number;
+  /** Extra coins dropped on death (e.g., elite ambushers). */
+  bonusCoins: number;
 }
 
 export interface EnemyProjectile {
@@ -114,6 +124,11 @@ export class EnemyAI {
         knockVx: 0,
         knockVy: 0,
         staggerTimer: 0,
+        factionTag: 0,
+        skirmishCd: 0,
+        isEliteAmbush: false,
+        ambushColor: 0,
+        bonusCoins: 0,
       });
     }
 
@@ -163,7 +178,11 @@ export class EnemyAI {
     enemyId: EnemyArchetypeId,
     x: number,
     y: number,
-    hpMultiplier = 1.0
+    hpMultiplier = 1.0,
+    factionTag: 0 | 1 | 2 = 0,
+    isEliteAmbush = false,
+    ambushColor = 0,
+    bonusCoins = 0
   ): EnemyInstance | null {
     const def = ENEMY_DEFS[enemyId] || ENEMY_DEFS.ENM_THUG;
     for (let i = 0; i < this.maxEnemies; i++) {
@@ -190,6 +209,11 @@ export class EnemyAI {
       e.knockVx = 0;
       e.knockVy = 0;
       e.staggerTimer = 0;
+      e.factionTag = factionTag;
+      e.skirmishCd = 0;
+      e.isEliteAmbush = isEliteAmbush;
+      e.ambushColor = ambushColor;
+      e.bonusCoins = bonusCoins;
       this.activeCount++;
       return e;
     }
@@ -347,8 +371,57 @@ export class EnemyAI {
         }
       }
 
+      if (e.skirmishCd > 0) e.skirmishCd -= dt;
+
       switch (e.state) {
         case 'CHASE': {
+          // 혼전의 밤 (3-way faction skirmish): 구파일방(1) vs 혈천교(2) fight each other when closer than hero!
+          if (e.factionTag !== 0 && !e.def.isBoss && !e.def.isBomber) {
+            const nearCount = grid.queryRadius(e.x, e.y, 260);
+            let rival: EnemyInstance | null = null;
+            let bestDistSq = dist * dist * 0.92;
+            for (let q = 0; q < nearCount; q++) {
+              const cand = this.pool[grid.queryResult[q]];
+              if (!cand.active || cand.index === i || cand.factionTag === 0 || cand.factionTag === e.factionTag) {
+                continue;
+              }
+              const rx = cand.x - e.x;
+              const ry = cand.y - e.y;
+              const dSq = rx * rx + ry * ry;
+              if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                rival = cand;
+              }
+            }
+            if (rival) {
+              const rx = rival.x - e.x;
+              const ry = rival.y - e.y;
+              const rDist = Math.sqrt(bestDistSq);
+              e.facingAngle = Math.atan2(ry, rx);
+              const engageDist = Math.min(90, e.def.attackRange) + rival.def.radius;
+              if (rDist <= engageDist) {
+                if (e.skirmishCd <= 0) {
+                  e.skirmishCd = 0.75;
+                  rival.hp -= Math.round(e.def.damage * 1.15);
+                  rival.hitFlashTimer = 0.12;
+                  if (rDist > 0.01) {
+                    rival.knockVx = (rx / rDist) * 140;
+                    rival.knockVy = (ry / rDist) * 140;
+                  }
+                  if (rival.hp <= 0) {
+                    rival.active = false;
+                    onEnemyKilled(rival);
+                  }
+                }
+              } else if (rDist > 0.001) {
+                const moveSpeed = e.def.speed * speedMod;
+                e.x += (rx / rDist) * moveSpeed * dt;
+                e.y += (ry / rDist) * moveSpeed * dt;
+              }
+              break;
+            }
+          }
+
           e.facingAngle = angleToPlayer;
 
           // Ranged Archer / Mage keep safe distance if too close

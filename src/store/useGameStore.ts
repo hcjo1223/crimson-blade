@@ -44,6 +44,10 @@ export interface PlayerStats {
   vampirismBlocked: boolean;
   /** Outland envoy "비취독비" extends BURN/CHILL durations. */
   statusDurationMultiplier: number;
+  /** 능파미보 · 반격: Just Dodge resets longest aux skill cooldown. */
+  dodgeSkillReset: number;
+  /** 심안파갑 · 오행: 파갑 일섬 inflicts elemental status on hit. */
+  mindEyeStatusApply: number;
 }
 
 export interface WaveModifiers {
@@ -146,6 +150,8 @@ interface GameStoreState {
   augmentStacks: Record<string, number>;
   justDodgeBannerTimer: number;
   synergyBannerText: string | null;
+  /** Number of 파갑 일섬 (Mind Eye armor-breaking slashes) landed this run. */
+  armorBreakCount: number;
 
   // Actions
   startGameFromTitle: () => void;
@@ -173,6 +179,7 @@ interface GameStoreState {
   ) => void;
   triggerJustDodgeBanner: () => void;
   triggerSynergyBanner: (text: string) => void;
+  incrementArmorBreak: () => void;
   markWaveDamaged: () => void;
   completeWave: () => void;
   triggerDefeat: () => void;
@@ -198,6 +205,8 @@ const INITIAL_STATS: PlayerStats = {
   vampirism: 0,
   vampirismBlocked: false,
   statusDurationMultiplier: 1.0,
+  dodgeSkillReset: 0,
+  mindEyeStatusApply: 0,
 };
 
 /** Returns the primary weapon's innate 보조 무공 (auto-equipped at ★1 when a run begins). */
@@ -391,6 +400,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   augmentStacks: {},
   justDodgeBannerTimer: 0,
   synergyBannerText: null,
+  armorBreakCount: 0,
 
   startGameFromTitle: () => {
     SoundSynth.playSlash();
@@ -490,6 +500,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   triggerSynergyBanner: (text: string) => {
     set({ synergyBannerText: text });
+  },
+
+  incrementArmorBreak: () => {
+    set((s) => ({ armorBreakCount: s.armorBreakCount + 1 }));
   },
 
   markWaveDamaged: () => {
@@ -820,6 +834,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       shopSkills: rollShopSkills(startEquipped),
       rerollCount: 0,
       fusionNotice: null,
+      armorBreakCount: 0,
     });
   },
 

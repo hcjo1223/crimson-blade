@@ -280,7 +280,9 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
 
       {/* Calligraphic Center Stamp Notifications */}
       <div className="center-banner">
-        {showJustDodge && <div className="just-dodge-stamp">心眼開眼 · 흘리기 반격 (+30% 진기)!</div>}
+        {showJustDodge && (
+          <div className="just-dodge-stamp">心眼開眼 · 흘리기 성공! 다음 일격 파갑 일섬 (+30% 진기)</div>
+        )}
         {synergyBannerText && <div className="synergy-stamp">{synergyBannerText}</div>}
       </div>
 

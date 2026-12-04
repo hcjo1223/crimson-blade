@@ -47,6 +47,8 @@ export interface CombatStatModifiers {
   synergyDamageMultiplier: number;
   critChance: number;
   vampirism: number;
+  dodgeSkillReset?: number;
+  mindEyeStatusApply?: number;
 }
 
 export interface ProjectileInstance {
@@ -113,8 +115,8 @@ interface GroundPool {
 }
 
 export interface SlashVisualEvent {
-  /** PRIMARY = weapon swing, COUNTER = 흘리기 반격, AURA = 심법 회전 검강 */
-  kind: 'PRIMARY' | 'COUNTER' | 'AURA';
+  /** PRIMARY = weapon swing, COUNTER = 흘리기 반격, AURA = 심법 회전 검강, ARMOR_BREAK = 심안 파갑 일섬 */
+  kind: 'PRIMARY' | 'COUNTER' | 'AURA' | 'ARMOR_BREAK';
   weaponId: string;
   x: number;
   y: number;
@@ -422,6 +424,22 @@ export class WeaponSystem {
     // 0. Just Dodge 120px Counter Sword Wave (반격 검기 방출 + 0.04s 히트스톱)
     if (player.pendingCounterSlash) {
       player.pendingCounterSlash = false;
+      // 능파미보 · 반격 심법: 흘리기 성공 시 가장 긴 보조 무공 1개 쿨타임 즉시 초기화
+      if ((stats.dodgeSkillReset ?? 0) > 0 && equippedSkills.length > 0) {
+        let bestId: string | null = null;
+        let bestCd = 0;
+        for (let s = 0; s < equippedSkills.length; s++) {
+          const id = equippedSkills[s].skillId;
+          const cd = this.auxCooldowns.get(id) ?? 0;
+          if (cd > bestCd) {
+            bestCd = cd;
+            bestId = id;
+          }
+        }
+        if (bestId !== null) {
+          this.auxCooldowns.set(bestId, 0);
+        }
+      }
       const counterRadius = 120;
       const counterDmg = Math.round(85 * stats.attackMultiplier);
 
@@ -442,7 +460,8 @@ export class WeaponSystem {
             true,
             false,
             HIT_FEEL_RULES.counterKnockback,
-            HIT_FEEL_RULES.counterStagger
+            HIT_FEEL_RULES.counterStagger,
+            true
           );
         }
       }
@@ -1455,29 +1474,46 @@ export class WeaponSystem {
     const steps = PRIMARY_COMBO.damageSteps;
     const step = Math.min(this.comboStep, steps.length - 1);
     const isFinisher = step === steps.length - 1;
+    // 흘리기(Just Dodge) 심안 상태: 다음 주무기 1타가 파갑 일섬(破甲一閃)으로 강화!
+    const isArmorBreak = player.mindEyeRemaining > 0;
+    if (isArmorBreak) {
+      player.mindEyeRemaining = 0;
+    }
+
     const feel = PRIMARY_HIT_FEEL[weapon.id] || PRIMARY_HIT_FEEL[DEFAULT_PRIMARY_WEAPON];
-    const knock = isFinisher ? feel.finisherKnockback : feel.knockback;
-    const stagger = isFinisher ? feel.finisherStagger : feel.stagger;
+    const knock = isArmorBreak ? feel.finisherKnockback * 1.25 : isFinisher ? feel.finisherKnockback : feel.knockback;
+    const stagger = isArmorBreak ? Math.max(0.28, feel.finisherStagger) : isFinisher ? feel.finisherStagger : feel.stagger;
+    const reach = isArmorBreak ? weapon.range * 1.45 : weapon.range;
+    const arc = isArmorBreak ? Math.min(Math.PI * 1.35, weapon.arcAngle * 1.35) : weapon.arcAngle;
 
     this.slashEvent.comboStep = step;
-    this.emitSlash(onSlashVisual, 'PRIMARY', weapon.id, player.facingAngle, weapon.range, weapon.arcAngle, weapon.color, 0.22);
+    this.emitSlash(
+      onSlashVisual,
+      isArmorBreak ? 'ARMOR_BREAK' : 'PRIMARY',
+      weapon.id,
+      player.facingAngle,
+      reach,
+      arc,
+      isArmorBreak ? 0xd91c12 : weapon.color,
+      isArmorBreak ? 0.34 : 0.22
+    );
 
-    const count = this.query(player.x, player.y, weapon.range + 45, this.scratchA);
+    const count = this.query(player.x, player.y, reach + 45, this.scratchA);
     let hitCrit = false;
     let hitAny = false;
     let sumX = 0;
     let sumY = 0;
     let hits = 0;
-    this.finisherActive = isFinisher;
+    this.finisherActive = isFinisher || isArmorBreak;
     for (let i = 0; i < count; i++) {
       const enemy = enemyAI.pool[this.scratchA[i]];
       if (!enemy.active) continue;
       const hit = Collision.checkSectorCircle(
         player.x,
         player.y,
-        weapon.range,
+        reach,
         player.facingAngle,
-        weapon.arcAngle,
+        arc,
         enemy.x,
         enemy.y,
         enemy.def.radius
@@ -1487,23 +1523,29 @@ export class WeaponSystem {
         sumX += enemy.x;
         sumY += enemy.y;
         hits++;
-        const isCrit = Math.random() < stats.critChance;
+        const isCrit = isArmorBreak || Math.random() < stats.critChance;
         if (isCrit) hitCrit = true;
-        const dmg = Math.round(
-          weapon.damage * steps[step] * stats.attackMultiplier * (isCrit ? COMBAT_RULES.critMultiplier : 1.0)
-        );
+        const critMult = isArmorBreak ? 2.0 : isCrit ? COMBAT_RULES.critMultiplier : 1.0;
+        const dmg = Math.round(weapon.damage * steps[step] * stats.attackMultiplier * critMult);
+        // 심안파갑 · 오행 심법: 파갑 일섬 적중 시 강제 내상/결빙 부여
+        const elem: ElementType =
+          isArmorBreak && (stats.mindEyeStatusApply ?? 0) > 0
+            ? enemy.statusEffect === 'BURN'
+              ? 'CHILL'
+              : 'BURN'
+            : 'NONE';
         // push straight away from the swordsman so the crowd fans out from the blade
         const away = Math.atan2(enemy.y - player.y, enemy.x - player.x);
-        this.damageEnemy(enemy, dmg, 'NONE', away, isCrit, false, knock, stagger);
+        this.damageEnemy(enemy, dmg, elem, away, isCrit, false, knock, stagger, isArmorBreak);
       }
     }
     this.finisherActive = false;
 
     if (hitAny) {
-      let freeze = isFinisher ? feel.finisherHitStop : feel.hitStop;
+      let freeze = isArmorBreak ? 0.06 : isFinisher ? feel.finisherHitStop : feel.hitStop;
       if (hitCrit) freeze = Math.max(freeze, HIT_FEEL_RULES.critHitStop);
-      // every swing only freezes — no camera shake, the finisher included
-      onHeavyHitStop(freeze, 0, 0);
+      // normal swings & finisher only freeze; 파갑 일섬 adds crisp impact shake
+      onHeavyHitStop(freeze, isArmorBreak ? 0.14 : 0, isArmorBreak ? 6 : 0);
       // 이십사수매화검법: blooms where the finisher landed
       if (isFinisher) this.castFinisherLinked(sumX / hits, sumY / hits);
     }
@@ -1511,7 +1553,7 @@ export class WeaponSystem {
 
   private emitSlash(
     cb: (ev: SlashVisualEvent) => void,
-    kind: 'PRIMARY' | 'COUNTER' | 'AURA',
+    kind: 'PRIMARY' | 'COUNTER' | 'AURA' | 'ARMOR_BREAK',
     weaponId: string,
     angle: number,
     radius: number,
@@ -1558,17 +1600,22 @@ export class WeaponSystem {
     isCrit: boolean,
     isProjectile: boolean,
     knockback: number = HIT_FEEL_RULES.defaultKnockback,
-    stagger = 0
+    stagger = 0,
+    ignoreShield = false
   ): void {
     const player = this.player;
     let finalDamage = damage;
 
-    // ENM_SHIELD (철갑 역졸): Frontal 120-degree projectile damage reduced by 70%
-    if (isProjectile && enemy.def.frontShieldReduction) {
+    // ENM_SHIELD (철갑 역졸): Frontal 120-degree projectile damage reduced by 70% (ignored by 파갑 일섬)
+    if (!ignoreShield && isProjectile && enemy.def.frontShieldReduction) {
       const incomingToEnemyFacing = Math.abs(Collision.normalizeAngle(hitAngle + Math.PI - enemy.facingAngle));
       if (incomingToEnemyFacing <= Math.PI / 3) {
         finalDamage = Math.max(1, Math.round(damage * (1 - enemy.def.frontShieldReduction)));
       }
+    }
+    // 파갑 일섬 (ignoreShield) also shatters ENM_SHIELD's posture for extra stun
+    if (ignoreShield && enemy.def.frontShieldReduction) {
+      enemy.stunTimer = Math.max(enemy.stunTimer, 0.85);
     }
 
     enemy.hp -= finalDamage;

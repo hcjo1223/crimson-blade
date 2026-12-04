@@ -211,6 +211,17 @@ export const App: React.FC = () => {
           cameraShakeTime = Math.max(0, cameraShakeTime - dt);
         }
 
+        const showWaveEventBanner = (text: string) => {
+          SoundSynth.playSynergy();
+          useGameStore.getState().triggerSynergyBanner(text);
+          if (synergyBannerTimeout !== null) {
+            window.clearTimeout(synergyBannerTimeout);
+          }
+          synergyBannerTimeout = window.setTimeout(() => {
+            useGameStore.getState().triggerSynergyBanner('');
+          }, 2600);
+        };
+
         // Check if wave changed or game restarted
         if (store.currentWave !== lastLoadedWave) {
           lastLoadedWave = store.currentWave;
@@ -227,8 +238,16 @@ export const App: React.FC = () => {
           player.reset(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5, store.maxHp, store.hp);
           weaponSystem.clearProjectiles();
           martialFx.clear();
-          waveSpawner.startWave(store.currentWave, enemyAI, player, ARENA_WIDTH, ARENA_HEIGHT);
-          bossAnimator.prepare(waveSpawner.currentWaveDef.bossId);
+          waveSpawner.startWave(
+            store.currentWave,
+            enemyAI,
+            player,
+            ARENA_WIDTH,
+            ARENA_HEIGHT,
+            store.waveMods.ambushFaction,
+            showWaveEventBanner
+          );
+          bossAnimator.prepare(waveSpawner.activeBossId);
           enemyAnimator.prepare(waveSpawner.currentWaveDef.enemyPool);
           // Bake the pixelfx skill effects this loadout can show, behind the chapter transition
           prepKinds.length = 0;
@@ -292,8 +311,8 @@ export const App: React.FC = () => {
         let coinsEarned = 0;
         let killsEarned = 0;
 
-        const handleEnemyKilled = (enemy: { def: { coinDrop: number } }) => {
-          coinsEarned += enemy.def.coinDrop;
+        const handleEnemyKilled = (enemy: { def: { coinDrop: number }; bonusCoins?: number }) => {
+          coinsEarned += enemy.def.coinDrop + (enemy.bonusCoins ?? 0);
           killsEarned += 1;
           if (store.stats.vampirism > 0 && !store.stats.vampirismBlocked) {
             player.hp = Math.min(player.maxHp, player.hp + store.stats.vampirism);
@@ -301,6 +320,17 @@ export const App: React.FC = () => {
         };
 
         const handleSlashVisual = (ev: SlashVisualEvent) => {
+          if (ev.kind === 'ARMOR_BREAK') {
+            SoundSynth.playFinisher();
+            swordsmanAnimator.triggerSlash(ev.angle, 2);
+            // Bold sumi-ink + crimson brush stroke for 파갑 일섬 (破甲一閃)
+            swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius * 1.06, ev.arcAngle, 0x1a1817, ev.duration);
+            swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius * 0.94, ev.arcAngle, 0xd91c12, ev.duration * 0.92);
+            inkPool.spawnBurst(ev.x, ev.y, 0xd91c12, 16, ev.angle, ev.arcAngle * 0.7, 150, 420, true);
+            useGameStore.getState().incrementArmorBreak();
+            showWaveEventBanner('【 파갑 일섬 (破甲一閃) 】 방패 관통 확정 치명타!');
+            return;
+          }
           SoundSynth.playSlash();
           if (ev.arcAngle >= Math.PI * 1.95) {
             swordsmanAnimator.triggerSkillCast();
@@ -464,7 +494,14 @@ export const App: React.FC = () => {
         swordTrail.update(dt);
         martialFx.update(dt, player.x, player.y, weaponSystem.projectiles, enemyAI.pool, player.guardRemaining);
 
-        const waveCleared = waveSpawner.update(dt, enemyAI, player, ARENA_WIDTH, ARENA_HEIGHT);
+        const waveCleared = waveSpawner.update(
+          dt,
+          enemyAI,
+          player,
+          ARENA_WIDTH,
+          ARENA_HEIGHT,
+          showWaveEventBanner
+        );
         const dashRatio = player.dashCooldownRemaining / player.dashCooldownTotal;
 
         if (player.hp <= 0) {
@@ -596,6 +633,15 @@ export const App: React.FC = () => {
           if (!e.def.isBoss) {
             dynamicGfx.ellipse(e.x, feetY, e.def.radius * 1.15, e.def.radius * 0.42);
             dynamicGfx.fill({ color: 0x1a1817, alpha: 0.32 });
+            if (e.isEliteAmbush) {
+              dynamicGfx.ellipse(e.x, feetY, e.def.radius + 9, (e.def.radius + 9) * 0.45);
+              dynamicGfx.stroke({ width: 3, color: e.ambushColor || 0x6b3fa0, alpha: 0.92 });
+            } else if (e.factionTag !== 0) {
+              // 혼전의 밤: gold ring = 구파일방(1), crimson ring = 혈천교(2)
+              const fCol = e.factionTag === 1 ? 0xb8860b : 0xb81d13;
+              dynamicGfx.ellipse(e.x, feetY, e.def.radius + 5, (e.def.radius + 5) * 0.44);
+              dynamicGfx.stroke({ width: 2, color: fCol, alpha: 0.78 });
+            }
           }
 
           if (e.def.frontShieldReduction) {
@@ -643,10 +689,16 @@ export const App: React.FC = () => {
 
         // 2. Player projectiles are rendered by MartialArtFX (per-skill sprites & trails)
 
-        // 3. Draw Player Overdrive Aura Ring
+        // 3. Draw Player Overdrive Aura Ring & Mind Eye (심안) Ready Ring
         if (player.overdriveRemaining > 0) {
           dynamicGfx.circle(player.x, player.y, 135);
           dynamicGfx.stroke({ width: 2, color: 0xd97724, alpha: 0.45 });
+        }
+        if (player.mindEyeRemaining > 0) {
+          dynamicGfx.circle(player.x, player.y, 44);
+          dynamicGfx.stroke({ width: 3.5, color: 0xd91c12, alpha: 0.85 });
+          dynamicGfx.circle(player.x, player.y, 54);
+          dynamicGfx.stroke({ width: 2, color: 0xffca3a, alpha: 0.75 });
         }
 
         // 4. Outland Poison Fog (이방의 독안개): subtle jade mist perimeter around player
