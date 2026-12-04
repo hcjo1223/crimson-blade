@@ -20,6 +20,7 @@ import { MartialArtFX } from '@/effects/MartialArtFX';
 import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
 import { AUXILIARY_SKILLS, DEFAULT_PRIMARY_WEAPON, PRIMARY_WEAPONS } from '@/data/martialArts';
 import type { ElementType, MartialFxKind } from '@/data/martialArts';
+import { getWaveHanjiTheme, HanjiThemeId } from '@/data/factions';
 import { BossAnimator } from '@/effects/BossAnimator';
 import { EnemyAnimator } from '@/effects/EnemyAnimator';
 import { SoundSynth } from '@/effects/SoundSynth';
@@ -103,19 +104,41 @@ export const App: React.FC = () => {
       const skillFxLayer = new Container();
       const particleLayer = new Container();
 
-      // Rice-paper background + arena border
-      const hanjiTex = Texture.from(TextureFactory.getHanjiCanvas());
+      // Rice-paper background (3 faction themes cached once) + arena border
+      const hanjiTextures: Record<HanjiThemeId, Texture> = {
+        blood: Texture.from(TextureFactory.getHanjiThemeCanvas('blood')),
+        orthodox: Texture.from(TextureFactory.getHanjiThemeCanvas('orthodox')),
+        imperial: Texture.from(TextureFactory.getHanjiThemeCanvas('imperial')),
+      };
       const bgTiling = new TilingSprite({
-        texture: hanjiTex,
+        texture: hanjiTextures.blood,
         width: ARENA_WIDTH,
         height: ARENA_HEIGHT,
       });
 
       const borderGfx = new Graphics();
-      borderGfx.rect(40, 40, ARENA_WIDTH - 80, ARENA_HEIGHT - 80);
-      borderGfx.stroke({ width: 6, color: 0x1a1817, alpha: 0.75 });
-      borderGfx.rect(52, 52, ARENA_WIDTH - 104, ARENA_HEIGHT - 104);
-      borderGfx.stroke({ width: 2, color: 0xb81d13, alpha: 0.55 });
+      let appliedThemeId: HanjiThemeId | null = null;
+      const applyArenaTheme = (waveNum: number) => {
+        const theme = getWaveHanjiTheme(waveNum);
+        if (appliedThemeId === theme.id) return;
+        appliedThemeId = theme.id;
+        bgTiling.texture = hanjiTextures[theme.id];
+        borderGfx.clear();
+        borderGfx.rect(40, 40, ARENA_WIDTH - 80, ARENA_HEIGHT - 80);
+        borderGfx.stroke({ width: 6, color: theme.outerBorderColor, alpha: 0.78 });
+        borderGfx.rect(52, 52, ARENA_WIDTH - 104, ARENA_HEIGHT - 104);
+        borderGfx.stroke({ width: 2.5, color: theme.innerBorderColor, alpha: 0.62 });
+        if (theme.hasFormationGrid) {
+          // Subtle grand arena formation rings at center (금빛 진법 / 황실 결계)
+          const cx = ARENA_WIDTH * 0.5;
+          const cy = ARENA_HEIGHT * 0.5;
+          borderGfx.circle(cx, cy, 420);
+          borderGfx.stroke({ width: 2, color: theme.innerBorderColor, alpha: 0.22 });
+          borderGfx.circle(cx, cy, 760);
+          borderGfx.stroke({ width: 1.5, color: theme.innerBorderColor, alpha: 0.16 });
+        }
+      };
+      applyArenaTheme(1);
 
       worldContainer.addChild(bgTiling);
       worldContainer.addChild(borderGfx);
@@ -191,6 +214,11 @@ export const App: React.FC = () => {
         // Check if wave changed or game restarted
         if (store.currentWave !== lastLoadedWave) {
           lastLoadedWave = store.currentWave;
+          applyArenaTheme(store.currentWave);
+          enemyAI.enemyAtkMult = store.waveMods.enemyAtkMult;
+          enemyAI.enemySpeedMult = store.waveMods.enemySpeedMult;
+          enemyAI.spawnHpMult = store.waveMods.enemyHpMult;
+          enemyAI.statusDecayRate = 1 / Math.max(0.5, store.stats.statusDurationMultiplier);
           if (store.currentWave === 1 && store.kills === 0) {
             inkPool.clearDecals();
           }
@@ -267,7 +295,7 @@ export const App: React.FC = () => {
         const handleEnemyKilled = (enemy: { def: { coinDrop: number } }) => {
           coinsEarned += enemy.def.coinDrop;
           killsEarned += 1;
-          if (store.stats.vampirism > 0) {
+          if (store.stats.vampirism > 0 && !store.stats.vampirismBlocked) {
             player.hp = Math.min(player.maxHp, player.hp + store.stats.vampirism);
           }
         };
@@ -400,6 +428,7 @@ export const App: React.FC = () => {
             swordsmanAnimator.triggerHurt();
             gameLoop?.triggerHitStop(0.04);
             triggerCameraShake(0.2, 8);
+            useGameStore.getState().markWaveDamaged();
             inkPool.spawnBurst(player.x, player.y, 0xb81d13, 14, 0, Math.PI * 2, 90, 250, true);
           },
           handleEnemyKilled,
@@ -618,6 +647,14 @@ export const App: React.FC = () => {
         if (player.overdriveRemaining > 0) {
           dynamicGfx.circle(player.x, player.y, 135);
           dynamicGfx.stroke({ width: 2, color: 0xd97724, alpha: 0.45 });
+        }
+
+        // 4. Outland Poison Fog (이방의 독안개): subtle jade mist perimeter around player
+        if (useGameStore.getState().waveMods.fogActive) {
+          dynamicGfx.circle(player.x, player.y, 330);
+          dynamicGfx.stroke({ width: 95, color: 0x1d4d3a, alpha: 0.24 });
+          dynamicGfx.circle(player.x, player.y, 440);
+          dynamicGfx.stroke({ width: 140, color: 0x133326, alpha: 0.34 });
         }
       };
 

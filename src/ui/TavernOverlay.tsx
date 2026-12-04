@@ -11,12 +11,19 @@ import {
   AUXILIARY_SKILLS,
   ELEMENT_LABELS,
   FACTIONS,
+  FactionId,
   PRIMARY_WEAPONS,
   SYNERGY_RULES,
   findPotentialFusionsFor,
   getActiveFusions,
 } from "@/data/martialArts";
+import {
+  getDominantFaction,
+  getInnkeeperDialogue,
+} from "@/data/factions";
 import { SHOP_ECONOMY } from "@/data/augments";
+
+const FACTION_ORDER: FactionId[] = ["ORTHODOX", "BLOOD_SECT", "OUTLAND", "IMPERIAL"];
 
 export const TavernOverlay: React.FC = () => {
   const {
@@ -27,6 +34,11 @@ export const TavernOverlay: React.FC = () => {
     coins,
     kills,
     equippedSkills,
+    reputation,
+    envoyOffers,
+    hasChosenEnvoy,
+    envoyNotice,
+    tookDamageLastWave,
     shopSkills,
     rerollCount,
     fusionNotice,
@@ -35,6 +47,7 @@ export const TavernOverlay: React.FC = () => {
     hasChosenAugment,
     buySkill,
     rerollShop,
+    acceptEnvoyDeal,
     selectAugment,
     meditateHeal,
     startNextWave,
@@ -56,6 +69,14 @@ export const TavernOverlay: React.FC = () => {
   const weapon = PRIMARY_WEAPONS[primaryWeaponId];
   const innate = innateSkillOf(primaryWeaponId);
   const activeFusions = getActiveFusions(equippedSkills);
+  const dominantFaction = getDominantFaction(reputation);
+  const innkeeperLine = getInnkeeperDialogue({
+    wave: currentWave,
+    hpRatio: hp / Math.max(1, maxHp),
+    tookDamageLastWave,
+    fusionCount: activeFusions.length,
+    dominantFaction,
+  });
   const equippedElements = equippedSkills
     .map((eq) => AUXILIARY_SKILLS.find((a) => a.id === eq.skillId)?.element)
     .filter((e): e is NonNullable<typeof e> => Boolean(e));
@@ -129,8 +150,7 @@ export const TavernOverlay: React.FC = () => {
             ) : (
               <p>
                 4대 진영의 비급을 최대 {MAX_AUX_SLOTS}슬롯까지 자유 조합할 수
-                있습니다. 융합 짝이 맞는 두 무공을 모두 <strong>★2</strong>로
-                올리면 금기 합격기가 개방됩니다.
+                있습니다. 밀사와의 거래는 강호 평판과 다음 장 전장을 바꿉니다.
               </p>
             )}
           </div>
@@ -143,10 +163,43 @@ export const TavernOverlay: React.FC = () => {
           </div>
         </div>
 
-        {/* Fusion Unlock Banner + Active Fusions Summary */}
+        {/* Innkeeper 1-line reactive quote + 4-Faction Reputation Bar */}
+        <div className="tavern-narrative-row">
+          <div className="innkeeper-quote">
+            <span className="innkeeper-tag">객잔 주모</span>
+            <span>{innkeeperLine}</span>
+          </div>
+          <div className="reputation-strip" aria-label="4대 진영 강호 평판">
+            {FACTION_ORDER.map((fid) => {
+              const f = FACTIONS[fid];
+              const score = reputation[fid] ?? 0;
+              const isDom = dominantFaction === fid;
+              return (
+                <span
+                  key={fid}
+                  className={`rep-pill ${isDom ? "dominant" : ""}`}
+                  style={{
+                    borderColor: f.color,
+                    color: f.color,
+                    background: isDom ? f.bg : "rgba(255,252,245,0.55)",
+                  }}
+                >
+                  {f.name} <strong>{score}</strong>
+                </span>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Fusion Unlock Banner + Envoy Notice + Active Fusions Summary */}
         {fusionNotice && (
           <div className="fusion-unlock-banner" role="status">
             {fusionNotice}
+          </div>
+        )}
+        {envoyNotice && (
+          <div className="envoy-notice-banner" role="status">
+            {envoyNotice}
           </div>
         )}
         {activeFusions.length > 0 && (
@@ -163,6 +216,77 @@ export const TavernOverlay: React.FC = () => {
                   {f.name} ({f.hanja})
                 </span>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* 0. 진영 밀사 난입 · 위험한 거래 (2택 1 / 거절 가능) */}
+        {!isOpening && envoyOffers.length > 0 && (
+          <div className="tavern-section">
+            <div className="tavern-section-title">
+              <span>【 진영 밀사 밀약 (2택 1 · 거절 가능) 】</span>
+              <span style={{ fontSize: "0.8rem", color: "#5a3278" }}>
+                {hasChosenEnvoy ? "밀약 체결 완료" : "파격 보상과 대가를 저울질하십시오"}
+              </span>
+            </div>
+            <div className="envoy-grid">
+              {envoyOffers.map((deal) => {
+                const faction = FACTIONS[deal.faction];
+                return (
+                  <div
+                    key={deal.id}
+                    className={`envoy-card ${hasChosenEnvoy ? "done" : ""}`}
+                    style={{
+                      borderColor: faction.color,
+                      background: `linear-gradient(180deg, ${faction.bg}, rgba(246, 238, 224, 0.92))`,
+                    }}
+                  >
+                    <div className="envoy-card-head">
+                      <span
+                        className="faction-badge"
+                        style={{
+                          color: faction.color,
+                          background: "rgba(255,252,245,0.85)",
+                          borderColor: faction.color,
+                        }}
+                      >
+                        {faction.name} · {deal.envoyTitle}
+                      </span>
+                      <span
+                        className="envoy-seal"
+                        style={{ borderColor: faction.color, color: faction.color }}
+                      >
+                        {deal.envoyHanja}
+                      </span>
+                    </div>
+                    <div className="envoy-deal-title">{deal.dealName}</div>
+                    <p className="envoy-quote">{deal.quote}</p>
+                    <div className="envoy-terms">
+                      <div className="envoy-term reward">
+                        <span className="term-label">보상</span>
+                        <span>{deal.rewardText}</span>
+                      </div>
+                      <div className="envoy-term risk">
+                        <span className="term-label">대가</span>
+                        <span>{deal.riskText}</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="ink-btn envoy-accept-btn"
+                      style={
+                        !hasChosenEnvoy
+                          ? { borderColor: faction.color, color: faction.color }
+                          : undefined
+                      }
+                      disabled={hasChosenEnvoy}
+                      onClick={() => acceptEnvoyDeal(deal)}
+                    >
+                      {hasChosenEnvoy ? "이번 객잔 밀약 종료" : `밀약 수락 (${faction.name} 평판 +2)`}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

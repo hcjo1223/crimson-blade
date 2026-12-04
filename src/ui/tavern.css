@@ -2080,3 +2080,166 @@ div.pause-weapon {
   color: #a81b12;
 }
 
+/* =========================================================================
+   Phase 2: Innkeeper Quote, 4-Faction Reputation Bar & 2-Envoy Deal Cards
+   ========================================================================= */
+.tavern-narrative-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 9px 11px;
+  background: rgba(255, 250, 240, 0.72);
+  border: 1.5px solid rgba(26, 24, 23, 0.35);
+}
+
+.innkeeper-quote {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: #2b2623;
+  word-break: keep-all;
+}
+
+.innkeeper-tag {
+  flex-shrink: 0;
+  font-size: 0.7rem;
+  font-weight: 900;
+  padding: 1px 6px;
+  background: #1a1817;
+  color: #f4ebd8;
+  letter-spacing: 0.04em;
+}
+
+.reputation-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rep-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border: 1.2px solid currentColor;
+  letter-spacing: 0.02em;
+}
+
+.rep-pill.dominant {
+  font-weight: 900;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+}
+
+.envoy-notice-banner {
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  background: linear-gradient(90deg, #3c2254, #5a3278);
+  color: #fff6ea;
+  border: 2px solid #d9b8ff;
+  font-weight: 800;
+  font-size: 0.84rem;
+  text-align: center;
+  letter-spacing: 0.03em;
+}
+
+.envoy-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .envoy-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.envoy-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 11px 12px;
+  border: 2px solid #1a1817;
+  box-shadow: 3px 3px 0 rgba(26, 24, 23, 0.2);
+  transition: opacity 0.2s ease;
+}
+
+.envoy-card.done {
+  opacity: 0.62;
+}
+
+.envoy-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.envoy-seal {
+  font-size: 0.7rem;
+  font-weight: 900;
+  padding: 1px 5px;
+  border: 1.5px solid currentColor;
+  background: rgba(255, 250, 240, 0.88);
+  letter-spacing: 0.08em;
+}
+
+.envoy-deal-title {
+  font-size: 0.96rem;
+  font-weight: 900;
+  color: #1a1817;
+}
+
+.envoy-quote {
+  margin: 0;
+  font-size: 0.78rem;
+  font-style: italic;
+  color: #4a403a;
+  line-height: 1.38;
+  word-break: keep-all;
+}
+
+.envoy-terms {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.envoy-term {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.77rem;
+  line-height: 1.38;
+  padding: 4px 7px;
+  word-break: keep-all;
+}
+
+.envoy-term.reward {
+  background: rgba(37, 99, 71, 0.11);
+  border-left: 3px solid #256347;
+  color: #173d2c;
+}
+
+.envoy-term.risk {
+  background: rgba(168, 27, 18, 0.11);
+  border-left: 3px solid #a81b12;
+  color: #6b120c;
+}
+
+.term-label {
+  flex-shrink: 0;
+  font-weight: 900;
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+}
+
+.envoy-accept-btn {
+  margin-top: 2px;
+  font-size: 0.8rem !important;
+}
+
+

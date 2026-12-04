@@ -80,6 +80,12 @@ export class EnemyAI {
   public bossLaserAngle = 0;
   private bossLaserTickTimer = 0;
 
+  // Wave-level modifiers driven by tavern envoy pacts & curses (Zero-GC scalar fields)
+  public enemyAtkMult = 1.0;
+  public enemySpeedMult = 1.0;
+  public spawnHpMult = 1.0;
+  public statusDecayRate = 1.0;
+
   constructor(maxEnemies = 256) {
     this.maxEnemies = maxEnemies;
     const defaultDef = ENEMY_DEFS.ENM_THUG;
@@ -168,7 +174,7 @@ export class EnemyAI {
       e.def = def;
       e.x = x;
       e.y = y;
-      e.maxHp = Math.round(def.maxHp * hpMultiplier);
+      e.maxHp = Math.round(def.maxHp * hpMultiplier * this.spawnHpMult);
       e.hp = e.maxHp;
       e.facingAngle = 0;
       e.state = 'CHASE';
@@ -268,7 +274,7 @@ export class EnemyAI {
 
       // Status effect tick (BURN DoT or CHILL slow)
       if (e.statusTimer > 0) {
-        e.statusTimer -= dt;
+        e.statusTimer -= dt * this.statusDecayRate;
         if (e.statusEffect === 'BURN') {
           e.burnTickTimer -= dt;
           if (e.burnTickTimer <= 0) {
@@ -316,7 +322,7 @@ export class EnemyAI {
       const dist = Math.hypot(dx, dy);
       const angleToPlayer = Math.atan2(dy, dx);
       if (e.rootTimer > 0) e.rootTimer -= dt;
-      const speedMod = e.rootTimer > 0 ? 0 : e.statusEffect === 'CHILL' ? 0.55 : 1.0;
+      const speedMod = (e.rootTimer > 0 ? 0 : e.statusEffect === 'CHILL' ? 0.55 : 1.0) * this.enemySpeedMult;
 
       // BOSS_BLOOD_LORD Phase 2 rotating cross laser (혈해검진)
       if (e.def.id === 'BOSS_BLOOD_LORD' && e.hp <= e.maxHp * 0.5) {
@@ -635,11 +641,12 @@ export class EnemyAI {
     onJustDodge: () => void,
     onPlayerHit: (damage: number) => void
   ): void {
-    const outcome = player.receiveAttack(damage);
+    const scaledDamage = Math.max(1, Math.round(damage * this.enemyAtkMult));
+    const outcome = player.receiveAttack(scaledDamage);
     if (outcome === 'JUST_DODGE') {
       onJustDodge();
     } else if (outcome === 'HIT') {
-      onPlayerHit(damage);
+      onPlayerHit(scaledDamage);
     }
   }
 }

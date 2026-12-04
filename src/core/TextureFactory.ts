@@ -8,9 +8,13 @@ export class TextureFactory {
 
   /**
    * Creates a tileable rice paper (한지) background canvas with subtle fibers and ink stains.
+   * Supports 3 faction-themed wave bands:
+   * - 'blood' (Waves 1-4): classic warm hanji with rough sumi & subtle crimson dry-brush flecks.
+   * - 'orthodox' (Waves 5-8): ivory-gold hanji with faint golden formation lines & pale sumi grid.
+   * - 'imperial' (Waves 9-12): smoked dusk hanji with obsidian fibers & muted imperial-purple mist.
    */
-  public static getHanjiCanvas(): HTMLCanvasElement {
-    const key = 'hanji_bg';
+  public static getHanjiThemeCanvas(theme: 'blood' | 'orthodox' | 'imperial'): HTMLCanvasElement {
+    const key = `hanji_bg_${theme}`;
     if (this.cache.has(key)) return this.cache.get(key)!;
 
     const size = 256;
@@ -19,21 +23,38 @@ export class TextureFactory {
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
 
-    ctx.fillStyle = '#E8DFD1';
+    const baseFill =
+      theme === 'orthodox' ? '#EDE6D5' : theme === 'imperial' ? '#DDD4CE' : '#E8DFD1';
+    ctx.fillStyle = baseFill;
     ctx.fillRect(0, 0, size, size);
 
+    // Paper grain dots
     for (let i = 0; i < 650; i++) {
       const x = Math.random() * size;
       const y = Math.random() * size;
       const r = 0.5 + Math.random() * 1.5;
-      ctx.fillStyle =
-        Math.random() > 0.5 ? 'rgba(195, 182, 162, 0.28)' : 'rgba(255, 250, 240, 0.25)';
+      if (theme === 'imperial') {
+        ctx.fillStyle =
+          Math.random() > 0.5 ? 'rgba(90, 50, 120, 0.14)' : 'rgba(248, 240, 236, 0.22)';
+      } else if (theme === 'orthodox') {
+        ctx.fillStyle =
+          Math.random() > 0.5 ? 'rgba(184, 134, 11, 0.14)' : 'rgba(255, 252, 240, 0.28)';
+      } else {
+        ctx.fillStyle =
+          Math.random() > 0.5 ? 'rgba(195, 182, 162, 0.28)' : 'rgba(255, 250, 240, 0.25)';
+      }
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    ctx.strokeStyle = 'rgba(170, 155, 135, 0.18)';
+    // Hanji mulberry fibers
+    ctx.strokeStyle =
+      theme === 'imperial'
+        ? 'rgba(72, 58, 86, 0.18)'
+        : theme === 'orthodox'
+          ? 'rgba(154, 124, 72, 0.18)'
+          : 'rgba(170, 155, 135, 0.18)';
     ctx.lineWidth = 0.8;
     for (let i = 0; i < 55; i++) {
       const x = Math.random() * size;
@@ -46,12 +67,71 @@ export class TextureFactory {
       ctx.stroke();
     }
 
-    ctx.strokeStyle = 'rgba(80, 72, 62, 0.08)';
+    // Faction-specific atmospheric watermark
+    if (theme === 'blood') {
+      // Subtle crimson dry-brush ink droplets
+      ctx.fillStyle = 'rgba(168, 27, 18, 0.06)';
+      for (let i = 0; i < 6; i++) {
+        const x = 20 + Math.random() * (size - 40);
+        const y = 20 + Math.random() * (size - 40);
+        ctx.beginPath();
+        ctx.arc(x, y, 2 + Math.random() * 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (theme === 'orthodox') {
+      // Faint golden Bagua / formation watermark (금빛 진법 문양)
+      ctx.strokeStyle = 'rgba(168, 124, 24, 0.13)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(size * 0.5, size * 0.5, 84, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(size * 0.5, size * 0.5, 58, 0, Math.PI * 2);
+      ctx.stroke();
+      // Subtle octagonal compass lines
+      ctx.strokeStyle = 'rgba(168, 124, 24, 0.09)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        ctx.beginPath();
+        ctx.moveTo(size * 0.5 + Math.cos(a) * 58, size * 0.5 + Math.sin(a) * 58);
+        ctx.lineTo(size * 0.5 + Math.cos(a) * 84, size * 0.5 + Math.sin(a) * 84);
+        ctx.stroke();
+      }
+    } else if (theme === 'imperial') {
+      // Obsidian & purple straight blade-stroke watermarks (금의위 암운)
+      ctx.strokeStyle = 'rgba(90, 50, 120, 0.11)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(0, size * 0.5);
+      ctx.lineTo(size, size * 0.5);
+      ctx.moveTo(size * 0.5, 0);
+      ctx.lineTo(size * 0.5, size);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(32, 22, 46, 0.1)';
+      ctx.beginPath();
+      ctx.moveTo(24, 24);
+      ctx.lineTo(size - 24, size - 24);
+      ctx.moveTo(size - 24, 24);
+      ctx.lineTo(24, size - 24);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle =
+      theme === 'orthodox'
+        ? 'rgba(154, 107, 22, 0.11)'
+        : theme === 'imperial'
+          ? 'rgba(72, 42, 96, 0.12)'
+          : 'rgba(80, 72, 62, 0.08)';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(0, 0, size, size);
 
     this.cache.set(key, canvas);
     return canvas;
+  }
+
+  public static getHanjiCanvas(): HTMLCanvasElement {
+    return this.getHanjiThemeCanvas('blood');
   }
 
   /**
