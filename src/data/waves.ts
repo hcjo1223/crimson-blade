@@ -12,6 +12,8 @@ export interface WaveDef {
 
 /** Seconds a boss wave keeps running after the boss falls, so its death animation can play out. */
 export const BOSS_DEATH_GRACE = 1.8;
+/** Seconds to linger after the last enemy dies before opening the tavern (마지막 유닛 사망 후 유예). */
+export const WAVE_CLEAR_GRACE = 1.0;
 
 export const WAVE_DEFS: WaveDef[] = [
   {
