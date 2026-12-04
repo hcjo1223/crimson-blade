@@ -1,6 +1,21 @@
 import React, { useEffect, useState } from "react";
-import { MAX_AUX_SLOTS, shopPrice, skillPrice, useGameStore, weaponKit } from "@/store/useGameStore";
-import { AUXILIARY_SKILLS, ELEMENT_LABELS, PRIMARY_WEAPONS, SYNERGY_RULES } from "@/data/martialArts";
+import {
+  MAX_AUX_SLOTS,
+  innateSkillOf,
+  rerollPrice,
+  shopPrice,
+  skillPrice,
+  useGameStore,
+} from "@/store/useGameStore";
+import {
+  AUXILIARY_SKILLS,
+  ELEMENT_LABELS,
+  FACTIONS,
+  PRIMARY_WEAPONS,
+  SYNERGY_RULES,
+  findPotentialFusionsFor,
+  getActiveFusions,
+} from "@/data/martialArts";
 import { SHOP_ECONOMY } from "@/data/augments";
 
 export const TavernOverlay: React.FC = () => {
@@ -13,10 +28,13 @@ export const TavernOverlay: React.FC = () => {
     kills,
     equippedSkills,
     shopSkills,
+    rerollCount,
+    fusionNotice,
     primaryWeaponId,
     augmentChoices,
     hasChosenAugment,
     buySkill,
+    rerollShop,
     selectAugment,
     meditateHeal,
     startNextWave,
@@ -35,12 +53,16 @@ export const TavernOverlay: React.FC = () => {
   // Chapter 0 = the opening visit before the first fight: no augment, just pick starting martial arts
   const isOpening = currentWave === 0;
 
-  // The weapon's fixed 3-art kit and the 오행 상생 its elements can set off
   const weapon = PRIMARY_WEAPONS[primaryWeaponId];
-  const kit = weaponKit(primaryWeaponId);
-  const kitElements = kit.map((k) => k.element);
-  const kitSynergies = SYNERGY_RULES.filter(
-    (r) => kitElements.includes(r.statusTrigger) && kitElements.includes(r.incomingTrigger),
+  const innate = innateSkillOf(primaryWeaponId);
+  const activeFusions = getActiveFusions(equippedSkills);
+  const equippedElements = equippedSkills
+    .map((eq) => AUXILIARY_SKILLS.find((a) => a.id === eq.skillId)?.element)
+    .filter((e): e is NonNullable<typeof e> => Boolean(e));
+  const activeSynergies = SYNERGY_RULES.filter(
+    (r) =>
+      equippedElements.includes(r.statusTrigger) &&
+      equippedElements.includes(r.incomingTrigger),
   ).map((r) => r.name);
 
   if (phase === "VICTORY" || phase === "DEFEAT") {
@@ -49,13 +71,13 @@ export const TavernOverlay: React.FC = () => {
       <div className="tavern-overlay result-overlay">
         <div className="tavern-paper result-paper">
           <div className="seal-badge" style={{ display: "inline-block" }}>
-            {isVictory ? "天魔討伐 · 천하태평" : "血染江湖 · 주화입마"}
+            {isVictory ? "無門制覇 · 강호 제패" : "血染江湖 · 주화입마"}
           </div>
-          <h1>{isVictory ? "무명검록(無名劍錄) 완성!" : "강호에 쓰러지다"}</h1>
+          <h1>{isVictory ? "무문(無門) · 강호 제패!" : "강호에 쓰러지다"}</h1>
           <p className="result-desc">
             {isVictory
-              ? "천마혈존을 베어내고 사파의 포위망을 돌파했습니다. 그대의 검흔은 강호의 전설로 남을 것입니다."
-              : `제${currentWave}장에서 사파의 포위망에 쓰러졌습니다. 운기조식 후 다시 검을 잡으십시오.`}
+              ? "4대 진영의 비급을 융합해 천마혈존을 베어냈습니다. 문파 없는 이단아의 검흔이 강호의 전설로 남을 것입니다."
+              : `제${currentWave}장에서 적의 포위망에 쓰러졌습니다. 잔월객잔에서 전열을 가다듬고 다시 출진하십시오.`}
           </p>
           <dl className="result-stats">
             <div>
@@ -67,8 +89,8 @@ export const TavernOverlay: React.FC = () => {
               <dd>{kills}명</dd>
             </div>
             <div>
-              <dt>보유 엽전</dt>
-              <dd>{coins}냥</dd>
+              <dt>문파 융합</dt>
+              <dd>{activeFusions.length}종</dd>
             </div>
           </dl>
           <button
@@ -86,6 +108,8 @@ export const TavernOverlay: React.FC = () => {
     );
   }
 
+  const nextRerollCost = rerollPrice(rerollCount, currentWave);
+
   return (
     <div className="tavern-overlay">
       <div className="tavern-paper">
@@ -96,17 +120,19 @@ export const TavernOverlay: React.FC = () => {
                 ? "잔월객잔 (殘月客棧) · 출진 준비"
                 : `잔월객잔 (殘月客棧) · 제${currentWave}장 돌파`}
             </h1>
-            {isOpening && (
+            {isOpening ? (
               <p>
-                빈손으로 강호에 나섭니다. 가진 엽전으로 첫 보조 무공을
-                전수받으십시오.
+                {weapon?.school} 전용 초식 <strong>{innate.name}(★1)</strong>을
+                품고 강호에 나섭니다. 남은 3칸에 4대 진영의 비급을 자유롭게 섞어{" "}
+                <strong>문파 융합(★2+★2)</strong>을 노려 보십시오.
+              </p>
+            ) : (
+              <p>
+                4대 진영의 비급을 최대 {MAX_AUX_SLOTS}슬롯까지 자유 조합할 수
+                있습니다. 융합 짝이 맞는 두 무공을 모두 <strong>★2</strong>로
+                올리면 금기 합격기가 개방됩니다.
               </p>
             )}
-            <p>
-              {weapon?.school} 보조 무공 {kit.length}종을 객잔에 들를 때마다 각각
-              한 번씩 수련할 수 있습니다. 같은 무공을 거듭 수련하면 합성(★1+★1→★2,
-              ★2+★2→★3 초식 진화)되며, 수련할수록 값이 오릅니다.
-            </p>
           </div>
           <div className="tavern-stat-row">
             <div className="tavern-stat-text">
@@ -116,6 +142,30 @@ export const TavernOverlay: React.FC = () => {
             <div className="seal-badge">客棧休整</div>
           </div>
         </div>
+
+        {/* Fusion Unlock Banner + Active Fusions Summary */}
+        {fusionNotice && (
+          <div className="fusion-unlock-banner" role="status">
+            {fusionNotice}
+          </div>
+        )}
+        {activeFusions.length > 0 && (
+          <div className="tavern-fusion-bar">
+            <span className="tavern-fusion-label">개방된 문파 융합</span>
+            <div className="tavern-fusion-chips">
+              {activeFusions.map((f) => (
+                <span
+                  key={f.id}
+                  className="fusion-chip"
+                  style={{ borderColor: f.color, color: f.color }}
+                  title={f.description}
+                >
+                  {f.name} ({f.hanja})
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* 1. 3택 1 심법 증강 (Martial Heart Augments) */}
         {!isOpening && (
@@ -152,72 +202,118 @@ export const TavernOverlay: React.FC = () => {
           </div>
         )}
 
-        {/* 2. 객잔 무공 비급 상점: the weapon's own kit */}
+        {/* 2. 객잔 4대 진영 자유 조합 비급 상점 */}
         <div className="tavern-section">
           <div className="tavern-section-title">
-            <span>
-              【 {weapon?.school} 비급 · {weapon?.name} 】
-            </span>
-            {kitSynergies.length > 0 && (
-              <span style={{ fontSize: "0.8rem", color: "#8f160e" }}>
-                상생: {kitSynergies.join(" · ")}
-              </span>
-            )}
+            <span>【 4대 진영 비급 밀거래 (자유 조합 {equippedSkills.length}/{MAX_AUX_SLOTS}) 】</span>
+            <div className="tavern-shop-actions">
+              {activeSynergies.length > 0 && (
+                <span className="tavern-synergy-hint">
+                  상생: {activeSynergies.join(" · ")}
+                </span>
+              )}
+              <button
+                type="button"
+                className="ink-btn tavern-reroll-btn"
+                disabled={coins < nextRerollCost}
+                onClick={rerollShop}
+              >
+                패 교체 ({nextRerollCost}냥)
+              </button>
+            </div>
           </div>
-          <div className="card-grid">
-            {kit.map((skill) => {
-              const existing = equippedSkills.find(
-                (s) => s.skillId === skill.id,
-              );
-              const isMaxStar = existing?.star === 3;
-              const trainedThisVisit = !shopSkills.some((s) => s.id === skill.id);
-              const price = skillPrice(skill, existing?.count ?? 0, currentWave);
-              const canBuy = coins >= price && !isMaxStar && !trainedThisVisit;
 
-              return (
-                <div key={skill.id} className="martial-card">
-                  <div>
-                    <div className="card-top">
-                      <span className="card-name">
-                        {skill.name}{" "}
-                        {existing
-                          ? `(보유 ★${existing.star} · ${existing.count}/4)`
-                          : ""}
-                      </span>
-                      <span className="card-hanja">
-                        {skill.hanja} · {skill.sect} · {ELEMENT_LABELS[skill.element]}
-                      </span>
-                    </div>
-                    <p className="card-desc">{skill.description}</p>
-                    <p
-                      className="card-desc"
-                      style={{
-                        color: "#8f160e",
-                        fontWeight: 700,
-                        fontSize: "0.78rem",
-                      }}
-                    >
-                      {skill.evolutionDesc}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className="ink-btn"
-                    disabled={!canBuy}
-                    onClick={() => buySkill(skill)}
+          {shopSkills.length === 0 ? (
+            <p className="card-desc" style={{ padding: "8px 0" }}>
+              이번 객잔의 비급을 모두 수련했습니다. 패 교체로 다른 진영의 비급을 찾아보십시오.
+            </p>
+          ) : (
+            <div className="card-grid shop-grid-4">
+              {shopSkills.map((skill) => {
+                const existing = equippedSkills.find(
+                  (s) => s.skillId === skill.id,
+                );
+                const isMaxStar = existing?.star === 3;
+                const slotsFull =
+                  !existing && equippedSkills.length >= MAX_AUX_SLOTS;
+                const price = skillPrice(
+                  skill,
+                  existing?.count ?? 0,
+                  currentWave,
+                );
+                const canBuy = coins >= price && !isMaxStar && !slotsFull;
+                const faction = FACTIONS[skill.faction];
+                const potentialFusions = findPotentialFusionsFor(
+                  skill.id,
+                  equippedSkills,
+                );
+
+                return (
+                  <div
+                    key={skill.id}
+                    className={`martial-card ${potentialFusions.length > 0 ? "fusion-hint-card" : ""}`}
                   >
-                    {isMaxStar
-                      ? "★3 초식 진화 달성"
-                      : trainedThisVisit
-                        ? "이번 객잔에서 수련 완료"
-                        : existing
-                          ? `합성 수련 (${price}냥)`
-                          : `비급 전수 (${price}냥)`}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+                    <div>
+                      <div className="card-faction-row">
+                        <span
+                          className="faction-badge"
+                          style={{
+                            color: faction.color,
+                            background: faction.bg,
+                            borderColor: faction.color,
+                          }}
+                        >
+                          {faction.name} · {skill.sect}
+                        </span>
+                        <span className="card-element-tag">
+                          {ELEMENT_LABELS[skill.element]}
+                        </span>
+                      </div>
+                      <div className="card-top">
+                        <span className="card-name">
+                          {skill.name}{" "}
+                          {existing
+                            ? `(★${existing.star} · ${existing.count}/4)`
+                            : ""}
+                        </span>
+                        <span className="card-hanja">{skill.hanja}</span>
+                      </div>
+                      {potentialFusions.length > 0 && (
+                        <div className="card-fusion-tag">
+                          ⚡ 융합: {potentialFusions.map((f) => f.name).join(" · ")} (★2+★2)
+                        </div>
+                      )}
+                      <p className="card-desc">{skill.description}</p>
+                      <p
+                        className="card-desc"
+                        style={{
+                          color: "#8f160e",
+                          fontWeight: 700,
+                          fontSize: "0.78rem",
+                        }}
+                      >
+                        {skill.evolutionDesc}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="ink-btn"
+                      disabled={!canBuy}
+                      onClick={() => buySkill(skill)}
+                    >
+                      {isMaxStar
+                        ? "★3 초식 진화 달성"
+                        : slotsFull
+                          ? `슬롯 가득 참 (${MAX_AUX_SLOTS}/${MAX_AUX_SLOTS})`
+                          : existing
+                            ? `합성 수련 (${price}냥)`
+                            : `비급 전수 (${price}냥)`}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Footer: Equipped summary, Meditate heal & Next Wave */}

@@ -20,11 +20,10 @@ export interface AugmentDef {
 /** Tavern prices. Everything scales by (1 + priceGrowthPerWave × (wave − 1)) so coins stay meaningful late. */
 export const SHOP_ECONOMY = {
   /**
-   * The tavern teaches only the chosen weapon's 3-art kit, each at most once per visit. A copy costs the art's
-   * base price × this step for the copies already owned (1st ★1, 2nd → ★2, 3rd, 4th → ★3), so a run reaches
-   * ★2 on every art after chapter 2, two ★3 for the chapter-6 boss and the full ★3 kit around chapter 7.
+   * Copy pricing step by how many copies of that art are already held (1st ★1, 2nd → ★2, 3rd, 4th → ★3).
    */
   copyPriceSteps: [1, 2.5, 4.5, 7] as readonly number[],
+  rerollCost: 12,
   meditateCost: 20,
   meditateHealRatio: 0.4,
   priceGrowthPerWave: 0.12,

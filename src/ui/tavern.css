@@ -1902,3 +1902,181 @@ div.pause-weapon {
     display: block;
   }
 }
+
+/* ───────────────────── 무문 (無門 / Sectless) Phase 1: 4-Slot, 4-Faction & Fusion UI ───────────────────── */
+
+.title-logo-eng {
+  margin: 4px 0 4px;
+  font-family: 'Cinzel', serif;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.42em;
+  color: rgba(26, 24, 23, 0.8);
+  text-shadow: 0 1px 0 rgba(255, 250, 240, 0.85);
+}
+
+.hud-sub-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.mobile-skill-strip.slots-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+}
+
+.mobile-skill-strip.slots-4 .skill-pill {
+  min-width: 0;
+  padding: 3px 5px;
+  justify-content: flex-start;
+  overflow: hidden;
+}
+
+.mobile-skill-strip.slots-4 .skill-pill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.68rem;
+}
+
+.hud-fusion-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.hud-fusion-pill {
+  font-size: 0.66rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid #b81d13;
+  background: rgba(246, 238, 224, 0.92);
+  box-shadow: 0 1px 4px rgba(26, 24, 23, 0.2);
+}
+
+.fusion-unlock-banner {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 2px solid #b81d13;
+  background: linear-gradient(90deg, rgba(184, 29, 19, 0.14), rgba(217, 119, 36, 0.14));
+  color: #8f160e;
+  font-weight: 900;
+  font-size: 0.9rem;
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+
+.tavern-fusion-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  background: rgba(26, 24, 23, 0.05);
+  border: 1px solid rgba(26, 24, 23, 0.2);
+}
+
+.tavern-fusion-label {
+  font-size: 0.78rem;
+  font-weight: 900;
+  color: #2b2624;
+}
+
+.tavern-fusion-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fusion-chip {
+  font-size: 0.76rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border: 1.5px solid #b81d13;
+  background: rgba(255, 250, 240, 0.9);
+}
+
+.tavern-shop-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tavern-synergy-hint {
+  font-size: 0.78rem;
+  color: #8f160e;
+  font-weight: 700;
+}
+
+.tavern-reroll-btn {
+  padding: 4px 10px !important;
+  font-size: 0.76rem !important;
+  min-height: 30px;
+}
+
+.shop-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .shop-grid-4 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card-faction-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.faction-badge {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  letter-spacing: 0.02em;
+}
+
+.card-element-tag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #4a403a;
+}
+
+.card-fusion-tag {
+  margin: 4px 0 6px;
+  padding: 3px 6px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #8f160e;
+  background: rgba(184, 29, 19, 0.1);
+  border-left: 3px solid #b81d13;
+}
+
+.martial-card.fusion-hint-card {
+  border-color: #b81d13;
+  box-shadow: 0 0 0 1px rgba(184, 29, 19, 0.35), 0 3px 10px rgba(184, 29, 19, 0.12);
+}
+
+.pause-fusion-line {
+  display: block;
+  margin-top: 6px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #a81b12;
+}
+

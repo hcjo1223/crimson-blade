@@ -1,5 +1,12 @@
 import { create } from 'zustand';
-import { AUXILIARY_SKILLS, AuxiliarySkillDef, DEFAULT_PRIMARY_WEAPON, PRIMARY_WEAPONS } from '@/data/martialArts';
+import {
+  AUXILIARY_SKILLS,
+  AuxiliarySkillDef,
+  DEFAULT_PRIMARY_WEAPON,
+  PRIMARY_WEAPONS,
+  SECT_FUSIONS,
+  computeFusionMask,
+} from '@/data/martialArts';
 import { AUGMENT_POOL, AugmentDef, SHOP_ECONOMY } from '@/data/augments';
 import { WAVE_DEFS } from '@/data/waves';
 import { SoundSynth } from '@/effects/SoundSynth';
@@ -30,7 +37,9 @@ export interface PlayerStats {
 
 export type GamePhase = 'TITLE' | 'COMBAT' | 'TAVERN' | 'VICTORY' | 'DEFEAT';
 
-export const MAX_AUX_SLOTS = 3;
+/** 1 innate weapon skill + 3 free-mix slots across all 4 factions (총 4슬롯). */
+export const MAX_AUX_SLOTS = 4;
+const SHOP_OFFER_COUNT = 4;
 
 /** Sound on/off is remembered per device (phones are often played muted). */
 const MUTE_STORAGE_KEY = 'crimson-blade:muted';
@@ -87,8 +96,11 @@ interface GameStoreState {
   bossHp: number;
   bossMaxHp: number;
 
-  // Tavern Shop Offerings
+  // Tavern Shop Offerings (4 free-mix offers across all 4 factions + reroll)
   shopSkills: AuxiliarySkillDef[];
+  rerollCount: number;
+  /** Celebratory notice when a new 문파 융합 초식 unlocks in the tavern. */
+  fusionNotice: string | null;
   augmentChoices: AugmentDef[];
   hasChosenAugment: boolean;
   /** Times each augment id was taken this run (for maxStacks). */
@@ -125,6 +137,7 @@ interface GameStoreState {
   completeWave: () => void;
   triggerDefeat: () => void;
   buySkill: (skill: AuxiliarySkillDef) => void;
+  rerollShop: () => void;
   selectAugment: (aug: AugmentDef) => void;
   meditateHeal: () => void;
   startNextWave: () => void;
@@ -144,7 +157,13 @@ const INITIAL_STATS: PlayerStats = {
   vampirism: 0,
 };
 
-/** The chosen weapon's 보조 무공 kit, in its fixed order. */
+/** Returns the primary weapon's innate 보조 무공 (auto-equipped at ★1 when a run begins). */
+export function innateSkillOf(weaponId: string): AuxiliarySkillDef {
+  const weapon = PRIMARY_WEAPONS[weaponId] ?? PRIMARY_WEAPONS[DEFAULT_PRIMARY_WEAPON];
+  return AUXILIARY_SKILLS.find((a) => a.id === weapon.innateSkillId) ?? AUXILIARY_SKILLS[0];
+}
+
+/** Suggested affinity kit (kept exported for reference / previews). */
 export function weaponKit(weaponId: string): AuxiliarySkillDef[] {
   const weapon = PRIMARY_WEAPONS[weaponId] ?? PRIMARY_WEAPONS[DEFAULT_PRIMARY_WEAPON];
   const kit: AuxiliarySkillDef[] = [];
@@ -155,9 +174,80 @@ export function weaponKit(weaponId: string): AuxiliarySkillDef[] {
   return kit;
 }
 
-/** Each tavern visit offers the whole kit once (an art leaves the counter for this visit when bought). */
-function rollShopSkills(weaponId: string): AuxiliarySkillDef[] {
-  return weaponKit(weaponId);
+function initialEquippedFor(weaponId: string): EquippedSkill[] {
+  const innate = innateSkillOf(weaponId);
+  return [{ skillId: innate.id, star: 1, count: 1 }];
+}
+
+function pickRandom<T>(arr: T[]): T {
+  const idx = Math.floor(Math.random() * arr.length);
+  return arr.splice(idx, 1)[0];
+}
+
+/**
+ * Rolls up to 4 skills across all 4 factions for the tavern counter:
+ * - When all 4 slots are occupied, offers only equipped non-maxed skills so synthesis never stalls.
+ * - Otherwise guarantees a healthy mix: 1~2 owned non-maxed upgrades + at least 1 unowned fusion partner
+ *   (when available) + random skills from the remaining pool.
+ */
+function rollShopSkills(equipped: readonly EquippedSkill[]): AuxiliarySkillDef[] {
+  const ownedMap = new Map<string, EquippedSkill>();
+  for (const eq of equipped) ownedMap.set(eq.skillId, eq);
+
+  const ownedUpgradable = AUXILIARY_SKILLS.filter((s) => {
+    const eq = ownedMap.get(s.id);
+    return eq !== undefined && eq.star < 3;
+  });
+
+  if (equipped.length >= MAX_AUX_SLOTS) {
+    // Slots full: show all owned non-maxed skills so the player can always synthesize to ★2/★3
+    const pool = [...ownedUpgradable];
+    const out: AuxiliarySkillDef[] = [];
+    while (out.length < SHOP_OFFER_COUNT && pool.length > 0) {
+      out.push(pickRandom(pool));
+    }
+    return out;
+  }
+
+  const chosen: AuxiliarySkillDef[] = [];
+  const chosenIds = new Set<string>();
+  const add = (def: AuxiliarySkillDef) => {
+    if (chosenIds.has(def.id)) return;
+    chosenIds.add(def.id);
+    chosen.push(def);
+  };
+
+  // 1. Seed 1~2 owned non-maxed skills (helps reach ★2 fusions & ★3 evolutions reliably)
+  const ownedPool = [...ownedUpgradable];
+  const ownedQuota = Math.min(ownedPool.length, equipped.length >= 2 ? 2 : 1);
+  for (let i = 0; i < ownedQuota; i++) {
+    add(pickRandom(ownedPool));
+  }
+
+  // 2. Seed 1 unowned fusion partner of an already-equipped skill (teaches & tempts 문파 융합!)
+  const unownedFusionPartners = AUXILIARY_SKILLS.filter((s) => {
+    if (ownedMap.has(s.id) || chosenIds.has(s.id)) return false;
+    return SECT_FUSIONS.some(
+      (f) =>
+        (f.skillA === s.id && ownedMap.has(f.skillB)) ||
+        (f.skillB === s.id && ownedMap.has(f.skillA))
+    );
+  });
+  if (unownedFusionPartners.length > 0 && chosen.length < SHOP_OFFER_COUNT) {
+    add(pickRandom(unownedFusionPartners));
+  }
+
+  // 3. Fill remaining slots from all non-maxed skills
+  const restPool = AUXILIARY_SKILLS.filter((s) => {
+    if (chosenIds.has(s.id)) return false;
+    const eq = ownedMap.get(s.id);
+    return !eq || eq.star < 3;
+  });
+  while (chosen.length < SHOP_OFFER_COUNT && restPool.length > 0) {
+    add(pickRandom(restPool));
+  }
+
+  return chosen;
 }
 
 /** Tavern price for a base cost at the given chapter (prices grow each chapter). */
@@ -172,6 +262,11 @@ export function skillPrice(skill: AuxiliarySkillDef, owned: number, wave: number
   return shopPrice(skill.cost * step, wave);
 }
 
+/** Tavern reroll price (scales gently per reroll in the same visit + chapter). */
+export function rerollPrice(rerollCount: number, wave: number): number {
+  return shopPrice(SHOP_ECONOMY.rerollCost + rerollCount * 6, wave);
+}
+
 /** Offers 3 augments, skipping ones already taken maxStacks times this run. */
 function rollAugmentChoices(stacks: Record<string, number> = {}): AugmentDef[] {
   const pool = AUGMENT_POOL.filter((a) => (stacks[a.id] ?? 0) < a.maxStacks);
@@ -183,6 +278,8 @@ function rollAugmentChoices(stacks: Record<string, number> = {}): AugmentDef[] {
   }
   return result;
 }
+
+const initialEquipped = initialEquippedFor(DEFAULT_PRIMARY_WEAPON);
 
 export const useGameStore = create<GameStoreState>((set, get) => ({
   phase: 'TITLE',
@@ -205,14 +302,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   pendingMobileOverdrive: false,
 
   primaryWeaponId: DEFAULT_PRIMARY_WEAPON,
-  equippedSkills: [],
+  equippedSkills: initialEquipped,
   stats: { ...INITIAL_STATS },
 
   bossName: null,
   bossHp: 0,
   bossMaxHp: 1,
 
-  shopSkills: rollShopSkills(DEFAULT_PRIMARY_WEAPON),
+  shopSkills: rollShopSkills(initialEquipped),
+  rerollCount: 0,
+  fusionNotice: null,
   augmentChoices: rollAugmentChoices(),
   hasChosenAugment: false,
   augmentStacks: {},
@@ -221,23 +320,30 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   startGameFromTitle: () => {
     SoundSynth.playSlash();
-    // The run opens in the tavern with no martial arts: the player buys their first ones before chapter 1.
+    const startEquipped = initialEquippedFor(get().primaryWeaponId);
+    // Run opens in the tavern with the weapon's innate skill (★1) + 45냥 to pick a cross-faction partner.
     set({
       phase: 'TAVERN',
       paused: false,
       currentWave: 0,
       waveTimeRemaining: WAVE_DEFS[0].duration,
-      equippedSkills: [],
-      shopSkills: rollShopSkills(get().primaryWeaponId),
+      equippedSkills: startEquipped,
+      shopSkills: rollShopSkills(startEquipped),
+      rerollCount: 0,
+      fusionNotice: null,
       hasChosenAugment: true, // no free augment before the first fight
     });
   },
 
   setPrimaryWeapon: (weaponId: string) => {
-    // the weapon decides the whole 보조 무공 kit, so it is chosen once, on the title screen, for the run
     if (get().phase !== 'TITLE') return;
     if (PRIMARY_WEAPONS[weaponId]) {
-      set({ primaryWeaponId: weaponId, shopSkills: rollShopSkills(weaponId) });
+      const startEquipped = initialEquippedFor(weaponId);
+      set({
+        primaryWeaponId: weaponId,
+        equippedSkills: startEquipped,
+        shopSkills: rollShopSkills(startEquipped),
+      });
     }
   },
 
@@ -303,7 +409,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   completeWave: () => {
-    const { currentWave } = get();
+    const { currentWave, equippedSkills, augmentStacks } = get();
     if (currentWave >= WAVE_DEFS.length) {
       set({ phase: 'VICTORY', bossName: null });
       return;
@@ -311,8 +417,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({
       phase: 'TAVERN',
       bossName: null,
-      shopSkills: rollShopSkills(get().primaryWeaponId),
-      augmentChoices: rollAugmentChoices(get().augmentStacks),
+      shopSkills: rollShopSkills(equippedSkills),
+      rerollCount: 0,
+      fusionNotice: null,
+      augmentChoices: rollAugmentChoices(augmentStacks),
       hasChosenAugment: false,
     });
   },
@@ -338,7 +446,6 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   buySkill: (skill: AuxiliarySkillDef) => {
     const state = get();
-    // only the weapon's own kit is taught, each art once per visit
     if (!state.shopSkills.some((s) => s.id === skill.id)) return;
     const existingIdx = state.equippedSkills.findIndex((s) => s.skillId === skill.id);
     const owned = existingIdx >= 0 ? state.equippedSkills[existingIdx].count : 0;
@@ -349,6 +456,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       return;
     }
 
+    const prevFusionMask = computeFusionMask(state.equippedSkills);
     const updated = [...state.equippedSkills];
     if (existingIdx >= 0) {
       const item = { ...updated[existingIdx] };
@@ -364,11 +472,38 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       updated.push({ skillId: skill.id, star: 1, count: 1 });
     }
 
-    SoundSynth.playCoin();
+    const nextFusionMask = computeFusionMask(updated);
+    const newlyUnlockedBit = nextFusionMask & ~prevFusionMask;
+    let fusionNotice = state.fusionNotice;
+    if (newlyUnlockedBit !== 0) {
+      const unlocked = SECT_FUSIONS.find((f) => (newlyUnlockedBit & f.bit) !== 0);
+      if (unlocked) {
+        fusionNotice = `문파 융합 개방 · ${unlocked.name} (${unlocked.hanja})!`;
+        SoundSynth.playSynergy();
+      } else {
+        SoundSynth.playCoin();
+      }
+    } else {
+      SoundSynth.playCoin();
+    }
+
     set({
       coins: state.coins - price,
       equippedSkills: updated,
       shopSkills: state.shopSkills.filter((s) => s.id !== skill.id),
+      fusionNotice,
+    });
+  },
+
+  rerollShop: () => {
+    const state = get();
+    const cost = rerollPrice(state.rerollCount, state.currentWave);
+    if (state.coins < cost) return;
+    SoundSynth.playCoin();
+    set({
+      coins: state.coins - cost,
+      rerollCount: state.rerollCount + 1,
+      shopSkills: rollShopSkills(state.equippedSkills),
     });
   },
 
@@ -419,10 +554,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       currentWave: nextWave,
       waveTimeRemaining: waveDef.duration,
       bossName: null,
+      fusionNotice: null,
     });
   },
 
   restartGame: () => {
+    const startEquipped = initialEquippedFor(get().primaryWeaponId);
     set({
       phase: 'TAVERN',
       paused: false,
@@ -436,7 +573,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       dashCooldownRatio: 0,
       coins: 45,
       kills: 0,
-      equippedSkills: [],
+      equippedSkills: startEquipped,
       stats: { ...INITIAL_STATS },
       bossName: null,
       bossHp: 0,
@@ -444,7 +581,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       hasChosenAugment: true, // opening tavern has no free augment
       augmentStacks: {},
       augmentChoices: rollAugmentChoices(),
-      shopSkills: rollShopSkills(get().primaryWeaponId),
+      shopSkills: rollShopSkills(startEquipped),
+      rerollCount: 0,
+      fusionNotice: null,
     });
   },
 

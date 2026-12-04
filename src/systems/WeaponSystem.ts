@@ -4,12 +4,14 @@ import {
   COMBAT_RULES,
   DEFAULT_PRIMARY_WEAPON,
   ElementType,
+  FUSION_BITS,
   HIT_FEEL_RULES,
   MartialFxKind,
   PRIMARY_COMBO,
   PRIMARY_HIT_FEEL,
   PRIMARY_WEAPONS,
   PrimaryWeaponDef,
+  computeFusionMask,
 } from '@/data/martialArts';
 import { Collision } from '@/core/Collision';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
@@ -245,6 +247,10 @@ export class WeaponSystem {
   private readonly pickD = new Float32Array(MAX_CHAIN);
   /** Slots equipped this frame (read by the finisher-linked art in primarySwing). */
   private equipped: EquippedSkillSlot[] = [];
+  /** Zero-GC bitmask of currently unlocked 문파 융합 초식 (recomputed once per frame). */
+  private fusionMask = 0;
+  /** Counter for 독화태극진 periodic pool drop under the hero. */
+  private auraFusionTick = 0;
   private orbitPhase = 0;
   /**
    * Private copies of grid queries. damageEnemy() can run synergy / chain queries on the shared grid
@@ -377,6 +383,7 @@ export class WeaponSystem {
     for (let i = 0; i < MAX_POOLS; i++) {
       this.pools[i].active = false;
     }
+    this.auraFusionTick = 0;
   }
 
   public update(
@@ -405,6 +412,8 @@ export class WeaponSystem {
     this.onSynergyTriggered = onSynergyTriggered;
     this.onSkillCast = onSkillCast;
     this.onEffectVisual = onEffectVisual;
+    this.equipped = equippedSkills;
+    this.fusionMask = computeFusionMask(equippedSkills);
 
     if (this.primaryCooldown > 0) {
       this.primaryCooldown -= dt;
@@ -543,6 +552,9 @@ export class WeaponSystem {
         this.emitBurstAt(def, q.star, q.x, q.y, q.range, true);
         this.emitEffect('PLUM', q.x, q.y, q.star === 3 ? 1 : 0, 0, q.range);
         this.burstHit(def, q.star, q.damage, q.range, q.x, q.y);
+        if (this.fusionMask & FUSION_BITS.plum_thunder) {
+          this.triggerPlumThunder(q.x, q.y, q.range, q.damage);
+        }
       } else {
         if (q.kind === 2) this.emitBurstVisual(def, q.star, q.range, 0, true);
         this.burstHit(def, q.star, q.damage, q.range, player.x, player.y);
@@ -632,6 +644,10 @@ export class WeaponSystem {
           if (p.chain > 0) {
             this.chainFrom(ex, ey, idx, p.chain, p.chainRange, p.chainRange, Math.round(p.damage * p.chainDamage), 1, 'THUNDER', 0);
           }
+          // 문파 융합 — 뇌광일섬: 무영쾌검·일섬 관통 시 주변 적에게 푸른 연쇄 번개 방전
+          if (p.fx === 'WIND_CRESCENT' && (this.fusionMask & FUSION_BITS.thunder_flash)) {
+            this.chainFrom(ex, ey, idx, 3, 180, 180, Math.round(p.damage * 0.6), 0.85, 'THUNDER', 0.12, CHAIN_LOOK_FIST);
+          }
 
           if (p.pierce < PIERCE_ALL) {
             p.pierce -= 1;
@@ -670,6 +686,13 @@ export class WeaponSystem {
           // 현무빙갑 ★3: tortoise-shell guard
           this.player.guardRemaining = evo.guardDuration3 ?? 3;
           this.player.guardReduction = evo.guardReduction3;
+        }
+        // 문파 융합 — 빙화호신강: 발밑에 화독 장판 전개 + 화염독장 남은 쿨타임 절반 단축
+        if (this.fusionMask & FUSION_BITS.frostfire_aegis) {
+          const poolR = Math.min(96, range * 0.65);
+          this.openPoolAt(this.player.x, this.player.y, poolR, Math.round(damage * 0.45), 2.0, this.player.facingAngle);
+          const palmCd = this.auxCooldowns.get('fire_palm') ?? 0;
+          if (palmCd > 0) this.auxCooldowns.set('fire_palm', palmCd * 0.5);
         }
         return;
       }
@@ -726,6 +749,10 @@ export class WeaponSystem {
       this.emitBurstAt(def, star, x, y, range, false);
       this.emitEffect('PLUM', x, y, s3 ? 1 : 0, 0, range);
       this.burstHit(def, star, damage, range, x, y);
+      // 문파 융합 — 자전매화뇌: 매화 폭발 범위 내 적들에게 자색 낙뢰 연쇄 기폭
+      if (this.fusionMask & FUSION_BITS.plum_thunder) {
+        this.triggerPlumThunder(x, y, range, damage);
+      }
       const echo = def.evo?.echoDelay3;
       if (s3 && echo) this.queue(3, echo, def, star, 0, damage, range * 1.25, 0, 0, x, y);
     }
@@ -866,6 +893,16 @@ export class WeaponSystem {
       p.arcD0 = Math.max(1, Math.hypot(target.x - player.x, target.y - player.y));
       // fly until it lands, however the target runs (a safety cap only)
       p.life = THROWN_NEEDLE_MAX_LIFE;
+    }
+    // 문파 융합 — 풍독선풍: 태극 기류가 독침을 재가속해 사방 360° 관통 독풍침 6발 추가 방사
+    if (this.fusionMask & FUSION_BITS.gale_venom) {
+      const galeDmg = Math.round(damage * 0.65);
+      const a0 = this.orbitPhase;
+      for (let g = 0; g < 6; g++) {
+        const gp = this.fireProjectile(def, star, a0 + (g / 6) * Math.PI * 2, galeDmg, range * 0.95, 11, 2);
+        if (!gp) break;
+        gp.element = 'WIND';
+      }
     }
   }
 
@@ -1015,6 +1052,19 @@ export class WeaponSystem {
     }
     p.vx = Math.cos(angle) * p.speed;
     p.vy = Math.sin(angle) * p.speed;
+    // 문파 융합 — 천독검우: 비검 발사 시 좌우로 맹독침 2발을 흩뿌림
+    if (this.fusionMask & FUSION_BITS.venom_swords) {
+      const needleDef = AUX_SKILL_BY_ID.ice_needle;
+      if (needleDef) {
+        const ndmg = Math.round(p.damage * 0.55);
+        for (let s = -1; s <= 1; s += 2) {
+          const np = this.fireProjectile(needleDef, p.star, angle + s * 0.24, ndmg, 320, 10, 1);
+          if (!np) break;
+          np.x = p.x;
+          np.y = p.y;
+        }
+      }
+    }
   }
 
   private angleTo(idx: number): number {
@@ -1143,6 +1193,20 @@ export class WeaponSystem {
         }
       }
     }
+    if (def.behavior === 'AURA' && (this.fusionMask & FUSION_BITS.toxic_taiji)) {
+      // 문파 융합 — 독화태극진: 회전 검기 펄스마다 화독 불길 추가 타격 + 4펄스마다 발밑 소형 화독 장판
+      const burnDmg = Math.max(1, Math.round(damage * 0.75));
+      for (let i = 0; i < count; i++) {
+        const enemy = this.enemyAI.pool[this.scratchA[i]];
+        if (!enemy.active) continue;
+        if (!Collision.checkCircleCircle(cx, cy, range, enemy.x, enemy.y, enemy.def.radius)) continue;
+        this.damageEnemy(enemy, burnDmg, 'BURN', Math.atan2(enemy.y - cy, enemy.x - cx), false, false, 0);
+      }
+      this.auraFusionTick++;
+      if (this.auraFusionTick % 4 === 0) {
+        this.openPoolAt(cx, cy, 68, Math.max(1, Math.round(damage * 2.2)), 1.6, this.player.facingAngle);
+      }
+    }
     if (s3 && def.evo?.deflect3) {
       // 태극혜검진 ★3: the qi wall swallows enemy shots inside it
       const shots = this.enemyAI.enemyProjectiles;
@@ -1157,6 +1221,18 @@ export class WeaponSystem {
           this.emitEffect('DEFLECT', sp.x, sp.y, 0, 0, 22);
         }
       }
+    }
+  }
+
+  /** 문파 융합 — 자전매화뇌: 매화 폭발 범위 내 적 2명에게 자색 낙뢰 연쇄 기폭. */
+  private triggerPlumThunder(x: number, y: number, range: number, baseDamage: number): void {
+    const found = this.pickNearest(x, y, range, 2, false, 0);
+    const dmg = Math.round(baseDamage * 0.85);
+    for (let t = 0; t < found; t++) {
+      const target = this.enemyAI.pool[this.pickIdx[t]];
+      if (!target.active) continue;
+      this.emitEffect('SKY_BOLT', target.x + 24, target.y - 260, target.x, target.y, target.def.radius);
+      this.damageEnemy(target, dmg, 'THUNDER', Math.PI / 2, false, false, HIT_FEEL_RULES.defaultKnockback, 0.1);
     }
   }
 
@@ -1226,20 +1302,40 @@ export class WeaponSystem {
   private openPool(p: ProjectileInstance): void {
     const def = AUX_SKILL_BY_ID.fire_palm;
     const evo = def?.evo;
+    this.openPoolAt(
+      p.x,
+      p.y,
+      p.poolRadius,
+      Math.max(1, Math.round(p.damage * (evo?.poolTickDamage ?? 0.35))),
+      evo?.poolDuration ?? 2.2,
+      Math.atan2(p.vy, p.vx),
+      p.element
+    );
+  }
+
+  private openPoolAt(
+    x: number,
+    y: number,
+    radius: number,
+    tickDamage: number,
+    duration: number,
+    heading: number,
+    element: ElementType = 'BURN'
+  ): void {
+    const evo = AUX_SKILL_BY_ID.fire_palm?.evo;
     for (let i = 0; i < MAX_POOLS; i++) {
       const z = this.pools[i];
       if (z.active) continue;
       z.active = true;
-      z.x = p.x;
-      z.y = p.y;
-      z.radius = p.poolRadius;
-      z.life = evo?.poolDuration ?? 2.2;
+      z.x = x;
+      z.y = y;
+      z.radius = radius;
+      z.life = duration;
       z.interval = evo?.poolTick ?? 0.4;
       z.tick = z.interval;
-      z.damage = Math.max(1, Math.round(p.damage * (evo?.poolTickDamage ?? 0.35)));
-      z.element = p.element;
-      // y2 carries the throw's heading, so the palm print lies the way it flew
-      this.emitEffect('POOL', z.x, z.y, z.life, Math.atan2(p.vy, p.vx), z.radius);
+      z.damage = tickDamage;
+      z.element = element;
+      this.emitEffect('POOL', z.x, z.y, z.life, heading, z.radius);
       return;
     }
   }

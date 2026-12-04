@@ -9,6 +9,55 @@ export const ELEMENT_LABELS: Record<ElementType, string> = {
   THUNDER: '뇌(雷)',
 };
 
+/** 4대 진영 (Four Martial Factions of 무문 / Sectless). */
+export type FactionId = 'ORTHODOX' | 'BLOOD_SECT' | 'OUTLAND' | 'IMPERIAL';
+
+export interface FactionDef {
+  id: FactionId;
+  name: string;
+  hanja: string;
+  /** Primary ink/accent hex color for UI seals and hints. */
+  color: string;
+  /** Soft hanji-tinted pill background. */
+  bg: string;
+  shortDesc: string;
+}
+
+export const FACTIONS: Record<FactionId, FactionDef> = {
+  ORTHODOX: {
+    id: 'ORTHODOX',
+    name: '구파일방',
+    hanja: '九派一幫',
+    color: '#9a6b16',
+    bg: '#f2e6c8',
+    shortDesc: '담묵·금빛 · 질서의 진법과 뇌·빙 무공',
+  },
+  BLOOD_SECT: {
+    id: 'BLOOD_SECT',
+    name: '혈천교',
+    hanja: '血天敎',
+    color: '#a81b12',
+    bg: '#f3dbd6',
+    shortDesc: '농묵·주홍 · 파괴적 화·혈·마검 무공',
+  },
+  OUTLAND: {
+    id: 'OUTLAND',
+    name: '새외무림',
+    hanja: '塞外武林',
+    color: '#256347',
+    bg: '#d9eae0',
+    shortDesc: '청묵·비취 · 변칙 독·결빙 무공',
+  },
+  IMPERIAL: {
+    id: 'IMPERIAL',
+    name: '황실 그림자',
+    hanja: '皇室',
+    color: '#5a3278',
+    bg: '#e6dcf0',
+    shortDesc: '칠흑·자주 · 예리한 관통·암살 무공',
+  },
+};
+
 /**
  * Visual archetype of an auxiliary martial art (무공 이펙트 종류).
  * `effects/MartialArtFX.ts` maps each kind to its own procedural ink-wash rendering.
@@ -166,9 +215,11 @@ export interface PrimaryWeaponDef {
   /** Seconds between the swings of one 3-hit 연타 (see PRIMARY_COMBO). */
   comboGap: number;
   /**
-   * The weapon's own 보조 무공 kit (AUXILIARY_SKILLS ids): the only arts the tavern teaches a hero who
-   * fights with it. Each kit holds a pair of elements so at least one 오행 상생 is in reach.
+   * The weapon's innate 보조 무공 (auto-equipped at ★1 on run start). The remaining 3 slots
+   * are freely mixed from all 4-faction martial arts to forge 문파 융합 초식.
    */
+  innateSkillId: string;
+  /** Suggested starter affinities (kept for reference / preview). */
   auxSkills: readonly string[];
 }
 
@@ -250,6 +301,8 @@ export interface AuxiliarySkillDef {
   name: string;
   hanja: string;
   element: ElementType;
+  /** 4대 진영 affiliation (determines seal tint, faction alignment, and future envoy deals). */
+  faction: FactionId;
   description: string;
   evolutionDesc: string;
   cooldown: number;
@@ -285,6 +338,7 @@ export const PRIMARY_WEAPONS: Record<string, PrimaryWeaponDef> = {
     arcAngle: Math.PI * 0.55,
     color: 0x1a1817,
     comboGap: 0.2,
+    innateSkillId: 'fire_lotus',
     auxSkills: ['fire_lotus', 'wind_vortex', 'ink_shadow'],
   },
   fist: {
@@ -300,7 +354,8 @@ export const PRIMARY_WEAPONS: Record<string, PrimaryWeaponDef> = {
     arcAngle: Math.PI * 0.5,
     color: 0xb81d13,
     comboGap: 0.09,
-    auxSkills: ['fire_palm', 'lightning_chain', 'ice_prison'],
+    innateSkillId: 'lightning_chain',
+    auxSkills: ['lightning_chain', 'fire_palm', 'ice_prison'],
   },
   spear: {
     id: 'spear',
@@ -315,6 +370,7 @@ export const PRIMARY_WEAPONS: Record<string, PrimaryWeaponDef> = {
     arcAngle: Math.PI * 0.16,
     color: 0x2b5b84,
     comboGap: 0.15,
+    innateSkillId: 'wind_blade',
     auxSkills: ['wind_blade', 'ice_needle', 'lightning_step'],
   },
 };
@@ -325,6 +381,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     name: '화염독장',
     hanja: '火焰毒掌',
     sect: '사천당가',
+    faction: 'BLOOD_SECT',
     element: 'BURN',
     behavior: 'LOB_POOL',
     description: '적이 가장 많이 모인 곳에 독화 장력을 던져, 끓어오르는 화독 장판을 남깁니다 (밟은 적 내상).',
@@ -345,6 +402,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     name: '이십사수매화검법',
     hanja: '二十四手梅花劍法',
     sect: '화산파',
+    faction: 'ORTHODOX',
     element: 'BURN',
     behavior: 'FINISHER_BURST',
     description: '주무기 마무리 일격(3타)이 적중하면 그 자리에서 매화 검기가 흩날리며 폭발해 내상을 남깁니다.',
@@ -364,7 +422,8 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     id: 'wind_blade',
     name: '무영쾌검·일섬',
     hanja: '無影快劍·一閃',
-    sect: '북검',
+    sect: '금의위',
+    faction: 'IMPERIAL',
     element: 'WIND',
     behavior: 'MOVE_LINE',
     description: '이동하는 방향으로 공간을 가르는 수묵 섬광을 날려 일직선의 적을 꿰뚫어 벱니다.',
@@ -385,6 +444,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     name: '태극혜검진',
     hanja: '太極慧劍陣',
     sect: '무당파',
+    faction: 'ORTHODOX',
     element: 'WIND',
     behavior: 'AURA',
     description: '태극 검기가 몸 주위를 끊임없이 휘돌며 다가오는 적을 베고 밀어냅니다.',
@@ -404,7 +464,8 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     id: 'ice_needle',
     name: '만천화우',
     hanja: '滿天花雨',
-    sect: '사천당가',
+    sect: '남만독종',
+    faction: 'OUTLAND',
     element: 'BURN',
     behavior: 'DISTINCT_VOLLEY',
     description: '맹독을 먹인 암기를 하늘 가득 흩뿌려, 서로 다른 적에게 비처럼 쏟아붓고 독으로 내상을 입힙니다.',
@@ -425,6 +486,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     name: '현무빙갑',
     hanja: '玄武氷甲',
     sect: '북해빙궁',
+    faction: 'OUTLAND',
     element: 'CHILL',
     behavior: 'REACTIVE_NOVA',
     description: '적이 바짝 붙거나 피격당하면 얼음 방패와 서리 파동이 터져 나가 주변을 결빙시킵니다.',
@@ -445,6 +507,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     name: '구천뇌격',
     hanja: '九天雷擊',
     sect: '곤륜파',
+    faction: 'ORTHODOX',
     element: 'THUNDER',
     behavior: 'SKY_STRIKE',
     description: '내상·결빙이 걸린 적을 먼저 노려 하늘에서 자색 벼락을 내리꽂아 오행 상생을 터뜨립니다.',
@@ -465,6 +528,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     name: '백보신권·뇌전',
     hanja: '百步神拳·雷電',
     sect: '소림사',
+    faction: 'ORTHODOX',
     element: 'THUNDER',
     behavior: 'CHAIN',
     description: '권풍에 실린 푸른 뇌전이 적의 몸을 타고 4명까지 튕기며 감전 경직을 일으킵니다.',
@@ -485,6 +549,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     name: '어검술·묵룡',
     hanja: '御劍術·墨龍',
     sect: '만검종',
+    faction: 'BLOOD_SECT',
     element: 'NONE',
     behavior: 'ORBIT_SWORDS',
     description: '먹물로 빚은 비검 3자루가 몸 주위를 공전하다가 가까운 적들을 꿰뚫으며 날아갑니다.',
@@ -566,3 +631,158 @@ export const SYNERGY_RULES: SynergyRule[] = [
     description: 'CHILL + WIND: 전방 부채꼴 냉기 돌풍 방출 및 결빙(結氷) 지속시간 초기화!',
   },
 ];
+
+// ───────────────────────────── 문파 융합 초식 (Sect Fusion Skills) ─────────────────────────────
+
+export type FusionId =
+  | 'toxic_taiji'
+  | 'plum_thunder'
+  | 'venom_swords'
+  | 'thunder_flash'
+  | 'frostfire_aegis'
+  | 'gale_venom';
+
+export const FUSION_BITS = {
+  toxic_taiji: 1 << 0,
+  plum_thunder: 1 << 1,
+  venom_swords: 1 << 2,
+  thunder_flash: 1 << 3,
+  frostfire_aegis: 1 << 4,
+  gale_venom: 1 << 5,
+} as const;
+
+export interface SectFusionDef {
+  id: FusionId;
+  bit: number;
+  name: string;
+  hanja: string;
+  skillA: string;
+  skillB: string;
+  /** Minimum star required on BOTH component skills to unlock the fusion. */
+  minStar: 2;
+  color: string;
+  description: string;
+}
+
+export const SECT_FUSIONS: readonly SectFusionDef[] = [
+  {
+    id: 'toxic_taiji',
+    bit: FUSION_BITS.toxic_taiji,
+    name: '독화태극진',
+    hanja: '毒火太極陣',
+    skillA: 'fire_palm',
+    skillB: 'wind_vortex',
+    minStar: 2,
+    color: '#c93416',
+    description: '태극혜검진이 회전할 때마다 화독 불길이 번져 내상을 걸고, 주기적으로 발밑에 소형 화독 장판을 펼칩니다.',
+  },
+  {
+    id: 'plum_thunder',
+    bit: FUSION_BITS.plum_thunder,
+    name: '자전매화뇌',
+    hanja: '紫電梅花雷',
+    skillA: 'fire_lotus',
+    skillB: 'lightning_step',
+    minStar: 2,
+    color: '#7b4b94',
+    description: '이십사수매화검법 폭발 시 범위 내 적들에게 자색 낙뢰가 연쇄 기폭되어 뇌화폭렬을 자동 유도합니다.',
+  },
+  {
+    id: 'venom_swords',
+    bit: FUSION_BITS.venom_swords,
+    name: '천독검우',
+    hanja: '千毒劍雨',
+    skillA: 'ink_shadow',
+    skillB: 'ice_needle',
+    minStar: 2,
+    color: '#2d6e52',
+    description: '묵룡 비검이 발사될 때마다 좌우로 맹독침 2발을 흩뿌려 주변 적에게 내상을 퍼뜨립니다.',
+  },
+  {
+    id: 'thunder_flash',
+    bit: FUSION_BITS.thunder_flash,
+    name: '뇌광일섬',
+    hanja: '雷光一閃',
+    skillA: 'wind_blade',
+    skillB: 'lightning_chain',
+    minStar: 2,
+    color: '#3a6fd8',
+    description: '무영쾌검·일섬이 적을 관통할 때마다 주변 3명에게 푸른 연쇄 번개가 동시 방전됩니다.',
+  },
+  {
+    id: 'frostfire_aegis',
+    bit: FUSION_BITS.frostfire_aegis,
+    name: '빙화호신강',
+    hanja: '冰火護身罡',
+    skillA: 'ice_prison',
+    skillB: 'fire_palm',
+    minStar: 2,
+    color: '#b81d13',
+    description: '현무빙갑 발동 시 발밑에 화독 장판을 동시에 펼쳐 결빙·내상을 겹치고, 화염독장 남은 쿨타임을 절반으로 줄입니다.',
+  },
+  {
+    id: 'gale_venom',
+    bit: FUSION_BITS.gale_venom,
+    name: '풍독선풍',
+    hanja: '風毒旋風',
+    skillA: 'ice_needle',
+    skillB: 'wind_vortex',
+    minStar: 2,
+    color: '#2e7a56',
+    description: '만천화우 발동 시 태극 기류가 독침을 재가속시켜 사방 360°로 관통 독풍침 6발을 추가 방사합니다.',
+  },
+];
+
+/**
+ * Zero-GC bitmask of active 문파 융합 초식 (called per frame in WeaponSystem.update).
+ * Uses plain index loops with zero allocations.
+ */
+export function computeFusionMask(equipped: readonly { skillId: string; star: number }[]): number {
+  let mask = 0;
+  const n = equipped.length;
+  for (let f = 0; f < SECT_FUSIONS.length; f++) {
+    const def = SECT_FUSIONS[f];
+    let hasA = false;
+    let hasB = false;
+    for (let i = 0; i < n; i++) {
+      const eq = equipped[i];
+      if (eq.star < def.minStar) continue;
+      if (eq.skillId === def.skillA) hasA = true;
+      else if (eq.skillId === def.skillB) hasB = true;
+    }
+    if (hasA && hasB) mask |= def.bit;
+  }
+  return mask;
+}
+
+/** UI helper: returns currently active SectFusionDef list (outside combat loop). */
+export function getActiveFusions(equipped: readonly { skillId: string; star: number }[]): SectFusionDef[] {
+  const mask = computeFusionMask(equipped);
+  if (mask === 0) return [];
+  const out: SectFusionDef[] = [];
+  for (let f = 0; f < SECT_FUSIONS.length; f++) {
+    if (mask & SECT_FUSIONS[f].bit) out.push(SECT_FUSIONS[f]);
+  }
+  return out;
+}
+
+/**
+ * Tavern UI helper: given a skill card and currently equipped skills, returns fusion(s) that this skill
+ * pairs with among already-equipped skills (so the player sees "융합 가능: 독화태극진" immediately!).
+ */
+export function findPotentialFusionsFor(
+  skillId: string,
+  equipped: readonly { skillId: string; star: number }[]
+): SectFusionDef[] {
+  const out: SectFusionDef[] = [];
+  for (let f = 0; f < SECT_FUSIONS.length; f++) {
+    const def = SECT_FUSIONS[f];
+    const partnerId = def.skillA === skillId ? def.skillB : def.skillB === skillId ? def.skillA : null;
+    if (!partnerId) continue;
+    if (equipped.some((e) => e.skillId === partnerId)) {
+      out.push(def);
+    }
+  }
+  return out;
+}
+

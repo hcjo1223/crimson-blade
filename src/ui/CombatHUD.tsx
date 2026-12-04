@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MAX_AUX_SLOTS, useGameStore } from '@/store/useGameStore';
-import { AUXILIARY_SKILLS } from '@/data/martialArts';
+import { AUXILIARY_SKILLS, FACTIONS, getActiveFusions } from '@/data/martialArts';
 import { WAVE_DEFS } from '@/data/waves';
 
 export interface JoystickVectorCallback {
@@ -99,6 +99,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
   const qiPercent = Math.max(0, Math.min(100, (qi / Math.max(1, maxQi)) * 100));
   const showJustDodge = Date.now() - justDodgeBannerTimer < 1100;
   const overdriveReady = qi >= maxQi && !overdriveActive;
+  const activeFusions = getActiveFusions(equippedSkills);
 
   return (
     <div className="combat-hud">
@@ -135,12 +136,12 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
         )}
       </div>
 
-      {/* Top Mobile Compact Bar with Circular Nameless Swordsman Portrait */}
+      {/* Top Mobile Compact Bar with Circular Portrait */}
       <div className="hud-top-wrapper">
         <div className="hud-top-bar">
           {/* Left: Portrait + Vitals Box */}
           <div className="hud-hero-left">
-            <div className="hero-portrait-medallion" title="무명 협객 (Nameless Swordsman)">
+            <div className="hero-portrait-medallion" title="무문 협객 (Sectless)">
               <img
                 src="./hero-portrait.webp"
                 className="portrait-img"
@@ -217,10 +218,9 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
           </div>
         </div>
 
-        {/* Second row: equipped martial arts */}
+        {/* Second row: equipped 4-slot auxiliary martial arts + active 문파 융합 badges */}
         <div className="hud-sub-row">
-          {/* Equipped 3-Slot Auxiliary Martial Arts Pill Strip */}
-          <div className="mobile-skill-strip">
+          <div className="mobile-skill-strip slots-4">
             {Array.from({ length: MAX_AUX_SLOTS }).map((_, slotIdx) => {
               const eq = equippedSkills[slotIdx];
               const def = eq ? AUXILIARY_SKILLS.find((s) => s.id === eq.skillId) : null;
@@ -231,14 +231,32 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
                   </div>
                 );
               }
+              const faction = FACTIONS[def.faction];
               return (
-                <div key={eq.skillId} className="skill-pill">
+                <div
+                  key={eq.skillId}
+                  className="skill-pill"
+                  style={{ borderLeft: `3px solid ${faction.color}` }}
+                >
                   <span className="skill-pill-stars">{'★'.repeat(eq.star)}</span>
                   <span className="skill-pill-name">{def.name}</span>
                 </div>
               );
             })}
           </div>
+          {activeFusions.length > 0 && (
+            <div className="hud-fusion-strip">
+              {activeFusions.map((f) => (
+                <span
+                  key={f.id}
+                  className="hud-fusion-pill"
+                  style={{ borderColor: f.color, color: f.color }}
+                >
+                  ⚡ {f.name}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Boss HP Bar */}
