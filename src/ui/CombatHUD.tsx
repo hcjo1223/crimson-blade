@@ -205,8 +205,10 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
                 <div className="wave-title">{waveDef.title}</div>
                 {waveTimeRemaining > 0 ? (
                   <div className="wave-timer">{waveTimeRemaining.toFixed(1)}초</div>
-                ) : (
+                ) : enemiesRemaining > 0 ? (
                   <div className="wave-timer mopup">잔당 소탕 · {enemiesRemaining}명</div>
+                ) : (
+                  <div className="wave-timer mopup">장 돌파 · 객잔으로...</div>
                 )}
               </div>
             </div>

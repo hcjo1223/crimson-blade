@@ -1,6 +1,6 @@
 import { EnemyArchetypeId } from '@/data/enemies';
 import { FactionId } from '@/data/martialArts';
-import { BOSS_DEATH_GRACE, WAVE_DEFS, WaveDef } from '@/data/waves';
+import { BOSS_DEATH_GRACE, WAVE_CLEAR_GRACE, WAVE_DEFS, WaveDef } from '@/data/waves';
 import { EnemyAI, EnemyInstance } from './EnemyAI';
 import { PlayerController } from './PlayerController';
 
@@ -32,6 +32,8 @@ export class WaveSpawner {
   public activeBossId: EnemyArchetypeId | undefined = undefined;
   /** Time since the boss fell (boss waves hold the clear for BOSS_DEATH_GRACE). */
   private bossDownTime = 0;
+  /** Time elapsed after timer ended and the last enemy died (waits WAVE_CLEAR_GRACE before tavern). */
+  private clearGraceTime = 0;
   /** Event wave flag: Wave 7 & Wave 9 spawn opposing 구파일방(1) vs 혈천교(2) squads! */
   public isChaosNight = false;
   private chaosClusterToggle = false;
@@ -56,6 +58,7 @@ export class WaveSpawner {
     this.activeBoss = null;
     this.activeBossId = bossOverrideId ?? this.currentWaveDef.bossId;
     this.bossDownTime = 0;
+    this.clearGraceTime = 0;
     this.isChaosNight = waveNumber === 7 || waveNumber === 9;
     this.chaosClusterToggle = false;
     this.pendingAmbushFaction = ambushFaction;
@@ -87,8 +90,8 @@ export class WaveSpawner {
 
   /**
    * Updates wave timer and spawns enemy clusters around the player's viewport perimeter.
-   * Returns true when the wave is cleared: the timer has run out (or the boss is down) AND
-   * every remaining enemy has been defeated (잔당 소탕). Spawning stops near the end of the timer.
+   * Returns true when the wave is cleared: the timer has run out (or the boss is down),
+   * every remaining enemy has been defeated (잔당 소탕), AND WAVE_CLEAR_GRACE (1s) has passed.
    */
   public update(
     dt: number,
@@ -123,16 +126,28 @@ export class WaveSpawner {
       this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, clusterSize, tag);
     }
 
-    // Boss wave: once the boss falls, stop reinforcements and move to the mop-up phase
+    // Boss wave: once the boss falls, stop reinforcements and wait for BOSS_DEATH_GRACE
     if (this.activeBossId) {
       const bossDown = !this.activeBoss || !this.activeBoss.active;
-      if (!bossDown) return false;
+      if (!bossDown) {
+        this.clearGraceTime = 0;
+        return false;
+      }
       if (this.timeRemaining > 0) this.timeRemaining = 0;
       this.bossDownTime += dt;
-      if (this.bossDownTime < BOSS_DEATH_GRACE) return false;
     }
 
-    return this.timeRemaining <= 0 && enemyAI.activeCount === 0;
+    if (this.timeRemaining <= 0 && enemyAI.activeCount === 0) {
+      this.clearGraceTime += dt;
+    } else {
+      this.clearGraceTime = 0;
+    }
+
+    if (this.activeBossId && this.bossDownTime < BOSS_DEATH_GRACE) {
+      return false;
+    }
+
+    return this.clearGraceTime >= WAVE_CLEAR_GRACE;
   }
 
   private spawnAmbushSquad(
