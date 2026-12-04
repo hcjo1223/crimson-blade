@@ -21,7 +21,10 @@ import {
   getDominantFaction,
   getInnkeeperDialogue,
 } from "@/data/factions";
+import { ENEMY_DEFS } from "@/data/enemies";
+import { CODEX_SEALS } from "@/data/meta";
 import { SHOP_ECONOMY } from "@/data/augments";
+import { useMetaStore } from "@/store/useMetaStore";
 
 const FACTION_ORDER: FactionId[] = ["ORTHODOX", "BLOOD_SECT", "OUTLAND", "IMPERIAL"];
 
@@ -39,6 +42,7 @@ export const TavernOverlay: React.FC = () => {
     hasChosenEnvoy,
     envoyNotice,
     tookDamageLastWave,
+    finalBossId,
     shopSkills,
     rerollCount,
     fusionNotice,
@@ -54,6 +58,7 @@ export const TavernOverlay: React.FC = () => {
     restartGame,
     returnToTitle,
   } = useGameStore();
+  const { lastRunReward, setCodexOpen } = useMetaStore();
 
   // Departing without taking the free augment needs a second tap, so it can't be skipped by accident
   const [confirmSkip, setConfirmSkip] = useState(false);
@@ -88,6 +93,7 @@ export const TavernOverlay: React.FC = () => {
 
   if (phase === "VICTORY" || phase === "DEFEAT") {
     const isVictory = phase === "VICTORY";
+    const bossLabel = finalBossId ? ENEMY_DEFS[finalBossId]?.name : "천마혈존";
     return (
       <div className="tavern-overlay result-overlay">
         <div className="tavern-paper result-paper">
@@ -97,8 +103,8 @@ export const TavernOverlay: React.FC = () => {
           <h1>{isVictory ? "무문(無門) · 강호 제패!" : "강호에 쓰러지다"}</h1>
           <p className="result-desc">
             {isVictory
-              ? "4대 진영의 비급을 융합해 천마혈존을 베어냈습니다. 문파 없는 이단아의 검흔이 강호의 전설로 남을 것입니다."
-              : `제${currentWave}장에서 적의 포위망에 쓰러졌습니다. 잔월객잔에서 전열을 가다듬고 다시 출진하십시오.`}
+              ? `4대 진영의 비급을 융합해 「${bossLabel}」을(를) 베어냈습니다. 문파 없는 이단아의 검흔이 강호의 전설로 남을 것입니다.`
+              : `제${currentWave}장에서 적의 포위망에 쓰러졌습니다. 명성을 쌓아 경지를 올리고 다시 출진하십시오.`}
           </p>
           <dl className="result-stats">
             <div>
@@ -110,16 +116,31 @@ export const TavernOverlay: React.FC = () => {
               <dd>{kills}명</dd>
             </div>
             <div>
-              <dt>문파 융합</dt>
-              <dd>{activeFusions.length}종</dd>
+              <dt>획득 명성</dt>
+              <dd style={{ color: "#b81d13" }}>+{lastRunReward?.fameEarned ?? 0}</dd>
             </div>
           </dl>
+          {lastRunReward && lastRunReward.newlyUnlockedSeals.length > 0 && (
+            <div className="fusion-unlock-banner" style={{ marginBottom: 12 }}>
+              주홍 인장 해금:{" "}
+              {lastRunReward.newlyUnlockedSeals
+                .map((sid) => CODEX_SEALS.find((s) => s.id === sid)?.name ?? sid)
+                .join(" · ")}
+            </div>
+          )}
           <button
             type="button"
             className="ink-btn crimson result-restart"
             onClick={restartGame}
           >
             다시 강호로 출진 (재시작)
+          </button>
+          <button
+            type="button"
+            className="ink-btn result-restart"
+            onClick={() => setCodexOpen(true)}
+          >
+            무문록 · 경지 수련 열기
           </button>
           <button type="button" className="ink-btn result-restart" onClick={returnToTitle}>
             다른 무기로 시작 (주무기 선택)
@@ -276,7 +297,11 @@ export const TavernOverlay: React.FC = () => {
                       className="ink-btn envoy-accept-btn"
                       style={
                         !hasChosenEnvoy
-                          ? { borderColor: faction.color, color: faction.color }
+                          ? {
+                              background: faction.color,
+                              borderColor: faction.color,
+                              color: "#fff8ec",
+                            }
                           : undefined
                       }
                       disabled={hasChosenEnvoy}

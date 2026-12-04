@@ -24,11 +24,12 @@ import { getWaveHanjiTheme, HanjiThemeId } from '@/data/factions';
 import { BossAnimator } from '@/effects/BossAnimator';
 import { EnemyAnimator } from '@/effects/EnemyAnimator';
 import { SoundSynth } from '@/effects/SoundSynth';
-import { useGameStore } from '@/store/useGameStore';
+import { resolveFinalBossForRun, useGameStore } from '@/store/useGameStore';
 import { CombatHUD } from '@/ui/CombatHUD';
 import { TavernOverlay } from '@/ui/TavernOverlay';
 import { PauseOverlay } from '@/ui/PauseOverlay';
 import { TitleOverlay } from '@/ui/TitleOverlay';
+import { CodexOverlay } from '@/ui/CodexOverlay';
 
 const ARENA_WIDTH = 2200;
 const ARENA_HEIGHT = 2200;
@@ -238,6 +239,10 @@ export const App: React.FC = () => {
           player.reset(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5, store.maxHp, store.hp);
           weaponSystem.clearProjectiles();
           martialFx.clear();
+          const wave12Boss =
+            store.currentWave === 12
+              ? store.finalBossId ?? resolveFinalBossForRun(store.reputation, store.dealsAccepted)
+              : undefined;
           waveSpawner.startWave(
             store.currentWave,
             enemyAI,
@@ -245,8 +250,14 @@ export const App: React.FC = () => {
             ARENA_WIDTH,
             ARENA_HEIGHT,
             store.waveMods.ambushFaction,
-            showWaveEventBanner
+            showWaveEventBanner,
+            wave12Boss
           );
+          if (wave12Boss === 'BOSS_SWORD_SAINT') {
+            showWaveEventBanner('【 정파 심판 】 구파일방 대장로 · 검선이 마도를 처단하러 강림합니다!');
+          } else if (wave12Boss === 'BOSS_IMPERIAL_CHIEF') {
+            showWaveEventBanner('【 토사구팽 】 황실 금의위 총통 · 백면수라가 강림합니다!');
+          }
           bossAnimator.prepare(waveSpawner.activeBossId);
           enemyAnimator.prepare(waveSpawner.currentWaveDef.enemyPool);
           // Bake the pixelfx skill effects this loadout can show, behind the chapter transition
@@ -594,7 +605,7 @@ export const App: React.FC = () => {
             const endY = enemyAI.bossLaserY + Math.sin(armAngle) * 520;
             dynamicGfx.moveTo(enemyAI.bossLaserX, enemyAI.bossLaserY);
             dynamicGfx.lineTo(endX, endY);
-            dynamicGfx.stroke({ width: 14, color: 0xb81d13, alpha: 0.35 });
+            dynamicGfx.stroke({ width: 14, color: enemyAI.bossLaserColor, alpha: 0.38 });
             dynamicGfx.moveTo(enemyAI.bossLaserX, enemyAI.bossLaserY);
             dynamicGfx.lineTo(endX, endY);
             dynamicGfx.stroke({ width: 4, color: 0xfff3e0, alpha: 0.9 });
@@ -822,6 +833,7 @@ export const App: React.FC = () => {
       <CombatHUD onJoystickChange={handleJoystickChange} />
       <PauseOverlay />
       <TavernOverlay />
+      <CodexOverlay />
     </div>
   );
 };

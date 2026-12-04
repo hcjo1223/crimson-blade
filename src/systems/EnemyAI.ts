@@ -83,11 +83,12 @@ export class EnemyAI {
   public readonly hazardZones: BloodHazardZone[] = [];
   public readonly maxHazards = 48;
 
-  // Boss 2 Phase 2 rotating cross laser state
+  // Boss Phase 2 rotating cross laser state (혈해검진 crimson / 천검진 gold)
   public bossLaserActive = false;
   public bossLaserX = 0;
   public bossLaserY = 0;
   public bossLaserAngle = 0;
+  public bossLaserColor = 0xb81d13;
   private bossLaserTickTimer = 0;
 
   // Wave-level modifiers driven by tavern envoy pacts & curses (Zero-GC scalar fields)
@@ -348,12 +349,16 @@ export class EnemyAI {
       if (e.rootTimer > 0) e.rootTimer -= dt;
       const speedMod = (e.rootTimer > 0 ? 0 : e.statusEffect === 'CHILL' ? 0.55 : 1.0) * this.enemySpeedMult;
 
-      // BOSS_BLOOD_LORD Phase 2 rotating cross laser (혈해검진)
-      if (e.def.id === 'BOSS_BLOOD_LORD' && e.hp <= e.maxHp * 0.5) {
+      // BOSS_BLOOD_LORD (혈해검진) & BOSS_SWORD_SAINT (금빛 천검진) Phase 2 rotating cross laser
+      if (
+        (e.def.id === 'BOSS_BLOOD_LORD' || e.def.id === 'BOSS_SWORD_SAINT') &&
+        e.hp <= e.maxHp * 0.5
+      ) {
         this.bossLaserActive = true;
         this.bossLaserX = e.x;
         this.bossLaserY = e.y;
-        this.bossLaserAngle += dt * 0.85;
+        this.bossLaserColor = e.def.id === 'BOSS_SWORD_SAINT' ? 0xd99b26 : 0xb81d13;
+        this.bossLaserAngle += dt * (e.def.id === 'BOSS_SWORD_SAINT' ? 1.05 : 0.85);
         this.bossLaserTickTimer -= dt;
         if (this.bossLaserTickTimer <= 0) {
           for (let arm = 0; arm < 4; arm++) {
@@ -690,6 +695,69 @@ export class EnemyAI {
           0xb81d13,
           2.6
         );
+      }
+    }
+
+    // 6. BOSS_SWORD_SAINT (구파일방 검선): Golden sword-qi fan + 3 delayed heavenly judgment seals
+    if (e.def.id === 'BOSS_SWORD_SAINT') {
+      const count = 8;
+      for (let r = 0; r < count; r++) {
+        const ra = e.attackAngle + ((r - (count - 1) * 0.5) * 0.22);
+        this.spawnEnemyProjectile(
+          e.x,
+          e.y,
+          Math.cos(ra) * 390,
+          Math.sin(ra) * 390,
+          9,
+          26,
+          0xd99b26,
+          2.5
+        );
+      }
+      // Drop 2 delayed golden judgment circles around player
+      this.spawnHazardZone(player.x, player.y, 72, 28, 1.05, 0.25, false);
+      const offA = e.patternCounter * 1.4;
+      this.spawnHazardZone(
+        player.x + Math.cos(offA) * 115,
+        player.y + Math.sin(offA) * 115,
+        66,
+        24,
+        1.15,
+        0.25,
+        false
+      );
+    }
+
+    // 7. BOSS_IMPERIAL_CHIEF (황실 금의위 총통): Fast violet execution daggers + phase-2 ambush ring
+    if (e.def.id === 'BOSS_IMPERIAL_CHIEF') {
+      for (let k = -2; k <= 2; k++) {
+        const a = e.attackAngle + k * 0.19;
+        this.spawnEnemyProjectile(
+          e.x,
+          e.y,
+          Math.cos(a) * 470,
+          Math.sin(a) * 470,
+          8,
+          26,
+          0x6b3fa0,
+          2.2
+        );
+      }
+      if (e.hp <= e.maxHp * 0.5) {
+        const blades = 12;
+        for (let r = 0; r < blades; r++) {
+          const ra = (r / blades) * Math.PI * 2 + e.patternCounter * 0.35;
+          this.spawnEnemyProjectile(
+            e.x,
+            e.y,
+            Math.cos(ra) * 350,
+            Math.sin(ra) * 350,
+            7,
+            22,
+            0x9b5de5,
+            2.5
+          );
+        }
       }
     }
 

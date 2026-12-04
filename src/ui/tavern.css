@@ -2242,4 +2242,332 @@ div.pause-weapon {
   font-size: 0.8rem !important;
 }
 
+/* =========================================================================
+   Phase 4: 무문록 (CodexOverlay), Red Ink Stamps, Realm & Blood Cult Curses
+   ========================================================================= */
+.title-codex-btn {
+  margin-top: 8px;
+  min-width: 196px;
+  padding: 9px 18px;
+  background: rgba(244, 236, 223, 0.92);
+  color: #1a1817;
+  border: 2px solid #1a1817;
+  box-shadow: 3px 3px 0 rgba(26, 24, 23, 0.72);
+  font-family: 'Noto Serif KR', serif;
+  font-size: 0.86rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.title-codex-btn:active {
+  transform: translate(1px, 1px);
+}
+
+.codex-overlay {
+  z-index: 60 !important;
+}
+
+.codex-paper {
+  max-width: 780px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.codex-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--ink-black);
+}
+
+.codex-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.codex-title-row h1 {
+  font-size: 1.35rem;
+  font-weight: 900;
+  margin: 0;
+}
+
+.codex-realm-badge {
+  font-size: 0.76rem;
+  font-weight: 900;
+  padding: 2px 8px;
+  border: 1.5px solid #b81d13;
+  color: #b81d13;
+  background: rgba(184, 29, 19, 0.09);
+}
+
+.codex-sub {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  color: #4a403a;
+}
+
+.codex-close-btn {
+  flex-shrink: 0;
+  padding: 6px 12px !important;
+  font-size: 0.8rem !important;
+}
+
+.codex-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.codex-tab-btn {
+  padding: 8px 6px;
+  background: rgba(255, 250, 240, 0.75);
+  border: 1.5px solid var(--ink-black);
+  color: var(--ink-black);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.codex-tab-btn.active {
+  background: var(--ink-black);
+  color: #fff6ea;
+}
+
+.codex-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.codex-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.codex-filter-chip {
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 800;
+  border: 1.5px solid #1a1817;
+  background: rgba(255, 252, 245, 0.85);
+  color: #1a1817;
+  cursor: pointer;
+}
+
+.codex-filter-chip.active {
+  background: #1a1817;
+  color: #fff8ec;
+}
+
+.codex-section-label {
+  font-size: 0.82rem;
+  font-weight: 900;
+  color: #1a1817;
+  margin-top: 4px;
+}
+
+.codex-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .codex-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.codex-card {
+  padding: 9px 10px;
+  background: rgba(255, 251, 242, 0.86);
+  border: 1.5px solid rgba(26, 24, 23, 0.45);
+}
+
+.codex-card.locked {
+  opacity: 0.68;
+  background: rgba(226, 218, 204, 0.6);
+}
+
+.codex-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.codex-card-title {
+  font-size: 0.85rem;
+  font-weight: 900;
+  color: #1a1817;
+}
+
+.codex-card-desc {
+  margin: 0;
+  font-size: 0.76rem;
+  color: #4a403a;
+  line-height: 1.4;
+  word-break: keep-all;
+}
+
+.red-ink-stamp {
+  flex-shrink: 0;
+  font-size: 0.68rem;
+  font-weight: 900;
+  padding: 1px 5px;
+  color: #b81d13;
+  border: 1.5px solid #b81d13;
+  background: rgba(184, 29, 19, 0.08);
+  transform: rotate(-4deg);
+}
+
+.seal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .seal-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.seal-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  background: rgba(242, 234, 220, 0.75);
+  border: 1.5px solid rgba(26, 24, 23, 0.35);
+}
+
+.seal-card.stamped {
+  background: rgba(255, 250, 240, 0.96);
+  border-color: #b81d13;
+}
+
+.seal-stamp-box {
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  font-weight: 900;
+  border: 2px dashed rgba(26, 24, 23, 0.35);
+  color: rgba(26, 24, 23, 0.35);
+}
+
+.seal-stamp-box.stamped {
+  border: 2.5px solid #b81d13;
+  color: #fff6ea;
+  background: #b81d13;
+  transform: rotate(-6deg);
+  box-shadow: 2px 2px 0 rgba(120, 14, 10, 0.35);
+}
+
+.seal-card-name {
+  font-size: 0.86rem;
+  font-weight: 900;
+  color: #1a1817;
+}
+
+.seal-card-cond {
+  margin: 2px 0 0;
+  font-size: 0.74rem;
+  color: #4a403a;
+  line-height: 1.35;
+}
+
+.realm-ladder {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.realm-step {
+  padding: 8px 10px;
+  border: 1.5px solid rgba(26, 24, 23, 0.3);
+  background: rgba(240, 232, 218, 0.65);
+}
+
+.realm-step.reached {
+  background: rgba(255, 250, 240, 0.95);
+  border-color: #9a6b16;
+}
+
+.realm-step.next {
+  border: 2px solid #b81d13;
+  box-shadow: 0 0 0 1px rgba(184, 29, 19, 0.25);
+}
+
+.realm-step-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.86rem;
+  margin-bottom: 2px;
+}
+
+.realm-status-tag {
+  font-size: 0.74rem;
+  font-weight: 900;
+  color: #b81d13;
+}
+
+.realm-upgrade-btn {
+  margin-top: 6px;
+  width: 100%;
+  min-height: 44px;
+}
+
+.curse-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.curse-toggle-card {
+  width: 100%;
+  text-align: left;
+  padding: 9px 11px;
+  font-family: inherit;
+  background: rgba(255, 250, 240, 0.85);
+  border: 1.5px solid #1a1817;
+  cursor: pointer;
+}
+
+.curse-toggle-card.active {
+  background: rgba(168, 27, 18, 0.14);
+  border: 2px solid #b81d13;
+}
+
+.curse-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.85rem;
+  margin-bottom: 3px;
+}
+
+.curse-state {
+  font-size: 0.74rem;
+  font-weight: 900;
+  color: #b81d13;
+}
+
+
 

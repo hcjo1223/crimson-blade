@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { innateSkillOf, useGameStore } from '@/store/useGameStore';
+import { useMetaStore } from '@/store/useMetaStore';
 import { FACTIONS, PRIMARY_WEAPONS } from '@/data/martialArts';
+import { getRealmTier } from '@/data/meta';
 import { SoundSynth } from '@/effects/SoundSynth';
 
 /**
@@ -9,6 +11,7 @@ import { SoundSynth } from '@/effects/SoundSynth';
  */
 export const TitleOverlay: React.FC = () => {
   const { phase, primaryWeaponId, muted, setPrimaryWeapon, startGameFromTitle, toggleMute } = useGameStore();
+  const { realmLevel, fame, setCodexOpen } = useMetaStore();
   const [introDone, setIntroDone] = useState(false);
   const [slashTriggered, setSlashTriggered] = useState(false);
   // 'title': logo + small "게임 시작" button; 'select': weapon picker & 출진 sheet
@@ -43,6 +46,7 @@ export const TitleOverlay: React.FC = () => {
 
   const innate = innateSkillOf(primaryWeaponId);
   const innateFaction = FACTIONS[innate.faction];
+  const currentRealm = getRealmTier(realmLevel);
 
   return (
     <div
@@ -111,7 +115,7 @@ export const TitleOverlay: React.FC = () => {
           <p className="title-logo-eng" aria-hidden="true">SECTLESS</p>
           <p className="title-logo-sub" aria-hidden="true">문파가 없기에, 강호의 모든 비급을 훔쳐 섞는다</p>
         </header>
-        {/* Title screen: only a small start button */}
+        {/* Title screen: start button + 무문록 (codex & realm) */}
         <div
           className={`title-action-panel ${introDone && screen === 'title' ? 'menu-visible' : 'menu-hidden'}`}
           onClick={(e) => e.stopPropagation()}
@@ -123,6 +127,14 @@ export const TitleOverlay: React.FC = () => {
             onClick={() => setScreen('select')}
           >
             게임 시작
+          </button>
+          <button
+            type="button"
+            className="title-codex-btn"
+            disabled={!introDone || screen !== 'title'}
+            onClick={() => setCodexOpen(true)}
+          >
+            무문록 · {currentRealm.name} ({fame} 명성)
           </button>
         </div>
       </div>

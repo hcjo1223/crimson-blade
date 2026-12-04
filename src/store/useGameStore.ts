@@ -7,16 +7,21 @@ import {
   PRIMARY_WEAPONS,
   SECT_FUSIONS,
   computeFusionMask,
+  getActiveFusions,
 } from '@/data/martialArts';
 import {
   ENVOY_DEALS,
   EnvoyDealDef,
   FACTION_RIVALS,
   INITIAL_REPUTATION,
+  getDominantFaction,
 } from '@/data/factions';
+import { EnemyArchetypeId } from '@/data/enemies';
 import { AUGMENT_POOL, AugmentDef, SHOP_ECONOMY } from '@/data/augments';
+import { getRealmTier } from '@/data/meta';
 import { WAVE_DEFS } from '@/data/waves';
 import { SoundSynth } from '@/effects/SoundSynth';
+import { getActiveCurseMods, useMetaStore } from './useMetaStore';
 
 export interface MobileActions {
   readonly dash: boolean;
@@ -152,6 +157,10 @@ interface GameStoreState {
   synergyBannerText: string | null;
   /** Number of 파갑 일섬 (Mind Eye armor-breaking slashes) landed this run. */
   armorBreakCount: number;
+  /** Run milestone flags persisted into 무문록 codex when the run ends. */
+  survivedImperialAmbush: boolean;
+  clearedChaosNight: boolean;
+  finalBossId: EnemyArchetypeId | null;
 
   // Actions
   startGameFromTitle: () => void;
@@ -314,9 +323,31 @@ export function skillPrice(skill: AuxiliarySkillDef, owned: number, wave: number
   return shopPrice(skill.cost * step, wave);
 }
 
-/** Tavern reroll price (scales gently per reroll in the same visit + chapter). */
+/** Tavern reroll price (scales gently per reroll in the same visit + chapter; 일류+ gets 1st reroll free). */
 export function rerollPrice(rerollCount: number, wave: number): number {
+  const tier = getRealmTier(useMetaStore.getState().realmLevel);
+  if (rerollCount === 0 && tier.freeFirstReroll) return 0;
   return shopPrice(SHOP_ECONOMY.rerollCost + rerollCount * 6, wave);
+}
+
+/**
+ * Determines the Wave 12 Final Boss based on 4-faction reputation & Imperial deals:
+ * - 황실 밀약 2회 이상 또는 황실 편향 → 금의위 총통 (토사구팽 루트)
+ * - 혈천교 편향 → 구파일방 대장로 · 검선 (정파 심판 루트)
+ * - 기본 / 정파 편향 → 혈교 교주 · 천마혈존
+ */
+export function resolveFinalBossForRun(
+  reputation: Record<FactionId, number>,
+  dealsAccepted: Record<FactionId, number>
+): EnemyArchetypeId {
+  const dominant = getDominantFaction(reputation);
+  if ((dealsAccepted.IMPERIAL ?? 0) >= 2 || dominant === 'IMPERIAL') {
+    return 'BOSS_IMPERIAL_CHIEF';
+  }
+  if (dominant === 'BLOOD_SECT') {
+    return 'BOSS_SWORD_SAINT';
+  }
+  return 'BOSS_BLOOD_LORD';
 }
 
 /** Offers 3 augments, skipping ones already taken maxStacks times this run. */
@@ -401,31 +432,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   justDodgeBannerTimer: 0,
   synergyBannerText: null,
   armorBreakCount: 0,
+  survivedImperialAmbush: false,
+  clearedChaosNight: false,
+  finalBossId: null,
 
   startGameFromTitle: () => {
     SoundSynth.playSlash();
-    const weaponId = get().primaryWeaponId;
-    const startEquipped = initialEquippedFor(weaponId);
-    // Run opens in the tavern with the weapon's innate skill (★1) + 45냥 to pick a cross-faction partner.
-    set({
-      phase: 'TAVERN',
-      paused: false,
-      currentWave: 0,
-      waveTimeRemaining: WAVE_DEFS[0].duration,
-      equippedSkills: startEquipped,
-      reputation: initialReputationFor(weaponId),
-      dealsAccepted: { ...INITIAL_REPUTATION },
-      envoyOffers: [],
-      hasChosenEnvoy: true,
-      envoyNotice: null,
-      tookDamageLastWave: false,
-      waveMods: { ...DEFAULT_WAVE_MODS },
-      nextWaveMods: { ...DEFAULT_WAVE_MODS },
-      shopSkills: rollShopSkills(startEquipped),
-      rerollCount: 0,
-      fusionNotice: null,
-      hasChosenAugment: true, // no free augment before the first fight
-    });
+    get().restartGame();
   },
 
   setPrimaryWeapon: (weaponId: string) => {
@@ -513,18 +526,52 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   completeWave: () => {
-    const { currentWave, equippedSkills, augmentStacks } = get();
+    const state = get();
+    const { currentWave, equippedSkills, augmentStacks } = state;
+    const survivedImperialAmbush =
+      state.survivedImperialAmbush || state.waveMods.ambushFaction === 'IMPERIAL';
+    const clearedChaosNight =
+      state.clearedChaosNight || currentWave === 7 || currentWave === 9;
+
     if (currentWave >= WAVE_DEFS.length) {
-      set({ phase: 'VICTORY', bossName: null });
+      const defeatedFinalBossId =
+        state.finalBossId ?? resolveFinalBossForRun(state.reputation, state.dealsAccepted);
+      useMetaStore.getState().recordRunEnd({
+        wave: currentWave,
+        kills: state.kills,
+        victory: true,
+        equippedSkillIds: equippedSkills.map((e) => e.skillId),
+        activeFusionIds: getActiveFusions(equippedSkills).map((f) => f.id),
+        armorBreakCount: state.armorBreakCount,
+        defeatedFinalBossId,
+        survivedImperialAmbush,
+        clearedChaosNight,
+      });
+      set({
+        phase: 'VICTORY',
+        bossName: null,
+        survivedImperialAmbush,
+        clearedChaosNight,
+        finalBossId: defeatedFinalBossId,
+      });
       return;
     }
+
+    if (currentWave === 6) {
+      useMetaStore.getState().recordBossDefeat('BOSS_LEFT_GUARD');
+    }
+
+    const tier = getRealmTier(useMetaStore.getState().realmLevel);
+    const envoyCount = Math.min(3, 2 + tier.extraEnvoyOffer);
     set({
       phase: 'TAVERN',
       bossName: null,
+      survivedImperialAmbush,
+      clearedChaosNight,
       shopSkills: rollShopSkills(equippedSkills),
       rerollCount: 0,
       fusionNotice: null,
-      envoyOffers: rollEnvoyOffers(2),
+      envoyOffers: rollEnvoyOffers(envoyCount),
       hasChosenEnvoy: false,
       envoyNotice: null,
       nextWaveMods: { ...DEFAULT_WAVE_MODS },
@@ -534,6 +581,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   triggerDefeat: () => {
+    const state = get();
+    useMetaStore.getState().recordRunEnd({
+      wave: state.currentWave,
+      kills: state.kills,
+      victory: false,
+      equippedSkillIds: state.equippedSkills.map((e) => e.skillId),
+      activeFusionIds: getActiveFusions(state.equippedSkills).map((f) => f.id),
+      armorBreakCount: state.armorBreakCount,
+      defeatedFinalBossId: null,
+      survivedImperialAmbush: state.survivedImperialAmbush,
+      clearedChaosNight: state.clearedChaosNight,
+    });
     set({ phase: 'DEFEAT', paused: false });
   },
 
@@ -580,12 +639,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       updated.push({ skillId: skill.id, star: 1, count: 1 });
     }
 
+    const meta = useMetaStore.getState();
+    meta.recordSkillDiscovery(skill.id);
+
     const nextFusionMask = computeFusionMask(updated);
     const newlyUnlockedBit = nextFusionMask & ~prevFusionMask;
     let fusionNotice = state.fusionNotice;
     if (newlyUnlockedBit !== 0) {
       const unlocked = SECT_FUSIONS.find((f) => (newlyUnlockedBit & f.bit) !== 0);
       if (unlocked) {
+        meta.recordFusionDiscovery(unlocked.id);
         fusionNotice = `문파 융합 개방 · ${unlocked.name} (${unlocked.hanja})!`;
         SoundSynth.playSynergy();
       } else {
@@ -785,6 +848,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const state = get();
     const nextWave = Math.min(WAVE_DEFS.length, state.currentWave + 1);
     const waveDef = WAVE_DEFS[nextWave - 1];
+    const curseMods = getActiveCurseMods(useMetaStore.getState().activeCurses);
+    const finalBossId =
+      nextWave === WAVE_DEFS.length
+        ? resolveFinalBossForRun(state.reputation, state.dealsAccepted)
+        : state.finalBossId;
     set({
       phase: 'COMBAT',
       paused: false,
@@ -794,7 +862,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       fusionNotice: null,
       envoyNotice: null,
       tookDamageLastWave: false,
-      waveMods: { ...state.nextWaveMods },
+      finalBossId,
+      waveMods: {
+        enemyAtkMult: state.nextWaveMods.enemyAtkMult * curseMods.enemyAtkMult,
+        enemySpeedMult: state.nextWaveMods.enemySpeedMult * curseMods.enemySpeedMult,
+        enemyHpMult: state.nextWaveMods.enemyHpMult * curseMods.enemyHpMult,
+        fogActive: state.nextWaveMods.fogActive,
+        ambushFaction: state.nextWaveMods.ambushFaction,
+      },
       nextWaveMods: { ...DEFAULT_WAVE_MODS },
     });
   },
@@ -802,21 +877,32 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   restartGame: () => {
     const weaponId = get().primaryWeaponId;
     const startEquipped = initialEquippedFor(weaponId);
+    const meta = useMetaStore.getState();
+    const tier = getRealmTier(meta.realmLevel);
+    const curseMods = getActiveCurseMods(meta.activeCurses);
+    meta.clearLastRunReward();
+    meta.recordSkillDiscovery(startEquipped[0].skillId);
+    const baseHp = 150 + tier.maxHpBonus;
     set({
       phase: 'TAVERN',
       paused: false,
       currentWave: 0,
       waveTimeRemaining: WAVE_DEFS[0].duration,
-      hp: 150,
-      maxHp: 150,
+      hp: baseHp,
+      maxHp: baseHp,
       qi: 50,
       maxQi: 100,
       overdriveActive: false,
       dashCooldownRatio: 0,
-      coins: 45,
+      coins: 45 + tier.startingCoinsBonus,
       kills: 0,
       equippedSkills: startEquipped,
-      stats: { ...INITIAL_STATS },
+      stats: {
+        ...INITIAL_STATS,
+        attackMultiplier: 1.0 + tier.attackBonus,
+        maxHpBonus: tier.maxHpBonus,
+        vampirismBlocked: curseMods.blockVampirism,
+      },
       reputation: initialReputationFor(weaponId),
       dealsAccepted: { ...INITIAL_REPUTATION },
       envoyOffers: [],
@@ -835,6 +921,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       rerollCount: 0,
       fusionNotice: null,
       armorBreakCount: 0,
+      survivedImperialAmbush: false,
+      clearedChaosNight: false,
+      finalBossId: null,
     });
   },
 

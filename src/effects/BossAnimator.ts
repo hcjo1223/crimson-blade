@@ -9,7 +9,7 @@ import {
   buildBossSheet,
 } from './BossSpritePainter';
 
-type BossKind = 'NONE' | 'LEFT_GUARD' | 'BLOOD_LORD';
+type BossKind = 'NONE' | 'LEFT_GUARD' | 'BLOOD_LORD' | 'SWORD_SAINT' | 'IMPERIAL_CHIEF';
 
 /** Minimal view of the boss the animator needs (structurally matches EnemyInstance). */
 export interface BossRenderView {
@@ -114,8 +114,9 @@ export class BossAnimator {
     const kind = BossAnimator.kindOf(id);
     if (kind === 'NONE' || (this.sheet && this.sheet.kind === kind)) return;
     this.releaseSheet();
-    const spec = kind === 'LEFT_GUARD' ? GUARD_SHEET : LORD_SHEET;
-    const built = buildBossSheet(spec, kind === 'BLOOD_LORD');
+    const isFloating = kind === 'BLOOD_LORD' || kind === 'SWORD_SAINT';
+    const spec = isFloating ? LORD_SHEET : GUARD_SHEET;
+    const built = buildBossSheet(spec, isFloating);
     const src = Texture.from(built.canvas).source;
     const flashCanvas = BossAnimator.makeFlashSheet(built.canvas, spec);
     const flashSrc = Texture.from(flashCanvas).source;
@@ -129,6 +130,9 @@ export class BossAnimator {
     this.sheet = { kind, spec, frames, flash, anchors: built.anchors, sources: [src, flashSrc] };
     this.bodySprite.anchor.set(spec.footX / spec.cellW, spec.footY / spec.cellH);
     this.flashSprite.anchor.set(spec.footX / spec.cellW, spec.footY / spec.cellH);
+    // Distinct faction palette tints for branched final bosses (gold orthodox vs purple imperial)
+    this.bodySprite.tint =
+      kind === 'SWORD_SAINT' ? 0xffe8b5 : kind === 'IMPERIAL_CHIEF' ? 0xd2b8f5 : 0xffffff;
   }
 
   /** Hides the boss and drops any death animation in progress (new chapter / restart). */
@@ -204,7 +208,7 @@ export class BossAnimator {
     }
 
     const clips = sheet.spec.clips;
-    const isLord = kind === 'BLOOD_LORD';
+    const isFloating = kind === 'BLOOD_LORD' || kind === 'SWORD_SAINT';
     let frame: number;
     if (boss.stunTimer > 0) {
       frame = clips.STUN.start + (Math.floor(this.animTime * STUN_FPS) & 1);
@@ -217,21 +221,21 @@ export class BossAnimator {
       frame = clips.ROAR.start + (a < ROAR_FRAME_TIME[0] ? 0 : a < ROAR_FRAME_TIME[0] + ROAR_FRAME_TIME[1] ? 1 : 2);
     } else if (boss.state === 'RECOVER') {
       frame = BossAnimator.progress(clips, 'RECOVER', boss.stateTimer, boss.def.recoverTime);
-    } else if (!isLord && moved) {
+    } else if (!isFloating && moved) {
       this.clipTime += dt * WALK_FPS;
       frame = clips.WALK.start + (Math.floor(this.clipTime) % clips.WALK.count);
     } else {
-      this.clipTime += dt * (isLord ? LORD_FLOAT_FPS : IDLE_FPS);
+      this.clipTime += dt * (isFloating ? LORD_FLOAT_FPS : IDLE_FPS);
       frame = clips.IDLE.start + (Math.floor(this.clipTime) % clips.IDLE.count);
     }
     this.frame = frame;
     this.bodySprite.texture = sheet.frames[frame];
     this.flashSprite.texture = sheet.flash[frame];
 
-    if (isLord) {
-      this.updateLord(boss.state, dir, phase2);
+    if (isFloating) {
+      this.updateLord(boss.state, dir, phase2, kind === 'SWORD_SAINT');
     } else {
-      this.updateGuard(boss.state, dir, phase2);
+      this.updateGuard(boss.state, dir, phase2, kind === 'IMPERIAL_CHIEF');
     }
 
     this.flashSprite.position.copyFrom(this.bodySprite.position);
@@ -274,9 +278,14 @@ export class BossAnimator {
     }
   }
 
-  // ───────────────────────────── LEFT GUARD fx ─────────────────────────────
+  // ───────────────────────────── LEFT GUARD / IMPERIAL CHIEF fx ─────────────────────────────
 
-  private updateGuard(state: 'CHASE' | 'TELEGRAPH' | 'EXECUTE' | 'RECOVER', dir: number, phase2: boolean): void {
+  private updateGuard(
+    state: 'CHASE' | 'TELEGRAPH' | 'EXECUTE' | 'RECOVER',
+    dir: number,
+    phase2: boolean,
+    isImperial = false
+  ): void {
     const shiver = state === 'TELEGRAPH' ? Math.sin(this.animTime * 90) * 1.2 : 0;
     this.bodySprite.position.set(shiver, 0);
     this.bodySprite.scale.set(dir, 1);
@@ -286,11 +295,13 @@ export class BossAnimator {
     sg.ellipse(0, 2, 52, 16);
     sg.fill({ color: 0x1a1817, alpha: 0.4 });
 
-    // Crimson ink swirls coiling around the body (back half) — thicker and faster in phase 2
+    // Ink swirls coiling around the body (crimson for 흑혈도, violet for 금의위 총통)
     const bg = this.backFxGfx;
     bg.clear();
+    const swirlColor = isImperial ? 0x6b3fa0 : 0x8f160e;
+    const glintColor = isImperial ? 0x9b5de5 : 0xe03226;
     const swirlW = phase2 ? 8 : 5;
-    const swirlA = phase2 ? 0.7 : 0.42;
+    const swirlA = phase2 ? 0.72 : 0.46;
     for (let k = 0; k < 2; k++) {
       const a0 = this.animTime * (phase2 ? 2.4 : 1.5) + k * Math.PI;
       for (let s = 0; s <= 16; s++) {
@@ -300,7 +311,7 @@ export class BossAnimator {
         if (s === 0) bg.moveTo(px, py);
         else bg.lineTo(px, py);
       }
-      bg.stroke({ width: swirlW, color: 0x8f160e, alpha: swirlA, cap: 'round' });
+      bg.stroke({ width: swirlW, color: swirlColor, alpha: swirlA, cap: 'round' });
     }
 
     // Front: thin black ink ribbon + telegraph glint on the raised saber tip
@@ -322,15 +333,20 @@ export class BossAnimator {
       const ty = an.tipY[this.frame];
       const pulse = 0.6 + Math.sin(this.animTime * 30) * 0.4;
       fg.circle(tx, ty, 10 + pulse * 6);
-      fg.fill({ color: 0xe03226, alpha: 0.25 * pulse });
+      fg.fill({ color: glintColor, alpha: 0.28 * pulse });
       fg.circle(tx, ty, 3);
       fg.fill({ color: 0xfff3e0, alpha: 0.9 * pulse });
     }
   }
 
-  // ───────────────────────────── BLOOD LORD fx ─────────────────────────────
+  // ───────────────────────────── BLOOD LORD / SWORD SAINT fx ─────────────────────────────
 
-  private updateLord(state: 'CHASE' | 'TELEGRAPH' | 'EXECUTE' | 'RECOVER', dir: number, phase2: boolean): void {
+  private updateLord(
+    state: 'CHASE' | 'TELEGRAPH' | 'EXECUTE' | 'RECOVER',
+    dir: number,
+    phase2: boolean,
+    isGoldSaint = false
+  ): void {
     const casting = state === 'TELEGRAPH' || state === 'EXECUTE';
     const floatY = -12 + Math.sin(this.animTime * 2.2) * 5;
     this.bodySprite.position.set(0, floatY);
@@ -350,13 +366,19 @@ export class BossAnimator {
     bg.clear();
     fg.clear();
 
-    // Phase 2: pulsing blood-qi aura behind him
+    const auraFill = isGoldSaint ? 0xd99b26 : 0x8f160e;
+    const auraStroke = isGoldSaint ? 0xffca3a : 0xb81d13;
+    const orbCore = isGoldSaint ? 0xe5a920 : 0xa3140d;
+    const orbHi = isGoldSaint ? 0xfff7d6 : 0xffb8aa;
+    const boltColor = isGoldSaint ? 0xffca3a : 0xe03226;
+
+    // Phase 2: pulsing aura behind him
     if (phase2) {
       const pulse = 1 + Math.sin(this.animTime * 7) * 0.08;
       bg.ellipse(0, -108 + floatY, 78 * pulse, 108 * pulse);
-      bg.fill({ color: 0x8f160e, alpha: 0.16 });
+      bg.fill({ color: auraFill, alpha: 0.16 });
       bg.ellipse(0, -108 + floatY, 78 * pulse, 108 * pulse);
-      bg.stroke({ width: 2, color: 0xb81d13, alpha: 0.4 });
+      bg.stroke({ width: 2, color: auraStroke, alpha: 0.45 });
     }
 
     const an = this.sheet!.anchors;
@@ -380,25 +402,33 @@ export class BossAnimator {
 
       // Lightning to the nearer hand (two bolts per orb in phase 2)
       const useF = Math.abs(ox - hfx) <= Math.abs(ox - hbx);
-      this.drawLightning(g, ox, oy, useF ? hfx : hbx, useF ? hfy : hby, flickerSeed * 7 + i * 13);
+      this.drawLightning(g, ox, oy, useF ? hfx : hbx, useF ? hfy : hby, flickerSeed * 7 + i * 13, boltColor);
       if (phase2) {
         const b = a + Math.PI * 0.5;
-        this.drawLightning(g, ox, oy, Math.cos(b) * orbitRX, centerY + Math.sin(b) * orbitRY, flickerSeed * 11 + i * 5);
+        this.drawLightning(g, ox, oy, Math.cos(b) * orbitRX, centerY + Math.sin(b) * orbitRY, flickerSeed * 11 + i * 5, boltColor);
       }
 
       const glow = 1 + Math.sin(this.animTime * 9 + i * 1.7) * 0.12;
       g.circle(ox, oy, 16 * glow);
-      g.fill({ color: 0xb81d13, alpha: 0.22 });
+      g.fill({ color: auraStroke, alpha: 0.22 });
       g.circle(ox, oy, 9.5);
-      g.fill({ color: 0xa3140d, alpha: 1 });
-      g.stroke({ width: 1.6, color: 0x2a0606, alpha: 0.9 });
+      g.fill({ color: orbCore, alpha: 1 });
+      g.stroke({ width: 1.6, color: 0x2a1806, alpha: 0.9 });
       g.circle(ox - 3, oy - 3, 3.2);
-      g.fill({ color: 0xffb8aa, alpha: 0.85 });
+      g.fill({ color: orbHi, alpha: 0.85 });
     }
   }
 
-  /** Jagged red lightning bolt between two points; deterministic jitter so it allocates nothing. */
-  private drawLightning(g: Graphics, x0: number, y0: number, x1: number, y1: number, seed: number): void {
+  /** Jagged lightning bolt between two points; deterministic jitter so it allocates nothing. */
+  private drawLightning(
+    g: Graphics,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    seed: number,
+    color = 0xe03226
+  ): void {
     const dx = x1 - x0;
     const dy = y1 - y0;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -415,8 +445,8 @@ export class BossAnimator {
         g.lineTo(x0 + dx * t + nx * off, y0 + dy * t + ny * off);
       }
       g.lineTo(x1, y1);
-      if (pass === 0) g.stroke({ width: 3, color: 0xe03226, alpha: 0.45 });
-      else g.stroke({ width: 1, color: 0xffe3dc, alpha: 0.9 });
+      if (pass === 0) g.stroke({ width: 3, color, alpha: 0.45 });
+      else g.stroke({ width: 1, color: 0xfff5e8, alpha: 0.9 });
     }
   }
 
@@ -428,7 +458,11 @@ export class BossAnimator {
   }
 
   private static kindOf(id: EnemyArchetypeId | null | undefined): BossKind {
-    return id === 'BOSS_LEFT_GUARD' ? 'LEFT_GUARD' : id === 'BOSS_BLOOD_LORD' ? 'BLOOD_LORD' : 'NONE';
+    if (id === 'BOSS_LEFT_GUARD') return 'LEFT_GUARD';
+    if (id === 'BOSS_BLOOD_LORD') return 'BLOOD_LORD';
+    if (id === 'BOSS_SWORD_SAINT') return 'SWORD_SAINT';
+    if (id === 'BOSS_IMPERIAL_CHIEF') return 'IMPERIAL_CHIEF';
+    return 'NONE';
   }
 
   /** Frame of a clip chosen by how far a count-down state timer has run. */
