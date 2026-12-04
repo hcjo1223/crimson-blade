@@ -19,7 +19,7 @@ export const WAVE_DEFS: WaveDef[] = [
     title: '제1장 · 잔월객잔의 습격',
     duration: 25,
     spawnInterval: 1.05,
-    hpMultiplier: 1.0,
+    hpMultiplier: 1.2,
     enemyPool: ['ENM_THUG'],
   },
   {
@@ -27,7 +27,7 @@ export const WAVE_DEFS: WaveDef[] = [
     title: '제2장 · 흑풍의 그림자',
     duration: 28,
     spawnInterval: 1.0,
-    hpMultiplier: 1.15,
+    hpMultiplier: 1.55,
     enemyPool: ['ENM_THUG', 'ENM_ASSASSIN'],
   },
   {
@@ -35,7 +35,7 @@ export const WAVE_DEFS: WaveDef[] = [
     title: '제3장 · 만독의 화살비',
     duration: 30,
     spawnInterval: 0.95,
-    hpMultiplier: 1.3,
+    hpMultiplier: 1.95,
     enemyPool: ['ENM_THUG', 'ENM_ASSASSIN', 'ENM_ARCHER'],
   },
   {
@@ -43,7 +43,7 @@ export const WAVE_DEFS: WaveDef[] = [
     title: '제4장 · 철갑의 포위망',
     duration: 32,
     spawnInterval: 0.9,
-    hpMultiplier: 1.45,
+    hpMultiplier: 2.45,
     enemyPool: ['ENM_ASSASSIN', 'ENM_ARCHER', 'ENM_SHIELD'],
   },
   {
@@ -51,7 +51,7 @@ export const WAVE_DEFS: WaveDef[] = [
     title: '제5장 · 혈시충의 광란',
     duration: 35,
     spawnInterval: 0.85,
-    hpMultiplier: 1.65,
+    hpMultiplier: 3.05,
     enemyPool: ['ENM_ASSASSIN', 'ENM_SHIELD', 'ENM_BOMBER'],
   },
   {
@@ -59,7 +59,7 @@ export const WAVE_DEFS: WaveDef[] = [
     title: '제6장 · 사파 좌호법 강림 (중간 보스)',
     duration: 45,
     spawnInterval: 1.4,
-    hpMultiplier: 1.8,
+    hpMultiplier: 3.4,
     enemyPool: ['ENM_THUG', 'ENM_ASSASSIN', 'ENM_ARCHER'],
     bossId: 'BOSS_LEFT_GUARD',
   },
@@ -68,7 +68,7 @@ export const WAVE_DEFS: WaveDef[] = [
     title: '제7장 · 혈마 주술진',
     duration: 35,
     spawnInterval: 0.82,
-    hpMultiplier: 2.0,
+    hpMultiplier: 4.1,
     enemyPool: ['ENM_ARCHER', 'ENM_BOMBER', 'ENM_MAGE'],
   },
   {
@@ -76,7 +76,7 @@ export const WAVE_DEFS: WaveDef[] = [
     title: '제8장 · 흑풍야차의 협공',
     duration: 35,
     spawnInterval: 0.78,
-    hpMultiplier: 2.25,
+    hpMultiplier: 4.9,
     enemyPool: ['ENM_ASSASSIN', 'ENM_SHIELD', 'ENM_MAGE'],
   },
   {
@@ -84,7 +84,7 @@ export const WAVE_DEFS: WaveDef[] = [
     title: '제9장 · 혈하성(血河城) 입구',
     duration: 38,
     spawnInterval: 0.75,
-    hpMultiplier: 2.5,
+    hpMultiplier: 5.8,
     enemyPool: ['ENM_SHIELD', 'ENM_BOMBER', 'ENM_MAGE'],
   },
   {
@@ -92,7 +92,7 @@ export const WAVE_DEFS: WaveDef[] = [
     title: '제10장 · 십만대산의 포효',
     duration: 40,
     spawnInterval: 0.76,
-    hpMultiplier: 2.65,
+    hpMultiplier: 6.8,
     enemyPool: ['ENM_ASSASSIN', 'ENM_ARCHER', 'ENM_SHIELD', 'ENM_BOMBER', 'ENM_MAGE'],
   },
   {
@@ -100,7 +100,7 @@ export const WAVE_DEFS: WaveDef[] = [
     title: '제11장 · 천마전 호위대',
     duration: 40,
     spawnInterval: 0.72,
-    hpMultiplier: 2.9,
+    hpMultiplier: 7.9,
     enemyPool: ['ENM_ASSASSIN', 'ENM_SHIELD', 'ENM_BOMBER', 'ENM_MAGE'],
   },
   {
@@ -108,7 +108,7 @@ export const WAVE_DEFS: WaveDef[] = [
     title: '종장 · 천마혈존과의 결전 (최종 보스)',
     duration: 60,
     spawnInterval: 1.2,
-    hpMultiplier: 3.5,
+    hpMultiplier: 9.0,
     enemyPool: ['ENM_ASSASSIN', 'ENM_BOMBER', 'ENM_MAGE'],
     bossId: 'BOSS_BLOOD_LORD',
   },

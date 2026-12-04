@@ -441,7 +441,7 @@ export class WeaponSystem {
         }
       }
       const counterRadius = 120;
-      const counterDmg = Math.round(85 * stats.attackMultiplier);
+      const counterDmg = Math.round(65 * stats.attackMultiplier);
 
       this.emitSlash(onSlashVisual, 'COUNTER', primaryWeaponId, player.facingAngle, counterRadius, Math.PI * 2, 0xd97724, 0.28);
       onHeavyHitStop(HIT_FEEL_RULES.counterHitStop, 0.12, 5);
@@ -473,7 +473,7 @@ export class WeaponSystem {
       if (this.overdriveAuraTimer <= 0) {
         this.overdriveAuraTimer = 0.22;
         const auraRadius = 135;
-        const auraDmg = Math.round(36 * stats.attackMultiplier);
+        const auraDmg = Math.round(26 * stats.attackMultiplier);
 
         this.emitSlash(onSlashVisual, 'AURA', primaryWeaponId, player.overdriveBladeAngle, auraRadius, Math.PI * 1.4, 0xd97724, 0.18);
 
@@ -683,13 +683,13 @@ export class WeaponSystem {
   // ───────────────────────────── auxiliary martial arts ─────────────────────────────
 
   private auxCooldownFor(def: AuxiliarySkillDef, star: 1 | 2 | 3): number {
-    const starSpeedBonus = star === 3 ? 1.35 : star === 2 ? 1.15 : 1.0;
+    const starSpeedBonus = star === 3 ? 1.28 : star === 2 ? 1.12 : 1.0;
     return def.cooldown / (this.stats.attackSpeedMultiplier * starSpeedBonus);
   }
 
   private castAuxiliarySkill(def: AuxiliarySkillDef, star: 1 | 2 | 3): void {
     const s3 = star === 3;
-    const starDmgMult = s3 ? 2.25 : star === 2 ? 1.45 : 1.0;
+    const starDmgMult = s3 ? 1.95 : star === 2 ? 1.35 : 1.0;
     const starRangeMult = s3 ? 1.38 : star === 2 ? 1.15 : 1.0;
     const damage = Math.round(def.damage * this.stats.attackMultiplier * starDmgMult);
     const range = def.range * starRangeMult;
@@ -763,7 +763,7 @@ export class WeaponSystem {
       const star = eqs[s].star;
       this.auxCooldowns.set(def.id, this.auxCooldownFor(def, star));
       const s3 = star === 3;
-      const damage = Math.round(def.damage * this.stats.attackMultiplier * (s3 ? 2.25 : star === 2 ? 1.45 : 1.0));
+      const damage = Math.round(def.damage * this.stats.attackMultiplier * (s3 ? 1.95 : star === 2 ? 1.35 : 1.0));
       const range = def.range * (s3 ? 1.38 : star === 2 ? 1.15 : 1.0);
       this.emitBurstAt(def, star, x, y, range, false);
       this.emitEffect('PLUM', x, y, s3 ? 1 : 0, 0, range);
