@@ -82,7 +82,7 @@ export const LIGHTFOOT_DASH = {
   minCooldown: 0.2,
 };
 
-/** Crowd control & critical hits (data-driven so balance passes stay in one place). */
+/** Crowd control, vampirism & critical hits (data-driven so balance passes stay in one place). */
 export const COMBAT_RULES = {
   /** Critical hits (primary weapon and auxiliary martial arts) deal this multiple. */
   critMultiplier: 1.8,
@@ -92,6 +92,24 @@ export const COMBAT_RULES = {
   shatterStun: 1.2,
   /** Status (내상·결빙) duration applied by fire / ice hits. */
   statusDuration: 4.5,
+  /** Internal cooldown (s) between vampirism on-kill heals so crowd kills cannot grant invincibility. */
+  vampirismCooldown: 0.3,
+};
+
+/** Data-driven tuning constants for the 3 Primary Weapon passive personalities (패키지 A). */
+export const WEAPON_PASSIVE_RULES = {
+  /** 도법 (패왕검기): 3타 마무리 적중 수마다 피해 +6% (최대 6명=+36%), 3명+ 적중 시 진기 +12 */
+  saberCleavePerHit: 0.06,
+  saberCleaveMaxHits: 6,
+  saberQiThreshold: 3,
+  saberQiGain: 12,
+  /** 권법 (금강보법): 3타 마무리 적중 시 1.5초간 이동속도 +12% */
+  fistHasteDuration: 1.5,
+  fistHasteMult: 1.12,
+  /** 창법 (일점돌파): 180px 이상 끝자락 타격 시 치명타 +25%, 철갑 방패 관통(+35% 추가 피해) */
+  spearSweetSpotRange: 180,
+  spearSweetSpotCritBonus: 0.25,
+  spearShieldBonusMult: 1.35,
 };
 
 /**
@@ -207,6 +225,10 @@ export interface PrimaryWeaponDef {
   school: string;
   heroStyle: HeroWeaponStyle;
   description: string;
+  /** Unique primary weapon passive title (e.g. 패왕검기 / 금강보법 / 일점돌파). */
+  passiveName: string;
+  /** Short player-facing explanation of the weapon's unique passive. */
+  passiveDesc: string;
   cooldown: number;
   damage: number;
   range: number;
@@ -334,8 +356,10 @@ export const PRIMARY_WEAPONS: Record<string, PrimaryWeaponDef> = {
     school: '도법',
     heroStyle: 'SABER',
     description: '대도를 크게 휘둘러 넓은 범위를 쓸어버립니다. 마지막 내려찍기가 적을 멀리 날려 보냅니다.',
+    passiveName: '패왕검기',
+    passiveDesc: '3타 마무리가 베는 적마다 피해 +6%(최대 +36%), 3명 이상 적중 시 진기 +12 즉시 수급',
     cooldown: 2.0,
-    damage: 56,
+    damage: 55, // 55 * 1.75 / 2.0 = 48.1 DPS
     range: 230,
     arcAngle: Math.PI * 0.55,
     color: 0x1a1817,
@@ -350,8 +374,10 @@ export const PRIMARY_WEAPONS: Record<string, PrimaryWeaponDef> = {
     school: '권법',
     heroStyle: 'FIST',
     description: '짧고 빠른 연타로 적을 붙잡아 두고, 마지막 정권으로 권풍을 터뜨립니다.',
-    cooldown: 0.72,
-    damage: 26,
+    passiveName: '금강보법',
+    passiveDesc: '3타 마무리 적중 시 1.5초간 이동속도 +12% 증가 (근접 인파이터 기동력 특화)',
+    cooldown: 0.7,
+    damage: 22, // 22 * 1.75 / 0.70 = 55.0 DPS
     range: 130,
     arcAngle: Math.PI * 0.5,
     color: 0xb81d13,
@@ -366,8 +392,10 @@ export const PRIMARY_WEAPONS: Record<string, PrimaryWeaponDef> = {
     school: '창법',
     heroStyle: 'SPEAR',
     description: '긴 창으로 멀리 찔러 일직선의 적을 꿰뚫고 밀어냅니다. 가장 먼 거리에서 싸웁니다.',
-    cooldown: 1.32,
-    damage: 36,
+    passiveName: '일점돌파',
+    passiveDesc: '180px 이상 원거리 끝자락 타격 시 치명타 +25% · 철갑 방패 관통(+35% 추가 피해)',
+    cooldown: 1.33,
+    damage: 32, // 32 * 1.75 / 1.33 = 42.1 DPS
     range: 320,
     arcAngle: Math.PI * 0.16,
     color: 0x2b5b84,

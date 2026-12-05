@@ -6,6 +6,8 @@ export interface WaveDef {
   duration: number; // seconds
   spawnInterval: number;
   hpMultiplier: number;
+  /** Stage-based enemy attack scaling (1.00x in Wave 1 -> 1.75x in Wave 12). */
+  atkMultiplier: number;
   enemyPool: EnemyArchetypeId[];
   bossId?: EnemyArchetypeId;
 }
@@ -22,6 +24,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 25,
     spawnInterval: 1.05,
     hpMultiplier: 1.2,
+    atkMultiplier: 1.0,
     enemyPool: ['ENM_THUG'],
   },
   {
@@ -30,6 +33,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 28,
     spawnInterval: 1.0,
     hpMultiplier: 1.55,
+    atkMultiplier: 1.05,
     enemyPool: ['ENM_THUG', 'ENM_ASSASSIN'],
   },
   {
@@ -38,6 +42,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 30,
     spawnInterval: 0.95,
     hpMultiplier: 1.95,
+    atkMultiplier: 1.1,
     enemyPool: ['ENM_THUG', 'ENM_ASSASSIN', 'ENM_ARCHER'],
   },
   {
@@ -46,6 +51,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 32,
     spawnInterval: 0.9,
     hpMultiplier: 2.45,
+    atkMultiplier: 1.16,
     enemyPool: ['ENM_ASSASSIN', 'ENM_ARCHER', 'ENM_SHIELD'],
   },
   {
@@ -54,6 +60,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 35,
     spawnInterval: 0.85,
     hpMultiplier: 3.05,
+    atkMultiplier: 1.22,
     enemyPool: ['ENM_ASSASSIN', 'ENM_SHIELD', 'ENM_BOMBER'],
   },
   {
@@ -62,6 +69,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 45,
     spawnInterval: 1.4,
     hpMultiplier: 3.4,
+    atkMultiplier: 1.28,
     enemyPool: ['ENM_THUG', 'ENM_ASSASSIN', 'ENM_ARCHER'],
     bossId: 'BOSS_LEFT_GUARD',
   },
@@ -71,6 +79,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 35,
     spawnInterval: 0.82,
     hpMultiplier: 4.1,
+    atkMultiplier: 1.35,
     enemyPool: ['ENM_ARCHER', 'ENM_BOMBER', 'ENM_MAGE'],
   },
   {
@@ -79,6 +88,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 35,
     spawnInterval: 0.78,
     hpMultiplier: 4.9,
+    atkMultiplier: 1.42,
     enemyPool: ['ENM_ASSASSIN', 'ENM_SHIELD', 'ENM_MAGE'],
   },
   {
@@ -87,6 +97,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 38,
     spawnInterval: 0.75,
     hpMultiplier: 5.8,
+    atkMultiplier: 1.5,
     enemyPool: ['ENM_SHIELD', 'ENM_BOMBER', 'ENM_MAGE'],
   },
   {
@@ -95,6 +106,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 40,
     spawnInterval: 0.76,
     hpMultiplier: 6.8,
+    atkMultiplier: 1.58,
     enemyPool: ['ENM_ASSASSIN', 'ENM_ARCHER', 'ENM_SHIELD', 'ENM_BOMBER', 'ENM_MAGE'],
   },
   {
@@ -103,6 +115,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 40,
     spawnInterval: 0.72,
     hpMultiplier: 7.9,
+    atkMultiplier: 1.66,
     enemyPool: ['ENM_ASSASSIN', 'ENM_SHIELD', 'ENM_BOMBER', 'ENM_MAGE'],
   },
   {
@@ -111,6 +124,7 @@ export const WAVE_DEFS: WaveDef[] = [
     duration: 60,
     spawnInterval: 1.2,
     hpMultiplier: 9.0,
+    atkMultiplier: 1.75,
     enemyPool: ['ENM_ASSASSIN', 'ENM_BOMBER', 'ENM_MAGE'],
     bossId: 'BOSS_BLOOD_LORD',
   },

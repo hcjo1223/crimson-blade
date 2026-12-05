@@ -43,6 +43,11 @@ export const PauseOverlay: React.FC = () => {
             <span className="pause-weapon-name">
               {weapon?.school} {weapon?.name} <span className="pause-weapon-hanja">{weapon?.hanja}</span>
             </span>
+            {weapon && (
+              <span className="pause-weapon-desc">
+                개성 「{weapon.passiveName}」: {weapon.passiveDesc}
+              </span>
+            )}
             <span className="pause-weapon-kit">
               {equippedSkills.length === 0
                 ? '장착 비급 없음'

@@ -199,6 +199,10 @@ export const TitleOverlay: React.FC = () => {
           </div>
           <p className="title-weapon-desc">
             {PRIMARY_WEAPONS[primaryWeaponId]?.description}
+            <span className="title-weapon-passive">
+              고유 개성 「{PRIMARY_WEAPONS[primaryWeaponId]?.passiveName}」:{" "}
+              {PRIMARY_WEAPONS[primaryWeaponId]?.passiveDesc}
+            </span>
             <span className="title-weapon-kit">
               전용 초식(★1): <strong>{innate.name}</strong> ({innateFaction.name}) · 남은 3칸은 4대 진영 자유 조합
             </span>

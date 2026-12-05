@@ -3396,6 +3396,15 @@ div.pause-weapon {
   font-weight: 800;
 }
 
+.title-weapon-passive {
+  display: block;
+  margin-top: 4px;
+  color: #1f4d36;
+  font-weight: 800;
+  font-size: 0.76rem;
+  line-height: 1.38;
+}
+
 
 
 

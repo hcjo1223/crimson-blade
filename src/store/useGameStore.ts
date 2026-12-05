@@ -380,14 +380,19 @@ function rollAugmentChoices(stacks: Record<string, number> = {}): AugmentDef[] {
   return result;
 }
 
-/** Picks 2 random envoys from 2 distinct factions for the post-wave tavern. */
-function rollEnvoyOffers(count = 2): EnvoyDealDef[] {
+/** Picks 2~3 random envoys from distinct factions for the post-wave tavern. */
+function rollEnvoyOffers(count = 2, equippedCount = 1): EnvoyDealDef[] {
   const factions: FactionId[] = ['ORTHODOX', 'BLOOD_SECT', 'OUTLAND', 'IMPERIAL'];
   const picked: EnvoyDealDef[] = [];
   for (let i = 0; i < count && factions.length > 0; i++) {
     const fIdx = Math.floor(Math.random() * factions.length);
     const faction = factions.splice(fIdx, 1)[0];
-    const deals = ENVOY_DEALS.filter((d) => d.faction === faction);
+    const deals = ENVOY_DEALS.filter((d) => {
+      if (d.faction !== faction) return false;
+      // 동창 비급 하사(즉시 ★3 승급)는 보유 비급이 2종 이상일 때부터 등장
+      if (d.id === 'imperial_instant_evolve' && equippedCount < 2) return false;
+      return true;
+    });
     if (deals.length > 0) {
       picked.push(deals[Math.floor(Math.random() * deals.length)]);
     }
@@ -605,7 +610,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       shopSkills: rollShopSkills(equippedSkills),
       rerollCount: 0,
       fusionNotice: null,
-      envoyOffers: rollEnvoyOffers(envoyCount),
+      envoyOffers: rollEnvoyOffers(envoyCount, equippedSkills.length),
       hasChosenEnvoy: false,
       envoyNotice: null,
       nextWaveMods: { ...DEFAULT_WAVE_MODS },

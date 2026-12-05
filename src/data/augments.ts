@@ -97,7 +97,7 @@ export const AUGMENT_POOL: AugmentDef[] = [
     id: 'aug_blood_drain',
     name: '흡성대법',
     hanja: '吸星大法',
-    description: '적을 처치할 때마다 체력을 1씩 흡수합니다.',
+    description: '적을 처치할 때 체력을 1 흡수합니다 (0.3초 쿨타임).',
     statKey: 'vampirism',
     value: 1,
     maxStacks: 1,
