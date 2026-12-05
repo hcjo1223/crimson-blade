@@ -299,6 +299,8 @@ export const HIT_FEEL_RULES = {
 export interface AuxiliarySkillDef {
   id: string;
   name: string;
+  /** Compact 2-3 char label for 375px mobile HUD slots (avoids ellipsis truncation). */
+  shortName: string;
   hanja: string;
   element: ElementType;
   /** 4대 진영 affiliation (determines seal tint, faction alignment, and future envoy deals). */
@@ -379,6 +381,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
   {
     id: 'fire_palm',
     name: '화염독장',
+    shortName: '화독',
     hanja: '火焰毒掌',
     sect: '사천당가',
     faction: 'BLOOD_SECT',
@@ -400,6 +403,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
   {
     id: 'fire_lotus',
     name: '이십사수매화검법',
+    shortName: '매화',
     hanja: '二十四手梅花劍法',
     sect: '화산파',
     faction: 'ORTHODOX',
@@ -421,6 +425,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
   {
     id: 'wind_blade',
     name: '무영쾌검·일섬',
+    shortName: '일섬',
     hanja: '無影快劍·一閃',
     sect: '금의위',
     faction: 'IMPERIAL',
@@ -442,6 +447,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
   {
     id: 'wind_vortex',
     name: '태극혜검진',
+    shortName: '태극',
     hanja: '太極慧劍陣',
     sect: '무당파',
     faction: 'ORTHODOX',
@@ -463,6 +469,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
   {
     id: 'ice_needle',
     name: '만천화우',
+    shortName: '독침',
     hanja: '滿天花雨',
     sect: '남만독종',
     faction: 'OUTLAND',
@@ -484,6 +491,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
   {
     id: 'ice_prison',
     name: '현무빙갑',
+    shortName: '빙갑',
     hanja: '玄武氷甲',
     sect: '북해빙궁',
     faction: 'OUTLAND',
@@ -505,6 +513,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
   {
     id: 'lightning_step',
     name: '구천뇌격',
+    shortName: '뇌격',
     hanja: '九天雷擊',
     sect: '곤륜파',
     faction: 'ORTHODOX',
@@ -526,6 +535,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
   {
     id: 'lightning_chain',
     name: '백보신권·뇌전',
+    shortName: '뇌전',
     hanja: '百步神拳·雷電',
     sect: '소림사',
     faction: 'ORTHODOX',
@@ -547,6 +557,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
   {
     id: 'ink_shadow',
     name: '어검술·묵룡',
+    shortName: '묵룡',
     hanja: '御劍術·墨龍',
     sect: '만검종',
     faction: 'BLOOD_SECT',

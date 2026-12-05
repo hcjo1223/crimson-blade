@@ -18,8 +18,10 @@ import {
   getActiveFusions,
 } from "@/data/martialArts";
 import {
+  TAVERN_ART,
   getDominantFaction,
   getInnkeeperDialogue,
+  getTavernCutin,
 } from "@/data/factions";
 import { ENEMY_DEFS } from "@/data/enemies";
 import { CODEX_SEALS } from "@/data/meta";
@@ -27,6 +29,8 @@ import { SHOP_ECONOMY } from "@/data/augments";
 import { useMetaStore } from "@/store/useMetaStore";
 
 const FACTION_ORDER: FactionId[] = ["ORTHODOX", "BLOOD_SECT", "OUTLAND", "IMPERIAL"];
+
+type TavernTab = "augment" | "skills" | "envoys";
 
 export const TavernOverlay: React.FC = () => {
   const {
@@ -50,6 +54,7 @@ export const TavernOverlay: React.FC = () => {
     augmentChoices,
     hasChosenAugment,
     buySkill,
+    discardSkill,
     rerollShop,
     acceptEnvoyDeal,
     selectAugment,
@@ -60,17 +65,28 @@ export const TavernOverlay: React.FC = () => {
   } = useGameStore();
   const { lastRunReward, setCodexOpen } = useMetaStore();
 
+  // Arrival illustration + dialogue cut-in (one tap anywhere dismisses straight into the tavern)
+  const [showCutin, setShowCutin] = useState(true);
+  const [activeTab, setActiveTab] = useState<TavernTab>("skills");
   // Departing without taking the free augment needs a second tap, so it can't be skipped by accident
   const [confirmSkip, setConfirmSkip] = useState(false);
+
+  // Reset cut-in and choose the smartest landing tab whenever a new tavern visit opens
+  useEffect(() => {
+    if (phase === "TAVERN") {
+      setShowCutin(true);
+      setActiveTab(currentWave === 0 ? "skills" : "augment");
+      setConfirmSkip(false);
+    }
+  }, [phase, currentWave]);
+
   useEffect(() => {
     setConfirmSkip(false);
-  }, [phase, currentWave, hasChosenAugment]);
+  }, [hasChosenAugment]);
 
   if (phase === "COMBAT" || phase === "TITLE") return null;
 
-  // Chapter 0 = the opening visit before the first fight: no augment, just pick starting martial arts
   const isOpening = currentWave === 0;
-
   const weapon = PRIMARY_WEAPONS[primaryWeaponId];
   const innate = innateSkillOf(primaryWeaponId);
   const activeFusions = getActiveFusions(equippedSkills);
@@ -82,6 +98,15 @@ export const TavernOverlay: React.FC = () => {
     fusionCount: activeFusions.length,
     dominantFaction,
   });
+  const cutin = getTavernCutin({
+    wave: currentWave,
+    hpRatio: hp / Math.max(1, maxHp),
+    tookDamageLastWave,
+    fusionCount: activeFusions.length,
+    dominantFaction,
+    featuredEnvoy: envoyOffers[0],
+  });
+
   const equippedElements = equippedSkills
     .map((eq) => AUXILIARY_SKILLS.find((a) => a.id === eq.skillId)?.element)
     .filter((e): e is NonNullable<typeof e> => Boolean(e));
@@ -150,356 +175,515 @@ export const TavernOverlay: React.FC = () => {
     );
   }
 
+  // Dramatic Tavern Entry Cut-In (Illustration + Contextual NPC Dialogue)
+  if (showCutin) {
+    return (
+      <div
+        className="tavern-cutin-overlay"
+        role="dialog"
+        aria-label="잔월객잔 입장"
+        onClick={() => setShowCutin(false)}
+      >
+        <div className="tavern-cutin-card" onClick={(e) => e.stopPropagation()}>
+          <div className="cutin-scene-banner">
+            <img
+              src={TAVERN_ART.scene}
+              alt="잔월객잔 내부"
+              className="cutin-scene-img"
+              draggable={false}
+            />
+            <div className="cutin-scene-gradient" />
+            <div className="cutin-headline-pill">{cutin.headline}</div>
+          </div>
+
+          <div className="cutin-character-row">
+            <div
+              className="cutin-portrait-frame"
+              style={{ borderColor: cutin.accentColor }}
+            >
+              <img
+                src={cutin.portrait}
+                alt={cutin.speaker}
+                className="cutin-portrait-img"
+                draggable={false}
+              />
+            </div>
+            <div className="cutin-speaker-meta">
+              <div className="cutin-speaker-top">
+                <span className="cutin-speaker-name">{cutin.speaker}</span>
+                <span
+                  className="cutin-role-seal"
+                  style={{ borderColor: cutin.accentColor, color: cutin.accentColor }}
+                >
+                  {cutin.roleHanja}
+                </span>
+              </div>
+              <p className="cutin-dialogue">{cutin.dialogue}</p>
+            </div>
+          </div>
+
+          <p className="cutin-sub-note">{cutin.subNote}</p>
+
+          <button
+            type="button"
+            className="ink-btn crimson cutin-enter-btn"
+            onClick={() => setShowCutin(false)}
+          >
+            객잔으로 들어서기 →
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const nextRerollCost = rerollPrice(rerollCount, currentWave);
+  const healCost = shopPrice(SHOP_ECONOMY.meditateCost, currentWave);
+
+  const handleSelectAugment = (aug: (typeof augmentChoices)[number]) => {
+    selectAugment(aug);
+    // Smoothly advance to the skill shop tab so the player flows straight into spending coins
+    window.setTimeout(() => setActiveTab("skills"), 220);
+  };
 
   return (
-    <div className="tavern-overlay">
-      <div className="tavern-paper">
-        <div className="tavern-header">
-          <div className="tavern-title-block">
-            <h1>
-              {isOpening
-                ? "잔월객잔 (殘月客棧) · 출진 준비"
-                : `잔월객잔 (殘月客棧) · 제${currentWave}장 돌파`}
-            </h1>
-            {isOpening ? (
-              <p>
-                {weapon?.school} 전용 초식 <strong>{innate.name}(★1)</strong>을
-                품고 강호에 나섭니다. 남은 3칸에 4대 진영의 비급을 자유롭게 섞어{" "}
-                <strong>문파 융합(★2+★2)</strong>을 노려 보십시오.
-              </p>
-            ) : (
-              <p>
-                4대 진영의 비급을 최대 {MAX_AUX_SLOTS}슬롯까지 자유 조합할 수
-                있습니다. 밀사와의 거래는 강호 평판과 다음 장 전장을 바꿉니다.
-              </p>
-            )}
-          </div>
-          <div className="tavern-stat-row">
-            <div className="tavern-stat-text">
-              체력: {hp}/{maxHp} &nbsp;|&nbsp; 엽전:{" "}
-              <span style={{ color: "#b81d13" }}>{coins}냥</span>
+    <div className="tavern-overlay tavern-fade-in">
+      <div className="tavern-paper tavern-tabbed-paper">
+        {/* Compact Sticky Top Header + Mini Innkeeper Portrait Strip */}
+        <div className="tavern-compact-top">
+          <div className="tavern-top-bar-row">
+            <div>
+              <h1 className="tavern-compact-title">
+                {isOpening ? "잔월객잔 · 출진 준비" : `잔월객잔 · 제${currentWave}장 돌파`}
+              </h1>
+              <div className="tavern-stat-text compact">
+                체력 <strong>{hp}/{maxHp}</strong> &nbsp;|&nbsp; 엽전{" "}
+                <strong style={{ color: "#b81d13" }}>{coins}냥</strong>
+              </div>
             </div>
-            <div className="seal-badge">客棧休整</div>
+            <button
+              type="button"
+              className="mini-innkeeper-btn"
+              title="주모 대사 다시 보기"
+              onClick={() => setShowCutin(true)}
+            >
+              <img
+                src={TAVERN_ART.innkeeper}
+                alt="잔월객잔 주모"
+                className="mini-innkeeper-img"
+                draggable={false}
+              />
+              <span className="mini-innkeeper-label">주모</span>
+            </button>
           </div>
-        </div>
 
-        {/* Innkeeper 1-line reactive quote + 4-Faction Reputation Bar */}
-        <div className="tavern-narrative-row">
-          <div className="innkeeper-quote">
-            <span className="innkeeper-tag">객잔 주모</span>
+          <div className="tavern-mini-bark">
             <span>{innkeeperLine}</span>
           </div>
-          <div className="reputation-strip" aria-label="4대 진영 강호 평판">
-            {FACTION_ORDER.map((fid) => {
-              const f = FACTIONS[fid];
-              const score = reputation[fid] ?? 0;
-              const isDom = dominantFaction === fid;
-              return (
-                <span
-                  key={fid}
-                  className={`rep-pill ${isDom ? "dominant" : ""}`}
-                  style={{
-                    borderColor: f.color,
-                    color: f.color,
-                    background: isDom ? f.bg : "rgba(255,252,245,0.55)",
-                  }}
-                >
-                  {f.name} <strong>{score}</strong>
-                </span>
-              );
-            })}
-          </div>
-        </div>
 
-        {/* Fusion Unlock Banner + Envoy Notice + Active Fusions Summary */}
-        {fusionNotice && (
-          <div className="fusion-unlock-banner" role="status">
-            {fusionNotice}
-          </div>
-        )}
-        {envoyNotice && (
-          <div className="envoy-notice-banner" role="status">
-            {envoyNotice}
-          </div>
-        )}
-        {activeFusions.length > 0 && (
-          <div className="tavern-fusion-bar">
-            <span className="tavern-fusion-label">개방된 문파 융합</span>
-            <div className="tavern-fusion-chips">
-              {activeFusions.map((f) => (
-                <span
-                  key={f.id}
-                  className="fusion-chip"
-                  style={{ borderColor: f.color, color: f.color }}
-                  title={f.description}
-                >
-                  {f.name} ({f.hanja})
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* 0. 진영 밀사 난입 · 위험한 거래 (2택 1 / 거절 가능) */}
-        {!isOpening && envoyOffers.length > 0 && (
-          <div className="tavern-section">
-            <div className="tavern-section-title">
-              <span>【 진영 밀사 밀약 (2택 1 · 거절 가능) 】</span>
-              <span style={{ fontSize: "0.8rem", color: "#5a3278" }}>
-                {hasChosenEnvoy ? "밀약 체결 완료" : "파격 보상과 대가를 저울질하십시오"}
-              </span>
-            </div>
-            <div className="envoy-grid">
-              {envoyOffers.map((deal) => {
-                const faction = FACTIONS[deal.faction];
-                return (
-                  <div
-                    key={deal.id}
-                    className={`envoy-card ${hasChosenEnvoy ? "done" : ""}`}
-                    style={{
-                      borderColor: faction.color,
-                      background: `linear-gradient(180deg, ${faction.bg}, rgba(246, 238, 224, 0.92))`,
-                    }}
-                  >
-                    <div className="envoy-card-head">
-                      <span
-                        className="faction-badge"
-                        style={{
-                          color: faction.color,
-                          background: "rgba(255,252,245,0.85)",
-                          borderColor: faction.color,
-                        }}
-                      >
-                        {faction.name} · {deal.envoyTitle}
-                      </span>
-                      <span
-                        className="envoy-seal"
-                        style={{ borderColor: faction.color, color: faction.color }}
-                      >
-                        {deal.envoyHanja}
-                      </span>
-                    </div>
-                    <div className="envoy-deal-title">{deal.dealName}</div>
-                    <p className="envoy-quote">{deal.quote}</p>
-                    <div className="envoy-terms">
-                      <div className="envoy-term reward">
-                        <span className="term-label">보상</span>
-                        <span>{deal.rewardText}</span>
-                      </div>
-                      <div className="envoy-term risk">
-                        <span className="term-label">대가</span>
-                        <span>{deal.riskText}</span>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="ink-btn envoy-accept-btn"
-                      style={
-                        !hasChosenEnvoy
-                          ? {
-                              background: faction.color,
-                              borderColor: faction.color,
-                              color: "#fff8ec",
-                            }
-                          : undefined
-                      }
-                      disabled={hasChosenEnvoy}
-                      onClick={() => acceptEnvoyDeal(deal)}
-                    >
-                      {hasChosenEnvoy ? "이번 객잔 밀약 종료" : `밀약 수락 (${faction.name} 평판 +2)`}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* 1. 3택 1 심법 증강 (Martial Heart Augments) */}
-        {!isOpening && (
-          <div
-            className={`tavern-section ${confirmSkip ? "needs-choice" : ""}`}
-          >
-            <div className="tavern-section-title">
-              <span>【 운기조식 심법 깨달음 (3택 1 무료 수련) 】</span>
-              <span style={{ fontSize: "0.85rem", color: "#b81d13" }}>
-                {hasChosenAugment ? "수련 완료" : "하나의 심법을 선택하십시오"}
-              </span>
-            </div>
-            <div className="card-grid">
-              {augmentChoices.map((aug) => (
-                <div key={aug.id} className="martial-card">
-                  <div>
-                    <div className="card-top">
-                      <span className="card-name">{aug.name}</span>
-                      <span className="card-hanja">{aug.hanja}</span>
-                    </div>
-                    <p className="card-desc">{aug.description}</p>
-                  </div>
-                  <button
-                    type="button"
-                    className="ink-btn"
-                    disabled={hasChosenAugment}
-                    onClick={() => selectAugment(aug)}
-                  >
-                    {hasChosenAugment ? "선택 완료" : "심법 체득"}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* 2. 객잔 4대 진영 자유 조합 비급 상점 */}
-        <div className="tavern-section">
-          <div className="tavern-section-title">
-            <span>【 4대 진영 비급 밀거래 (자유 조합 {equippedSkills.length}/{MAX_AUX_SLOTS}) 】</span>
-            <div className="tavern-shop-actions">
-              {activeSynergies.length > 0 && (
-                <span className="tavern-synergy-hint">
-                  상생: {activeSynergies.join(" · ")}
-                </span>
-              )}
+          {/* 3-Tab Navigation Bar (Waves 1~11) */}
+          {!isOpening && (
+            <div className="tavern-tab-bar" role="tablist" aria-label="잔월객잔 메뉴">
               <button
                 type="button"
-                className="ink-btn tavern-reroll-btn"
-                disabled={coins < nextRerollCost}
-                onClick={rerollShop}
+                role="tab"
+                aria-selected={activeTab === "augment"}
+                className={`tavern-tab-btn ${activeTab === "augment" ? "active" : ""} ${confirmSkip && !hasChosenAugment ? "pulse-alert" : ""}`}
+                onClick={() => setActiveTab("augment")}
               >
-                패 교체 ({nextRerollCost}냥)
+                <span>심법 깨달음</span>
+                {hasChosenAugment ? (
+                  <span className="tab-done-mark">✓</span>
+                ) : (
+                  <span className="tab-alert-dot" aria-label="미선택" />
+                )}
               </button>
-            </div>
-          </div>
-
-          {shopSkills.length === 0 ? (
-            <p className="card-desc" style={{ padding: "8px 0" }}>
-              이번 객잔의 비급을 모두 수련했습니다. 패 교체로 다른 진영의 비급을 찾아보십시오.
-            </p>
-          ) : (
-            <div className="card-grid shop-grid-4">
-              {shopSkills.map((skill) => {
-                const existing = equippedSkills.find(
-                  (s) => s.skillId === skill.id,
-                );
-                const isMaxStar = existing?.star === 3;
-                const slotsFull =
-                  !existing && equippedSkills.length >= MAX_AUX_SLOTS;
-                const price = skillPrice(
-                  skill,
-                  existing?.count ?? 0,
-                  currentWave,
-                );
-                const canBuy = coins >= price && !isMaxStar && !slotsFull;
-                const faction = FACTIONS[skill.faction];
-                const potentialFusions = findPotentialFusionsFor(
-                  skill.id,
-                  equippedSkills,
-                );
-
-                return (
-                  <div
-                    key={skill.id}
-                    className={`martial-card ${potentialFusions.length > 0 ? "fusion-hint-card" : ""}`}
-                  >
-                    <div>
-                      <div className="card-faction-row">
-                        <span
-                          className="faction-badge"
-                          style={{
-                            color: faction.color,
-                            background: faction.bg,
-                            borderColor: faction.color,
-                          }}
-                        >
-                          {faction.name} · {skill.sect}
-                        </span>
-                        <span className="card-element-tag">
-                          {ELEMENT_LABELS[skill.element]}
-                        </span>
-                      </div>
-                      <div className="card-top">
-                        <span className="card-name">
-                          {skill.name}{" "}
-                          {existing
-                            ? `(★${existing.star} · ${existing.count}/4)`
-                            : ""}
-                        </span>
-                        <span className="card-hanja">{skill.hanja}</span>
-                      </div>
-                      {potentialFusions.length > 0 && (
-                        <div className="card-fusion-tag">
-                          ⚡ 융합: {potentialFusions.map((f) => f.name).join(" · ")} (★2+★2)
-                        </div>
-                      )}
-                      <p className="card-desc">{skill.description}</p>
-                      <p
-                        className="card-desc"
-                        style={{
-                          color: "#8f160e",
-                          fontWeight: 700,
-                          fontSize: "0.78rem",
-                        }}
-                      >
-                        {skill.evolutionDesc}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="ink-btn"
-                      disabled={!canBuy}
-                      onClick={() => buySkill(skill)}
-                    >
-                      {isMaxStar
-                        ? "★3 초식 진화 달성"
-                        : slotsFull
-                          ? `슬롯 가득 참 (${MAX_AUX_SLOTS}/${MAX_AUX_SLOTS})`
-                          : existing
-                            ? `합성 수련 (${price}냥)`
-                            : `비급 전수 (${price}냥)`}
-                    </button>
-                  </div>
-                );
-              })}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "skills"}
+                className={`tavern-tab-btn ${activeTab === "skills" ? "active" : ""}`}
+                onClick={() => setActiveTab("skills")}
+              >
+                <span>비급 상점</span>
+                <span className="tab-count-badge">
+                  {equippedSkills.length}/{MAX_AUX_SLOTS}
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "envoys"}
+                className={`tavern-tab-btn ${activeTab === "envoys" ? "active" : ""}`}
+                onClick={() => setActiveTab("envoys")}
+              >
+                <span>진영 밀사</span>
+                {hasChosenEnvoy ? (
+                  <span className="tab-done-mark">✓</span>
+                ) : (
+                  <span className="tab-count-badge envoy">{envoyOffers.length}</span>
+                )}
+              </button>
             </div>
           )}
         </div>
 
-        {/* Footer: Equipped summary, Meditate heal & Next Wave */}
-        <div className="tavern-footer">
-          <div className="tavern-footer-left">
-            <button
-              type="button"
-              className="ink-btn"
-              disabled={
-                coins < shopPrice(SHOP_ECONOMY.meditateCost, currentWave) ||
-                hp >= maxHp
-              }
-              onClick={meditateHeal}
-            >
-              운기조식 체력 {Math.round(SHOP_ECONOMY.meditateHealRatio * 100)}%
-              회복 ({shopPrice(SHOP_ECONOMY.meditateCost, currentWave)}냥)
-            </button>
-            <span className="tavern-slot-summary">
-              장착 슬롯 ({equippedSkills.length}/{MAX_AUX_SLOTS}):{" "}
-              {equippedSkills.length === 0
-                ? "없음"
-                : equippedSkills
-                    .map((eq) => {
-                      const def = AUXILIARY_SKILLS.find(
-                        (a) => a.id === eq.skillId,
+        {/* Scrollable Tab Body */}
+        <div className="tavern-tab-body">
+          {/* Status Notices */}
+          {fusionNotice && (
+            <div className="fusion-unlock-banner" role="status">
+              {fusionNotice}
+            </div>
+          )}
+          {envoyNotice && (
+            <div className="envoy-notice-banner" role="status">
+              {envoyNotice}
+            </div>
+          )}
+
+          {/* TAB 1: 3택 1 무료 심법 */}
+          {!isOpening && activeTab === "augment" && (
+            <div className={`tavern-section ${confirmSkip ? "needs-choice" : ""}`}>
+              <div className="tavern-section-title">
+                <span>【 운기조식 심법 (3택 1 무료) 】</span>
+                <span style={{ fontSize: "0.8rem", color: "#b81d13" }}>
+                  {hasChosenAugment ? "수련 완료" : "하나를 선택하십시오"}
+                </span>
+              </div>
+              <div className="card-grid">
+                {augmentChoices.map((aug) => (
+                  <div key={aug.id} className="martial-card">
+                    <div>
+                      <div className="card-top">
+                        <span className="card-name">{aug.name}</span>
+                        <span className="card-hanja">{aug.hanja}</span>
+                      </div>
+                      <p className="card-desc">{aug.description}</p>
+                    </div>
+                    <button
+                      type="button"
+                      className="ink-btn"
+                      disabled={hasChosenAugment}
+                      onClick={() => handleSelectAugment(aug)}
+                    >
+                      {hasChosenAugment ? "선택 완료" : "심법 체득"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: 4슬롯 비급 자유 조합 상점 (also default on Opening Wave 0) */}
+          {(isOpening || activeTab === "skills") && (
+            <div className="tavern-section">
+              {isOpening && (
+                <p className="opening-tip-line">
+                  {weapon?.school} 전용 <strong>{innate.name}(★1)</strong> 시작 · 남은 3칸에 4대 진영 비급을 자유롭게 섞어{" "}
+                  <strong>문파 융합(★2+★2)</strong>을 노리십시오.
+                </p>
+              )}
+
+              {/* Visual 4-Slot Equipped Bar with Pivot/Discard Refund */}
+              <div className="tavern-slots-board">
+                <div className="tavern-slots-head">
+                  <span>장착 비급 ({equippedSkills.length}/{MAX_AUX_SLOTS})</span>
+                  {activeSynergies.length > 0 && (
+                    <span className="tavern-synergy-hint">
+                      상생: {activeSynergies.join(" · ")}
+                    </span>
+                  )}
+                </div>
+                <div className="tavern-slots-grid">
+                  {Array.from({ length: MAX_AUX_SLOTS }).map((_, idx) => {
+                    const eq = equippedSkills[idx];
+                    const def = eq ? AUXILIARY_SKILLS.find((a) => a.id === eq.skillId) : null;
+                    if (!eq || !def) {
+                      return (
+                        <div key={`slot-empty-${idx}`} className="tavern-slot-box empty">
+                          <span>빈 슬롯 {idx + 1}</span>
+                        </div>
                       );
-                      return `${def?.name || eq.skillId}(★${eq.star})`;
-                    })
-                    .join(", ")}
-            </span>
-          </div>
+                    }
+                    const fac = FACTIONS[def.faction];
+                    const refund = 18 * eq.count;
+                    return (
+                      <div
+                        key={eq.skillId}
+                        className="tavern-slot-box filled"
+                        style={{ borderColor: fac.color, background: fac.bg }}
+                      >
+                        <div className="slot-box-top">
+                          <span className="slot-box-stars" style={{ color: fac.color }}>
+                            {"★".repeat(eq.star)}
+                          </span>
+                          {equippedSkills.length > 1 && (
+                            <button
+                              type="button"
+                              className="slot-discard-btn"
+                              title={`${def.name} 비급 교체 (+${refund}냥 환급)`}
+                              onClick={() => discardSkill(eq.skillId)}
+                            >
+                              × +{refund}냥
+                            </button>
+                          )}
+                        </div>
+                        <div className="slot-box-name">{def.name}</div>
+                        <div className="slot-box-meta">
+                          {fac.name} · {eq.count}/4
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Active Fusions Strip */}
+              {activeFusions.length > 0 && (
+                <div className="tavern-fusion-bar">
+                  <span className="tavern-fusion-label">개방된 문파 융합</span>
+                  <div className="tavern-fusion-chips">
+                    {activeFusions.map((f) => (
+                      <span
+                        key={f.id}
+                        className="fusion-chip"
+                        style={{ borderColor: f.color, color: f.color }}
+                        title={f.description}
+                      >
+                        ⚡ {f.name} ({f.hanja})
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="tavern-section-title">
+                <span>【 4대 진영 비급 밀거래 】</span>
+                <button
+                  type="button"
+                  className="ink-btn tavern-reroll-btn"
+                  disabled={coins < nextRerollCost}
+                  onClick={rerollShop}
+                >
+                  패 교체 ({nextRerollCost === 0 ? "무료" : `${nextRerollCost}냥`})
+                </button>
+              </div>
+
+              {shopSkills.length === 0 ? (
+                <p className="card-desc" style={{ padding: "8px 0" }}>
+                  이번 객잔의 비급을 모두 수련했습니다. 패 교체로 다른 진영의 비급을 찾아보십시오.
+                </p>
+              ) : (
+                <div className="card-grid shop-grid-4">
+                  {shopSkills.map((skill) => {
+                    const existing = equippedSkills.find((s) => s.skillId === skill.id);
+                    const isMaxStar = existing?.star === 3;
+                    const slotsFull = !existing && equippedSkills.length >= MAX_AUX_SLOTS;
+                    const price = skillPrice(skill, existing?.count ?? 0, currentWave);
+                    const canBuy = coins >= price && !isMaxStar && !slotsFull;
+                    const faction = FACTIONS[skill.faction];
+                    const potentialFusions = findPotentialFusionsFor(skill.id, equippedSkills);
+
+                    return (
+                      <div
+                        key={skill.id}
+                        className={`martial-card ${potentialFusions.length > 0 ? "fusion-hint-card" : ""}`}
+                      >
+                        <div>
+                          <div className="card-faction-row">
+                            <span
+                              className="faction-badge"
+                              style={{
+                                color: faction.color,
+                                background: faction.bg,
+                                borderColor: faction.color,
+                              }}
+                            >
+                              {faction.name} · {skill.sect}
+                            </span>
+                            <span className="card-element-tag">
+                              {ELEMENT_LABELS[skill.element]}
+                            </span>
+                          </div>
+                          <div className="card-top">
+                            <span className="card-name">
+                              {skill.name}{" "}
+                              {existing ? `(★${existing.star} · ${existing.count}/4)` : ""}
+                            </span>
+                            <span className="card-hanja">{skill.hanja}</span>
+                          </div>
+                          {potentialFusions.length > 0 && (
+                            <div className="card-fusion-tag">
+                              ⚡ 융합: {potentialFusions.map((f) => f.name).join(" · ")} (★2+★2)
+                            </div>
+                          )}
+                          <p className="card-desc">{skill.description}</p>
+                          <p
+                            className="card-desc"
+                            style={{
+                              color: "#8f160e",
+                              fontWeight: 700,
+                              fontSize: "0.76rem",
+                            }}
+                          >
+                            {skill.evolutionDesc}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="ink-btn"
+                          disabled={!canBuy}
+                          onClick={() => buySkill(skill)}
+                        >
+                          {isMaxStar
+                            ? "★3 초식 진화 달성"
+                            : slotsFull
+                              ? "슬롯 가득 참 (상단 ×로 교체)"
+                              : existing
+                                ? `합성 수련 (${price}냥)`
+                                : `비급 전수 (${price}냥)`}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 3: 진영 밀사 (2~3인 초상화 밀약 + 4대 진영 평판 바) */}
+          {!isOpening && activeTab === "envoys" && (
+            <div className="tavern-section">
+              <div className="reputation-panel">
+                <div className="reputation-panel-title">강호 4대 진영 평판</div>
+                <div className="reputation-strip" aria-label="4대 진영 강호 평판">
+                  {FACTION_ORDER.map((fid) => {
+                    const f = FACTIONS[fid];
+                    const score = reputation[fid] ?? 0;
+                    const isDom = dominantFaction === fid;
+                    return (
+                      <span
+                        key={fid}
+                        className={`rep-pill ${isDom ? "dominant" : ""}`}
+                        style={{
+                          borderColor: f.color,
+                          color: f.color,
+                          background: isDom ? f.bg : "rgba(255,252,245,0.7)",
+                        }}
+                      >
+                        {f.name} <strong>{score}</strong>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="tavern-section-title" style={{ marginTop: 10 }}>
+                <span>【 진영 밀사 밀약 (택 1 · 거절 가능) 】</span>
+                <span style={{ fontSize: "0.78rem", color: "#5a3278" }}>
+                  {hasChosenEnvoy ? "밀약 종료" : "보상과 대가를 저울질하십시오"}
+                </span>
+              </div>
+
+              <div className="envoy-grid">
+                {envoyOffers.map((deal) => {
+                  const faction = FACTIONS[deal.faction];
+                  return (
+                    <div
+                      key={deal.id}
+                      className={`envoy-card ${hasChosenEnvoy ? "done" : ""}`}
+                      style={{
+                        borderColor: faction.color,
+                        background: `linear-gradient(180deg, ${faction.bg}, rgba(246, 238, 224, 0.94))`,
+                      }}
+                    >
+                      <div className="envoy-portrait-header">
+                        <img
+                          src={TAVERN_ART.envoys[deal.faction]}
+                          alt={deal.envoyTitle}
+                          className="envoy-portrait-thumb"
+                          style={{ borderColor: faction.color }}
+                          draggable={false}
+                        />
+                        <div className="envoy-header-meta">
+                          <div className="envoy-card-head">
+                            <span
+                              className="faction-badge"
+                              style={{
+                                color: faction.color,
+                                background: "rgba(255,252,245,0.88)",
+                                borderColor: faction.color,
+                              }}
+                            >
+                              {faction.name}
+                            </span>
+                            <span
+                              className="envoy-seal"
+                              style={{ borderColor: faction.color, color: faction.color }}
+                            >
+                              {deal.envoyHanja}
+                            </span>
+                          </div>
+                          <div className="envoy-deal-title">{deal.dealName}</div>
+                          <div className="envoy-speaker-sub">{deal.envoyTitle}</div>
+                        </div>
+                      </div>
+
+                      <p className="envoy-quote">{deal.quote}</p>
+                      <div className="envoy-terms">
+                        <div className="envoy-term reward">
+                          <span className="term-label">보상</span>
+                          <span>{deal.rewardText}</span>
+                        </div>
+                        <div className="envoy-term risk">
+                          <span className="term-label">대가</span>
+                          <span>{deal.riskText}</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="ink-btn envoy-accept-btn"
+                        style={
+                          !hasChosenEnvoy
+                            ? {
+                                background: faction.color,
+                                borderColor: faction.color,
+                                color: "#fff8ec",
+                              }
+                            : undefined
+                        }
+                        disabled={hasChosenEnvoy}
+                        onClick={() => acceptEnvoyDeal(deal)}
+                      >
+                        {hasChosenEnvoy
+                          ? "이번 객잔 밀약 종료"
+                          : `밀약 수락 (${faction.name} 평판 +2)`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Compact Sticky Footer */}
+        <div className="tavern-footer compact-footer">
+          <button
+            type="button"
+            className="ink-btn tavern-heal-btn"
+            disabled={coins < healCost || hp >= maxHp}
+            onClick={meditateHeal}
+          >
+            체력 +{Math.round(SHOP_ECONOMY.meditateHealRatio * 100)}% ({healCost}냥)
+          </button>
 
           <button
             type="button"
-            className={`ink-btn crimson ${confirmSkip ? "confirm-skip" : ""}`}
+            className={`ink-btn crimson tavern-depart-btn ${confirmSkip ? "confirm-skip" : ""}`}
             onClick={() => {
               if (!hasChosenAugment && !confirmSkip) {
+                setActiveTab("augment");
                 setConfirmSkip(true);
                 return;
               }
@@ -508,7 +692,7 @@ export const TavernOverlay: React.FC = () => {
           >
             {confirmSkip
               ? "심법 미선택 · 그래도 출진 →"
-              : `제${currentWave + 1}장 출진 (出陣) →`}
+              : `제${currentWave + 1}장 출진 →`}
           </button>
         </div>
       </div>

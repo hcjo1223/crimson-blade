@@ -7,14 +7,16 @@ import { SoundSynth } from '@/effects/SoundSynth';
 
 /**
  * Main Title Screen (`무문 / 無門 · Sectless`)
- * Plays a sequential intro animation (background -> calligraphy -> seal -> crimson slash -> menu reveal after intro completes).
+ * Decluttered Mobile-First layout:
+ * - Top-right utility bar: [무문록 · 경지] + [음향] so the hero silhouette below stays unobstructed.
+ * - Compact horizontal calligraphy lockup (`무문 無門`) framing the diagonal crimson slash.
+ * - Single bottom CTA (`강호 출진`) revealing the weapon-select sheet.
  */
 export const TitleOverlay: React.FC = () => {
   const { phase, primaryWeaponId, muted, setPrimaryWeapon, startGameFromTitle, toggleMute } = useGameStore();
-  const { realmLevel, fame, setCodexOpen } = useMetaStore();
+  const { realmLevel, fame, activeCurses, setCodexOpen } = useMetaStore();
   const [introDone, setIntroDone] = useState(false);
   const [slashTriggered, setSlashTriggered] = useState(false);
-  // 'title': logo + small "게임 시작" button; 'select': weapon picker & 출진 sheet
   const [screen, setScreen] = useState<'title' | 'select'>('title');
 
   useEffect(() => {
@@ -25,16 +27,14 @@ export const TitleOverlay: React.FC = () => {
       return;
     }
 
-    // Play sword slash sound & visual flash at 1.45s during the title intro sequence
     const slashTimer = window.setTimeout(() => {
       setSlashTriggered(true);
       SoundSynth.playSlash();
-    }, 1450);
+    }, 1200);
 
-    // Reveal the weapon selector & start button only AFTER the 2.4s intro animation finishes
     const menuTimer = window.setTimeout(() => {
       setIntroDone(true);
-    }, 2400);
+    }, 2000);
 
     return () => {
       window.clearTimeout(slashTimer);
@@ -52,7 +52,6 @@ export const TitleOverlay: React.FC = () => {
     <div
       className="title-overlay"
       onClick={() => {
-        // Allow tapping during intro to fast-forward straight to menu reveal
         if (!introDone) {
           setSlashTriggered(true);
           setIntroDone(true);
@@ -104,37 +103,58 @@ export const TitleOverlay: React.FC = () => {
         </div>
       </div>
 
-      {/* Bottom Interactive Weapon Selector & Start Action — Only Appears AFTER Intro Finishes */}
-      <div className="title-content-wrapper">
-        {/* Logo is HTML text: the pixel background art carries no lettering */}
-        <header className="title-logo" aria-label="무문 (無門 / Sectless) — 문파가 없기에, 강호의 모든 비급을 훔쳐 섞는다">
-          <div className="title-logo-row">
-            <h1 className="title-logo-main" aria-hidden="true">무문</h1>
+      {/* Top Utility Bar (무문록 + 음향 토글) — keeps bottom hero silhouette clean */}
+      <div
+        className={`title-top-bar ${introDone && screen === 'title' ? 'menu-visible' : 'menu-hidden'}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          className="title-util-chip"
+          disabled={!introDone || screen !== 'title'}
+          onClick={() => setCodexOpen(true)}
+        >
+          <span className="util-seal">錄</span>
+          <span>무문록 · {currentRealm.name}</span>
+          {fame > 0 && <span className="util-fame">{fame}</span>}
+        </button>
+        <button
+          type="button"
+          className="title-util-chip icon-only"
+          aria-pressed={!muted}
+          aria-label={muted ? '효과음 켜기' : '효과음 끄기'}
+          disabled={!introDone || screen !== 'title'}
+          onClick={toggleMute}
+        >
+          {muted ? '음소거' : '음향 ON'}
+        </button>
+      </div>
+
+      {/* Clean Logo + Single Bottom CTA */}
+      <div className="title-content-wrapper title-clean-layout">
+        <header className="title-logo title-logo-clean" aria-label="무문 (無門 / Sectless) — 문파가 없기에, 강호의 모든 비급을 훔쳐 섞는다">
+          <div className="title-logo-row horizontal">
+            <h1 className="title-logo-main horizontal" aria-hidden="true">무문</h1>
             <span className="title-logo-seal" aria-hidden="true">無門</span>
           </div>
           <p className="title-logo-eng" aria-hidden="true">SECTLESS</p>
           <p className="title-logo-sub" aria-hidden="true">문파가 없기에, 강호의 모든 비급을 훔쳐 섞는다</p>
         </header>
-        {/* Title screen: start button + 무문록 (codex & realm) */}
+
         <div
-          className={`title-action-panel ${introDone && screen === 'title' ? 'menu-visible' : 'menu-hidden'}`}
+          className={`title-action-panel title-single-cta ${introDone && screen === 'title' ? 'menu-visible' : 'menu-hidden'}`}
           onClick={(e) => e.stopPropagation()}
         >
+          {activeCurses.length > 0 && (
+            <div className="title-curse-badge">혈교의 저주 {activeCurses.length}단계 적용 중</div>
+          )}
           <button
             type="button"
             className="title-enter-btn"
             disabled={!introDone || screen !== 'title'}
             onClick={() => setScreen('select')}
           >
-            게임 시작
-          </button>
-          <button
-            type="button"
-            className="title-codex-btn"
-            disabled={!introDone || screen !== 'title'}
-            onClick={() => setCodexOpen(true)}
-          >
-            무문록 · {currentRealm.name} ({fame} 명성)
+            강호 출진
           </button>
         </div>
       </div>
@@ -152,11 +172,10 @@ export const TitleOverlay: React.FC = () => {
             </button>
             <button
               type="button"
-              className="title-mute-btn"
-              aria-pressed={!muted}
-              onClick={toggleMute}
+              className="title-back-btn"
+              onClick={() => setCodexOpen(true)}
             >
-              {muted ? '소리 꺼짐' : '소리 켜짐'}
+              무문록 · {currentRealm.name}
             </button>
           </div>
 
@@ -181,7 +200,7 @@ export const TitleOverlay: React.FC = () => {
           <p className="title-weapon-desc">
             {PRIMARY_WEAPONS[primaryWeaponId]?.description}
             <span className="title-weapon-kit">
-              전용 초식(★1 시작): {innate.name} ({innateFaction.name}) · 나머지 3칸은 4대 진영 비급 자유 조합 &amp; 문파 융합
+              전용 초식(★1): <strong>{innate.name}</strong> ({innateFaction.name}) · 남은 3칸은 4대 진영 자유 조합
             </span>
           </p>
 
@@ -192,7 +211,7 @@ export const TitleOverlay: React.FC = () => {
             onClick={startGameFromTitle}
           >
             <span className="start-seal-mark">出陣</span>
-            <span className="start-main-text">강호 출진</span>
+            <span className="start-main-text">잔월객잔으로 입장</span>
           </button>
         </div>
       </div>

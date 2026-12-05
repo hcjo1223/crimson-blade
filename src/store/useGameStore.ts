@@ -114,7 +114,14 @@ interface GameStoreState {
   qi: number;
   maxQi: number;
   overdriveActive: boolean;
+  /** True during the 2.5s 심안 (Mind Eye) window after Just Dodge, empowering the next primary hit. */
+  mindEyeActive: boolean;
   dashCooldownRatio: number; // 0 = ready, 1 = on full cooldown
+  /** Remaining cooldown ratios (0=ready..1=full) for the 4 equipped auxiliary skill slots. */
+  auxCd0: number;
+  auxCd1: number;
+  auxCd2: number;
+  auxCd3: number;
   autoAttack: boolean;
   coins: number;
   kills: number;
@@ -184,7 +191,12 @@ interface GameStoreState {
     bossName: string | null,
     bossHp: number,
     bossMaxHp: number,
-    enemiesRemaining: number
+    enemiesRemaining: number,
+    mindEyeActive?: boolean,
+    auxCd0?: number,
+    auxCd1?: number,
+    auxCd2?: number,
+    auxCd3?: number
   ) => void;
   triggerJustDodgeBanner: () => void;
   triggerSynergyBanner: (text: string) => void;
@@ -193,6 +205,7 @@ interface GameStoreState {
   completeWave: () => void;
   triggerDefeat: () => void;
   buySkill: (skill: AuxiliarySkillDef) => void;
+  discardSkill: (skillId: string) => void;
   rerollShop: () => void;
   acceptEnvoyDeal: (deal: EnvoyDealDef) => void;
   selectAugment: (aug: AugmentDef) => void;
@@ -398,7 +411,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   qi: 50,
   maxQi: 100,
   overdriveActive: false,
+  mindEyeActive: false,
   dashCooldownRatio: 0,
+  auxCd0: 0,
+  auxCd1: 0,
+  auxCd2: 0,
+  auxCd3: 0,
   autoAttack: true,
   coins: 45,
   kills: 0,
@@ -489,7 +507,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     bossName,
     bossHp,
     bossMaxHp,
-    enemiesRemaining
+    enemiesRemaining,
+    mindEyeActive = false,
+    auxCd0 = 0,
+    auxCd1 = 0,
+    auxCd2 = 0,
+    auxCd3 = 0
   ) => {
     set({
       enemiesRemaining,
@@ -497,7 +520,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       maxHp: Math.round(maxHp),
       qi: Math.round(qi),
       overdriveActive,
+      mindEyeActive,
       dashCooldownRatio: Math.max(0, Math.min(1, dashCooldownRatio)),
+      auxCd0: Math.max(0, Math.min(1, auxCd0)),
+      auxCd1: Math.max(0, Math.min(1, auxCd1)),
+      auxCd2: Math.max(0, Math.min(1, auxCd2)),
+      auxCd3: Math.max(0, Math.min(1, auxCd3)),
       waveTimeRemaining: Math.max(0, waveTimeRemaining),
       coins,
       kills,
@@ -667,6 +695,22 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       reputation: nextRep,
       shopSkills: state.shopSkills.filter((s) => s.id !== skill.id),
       fusionNotice,
+    });
+  },
+
+  discardSkill: (skillId: string) => {
+    const state = get();
+    if (state.phase !== 'TAVERN' || state.equippedSkills.length <= 1) return;
+    const target = state.equippedSkills.find((s) => s.skillId === skillId);
+    if (!target) return;
+    const refund = 18 * target.count;
+    const updated = state.equippedSkills.filter((s) => s.skillId !== skillId);
+    SoundSynth.playCoin();
+    set({
+      coins: state.coins + refund,
+      equippedSkills: updated,
+      // Refresh shop offers if the counter had only owned skills (when slots were full)
+      shopSkills: state.equippedSkills.length >= MAX_AUX_SLOTS ? rollShopSkills(updated) : state.shopSkills,
     });
   },
 

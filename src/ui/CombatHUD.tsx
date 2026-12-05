@@ -23,7 +23,12 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
     qi,
     maxQi,
     overdriveActive,
+    mindEyeActive,
     dashCooldownRatio,
+    auxCd0,
+    auxCd1,
+    auxCd2,
+    auxCd3,
     coins,
     kills,
     equippedSkills,
@@ -100,9 +105,15 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
   const showJustDodge = Date.now() - justDodgeBannerTimer < 1100;
   const overdriveReady = qi >= maxQi && !overdriveActive;
   const activeFusions = getActiveFusions(equippedSkills);
+  const auxCds = [auxCd0, auxCd1, auxCd2, auxCd3];
 
   return (
     <div className="combat-hud">
+      {/* Mind Eye (심안) Active Screen-Edge Crimson/Gold Vignette */}
+      {mindEyeActive && phase === 'COMBAT' && (
+        <div className="mind-eye-vignette" aria-hidden="true" />
+      )}
+
       {/* Left-half touch zone for floating Virtual Joystick */}
       <div
         className="mobile-joystick-zone"
@@ -141,7 +152,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
         <div className="hud-top-bar">
           {/* Left: Portrait + Vitals Box */}
           <div className="hud-hero-left">
-            <div className="hero-portrait-medallion" title="무문 협객 (Sectless)">
+            <div className={`hero-portrait-medallion ${mindEyeActive ? 'mind-eye-glow' : ''}`} title="무문 협객 (Sectless)">
               <img
                 src="./hero-portrait.webp"
                 className="portrait-img"
@@ -190,7 +201,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
             </div>
           </div>
 
-          {/* Right: Pause + Wave Box + Resources */}
+          {/* Right: Pause + Clean Wave Box + Resources */}
           <div className="hud-resources">
             <div className="hud-wave-row">
               <button
@@ -201,26 +212,28 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
               >
                 <span aria-hidden="true" />
               </button>
-              <div className="hud-wave-banner">
-                <div className="wave-title">{waveDef.title}</div>
+              <div className="hud-wave-banner" title={waveDef.title}>
+                <div className="wave-title">
+                  {waveDef.wave === 12 ? '종장 · 결전' : `제${waveDef.wave}장`}
+                </div>
                 {waveTimeRemaining > 0 ? (
                   <div className="wave-timer">{waveTimeRemaining.toFixed(1)}초</div>
                 ) : enemiesRemaining > 0 ? (
-                  <div className="wave-timer mopup">잔당 소탕 · {enemiesRemaining}명</div>
+                  <div className="wave-timer mopup">잔당 {enemiesRemaining}명</div>
                 ) : (
-                  <div className="wave-timer mopup">장 돌파 · 객잔으로...</div>
+                  <div className="wave-timer mopup">장 돌파!</div>
                 )}
               </div>
             </div>
 
             <div className="resource-box">
-              <span className="coin-text">엽전 {coins}냥</span>
+              <span className="coin-text">{coins}냥</span>
               <span>참살 {kills}</span>
             </div>
           </div>
         </div>
 
-        {/* Second row: equipped 4-slot auxiliary martial arts + active 문파 융합 badges */}
+        {/* Second row: 4-slot auxiliary martial arts with live cooldown gauges + active 문파 융합 */}
         <div className="hud-sub-row">
           <div className="mobile-skill-strip slots-4">
             {Array.from({ length: MAX_AUX_SLOTS }).map((_, slotIdx) => {
@@ -234,14 +247,25 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
                 );
               }
               const faction = FACTIONS[def.faction];
+              const cdRatio = auxCds[slotIdx] ?? 0;
+              const isCooling = cdRatio > 0.02;
               return (
                 <div
                   key={eq.skillId}
-                  className="skill-pill"
+                  className={`skill-pill ${isCooling ? 'cooling' : 'ready'}`}
                   style={{ borderLeft: `3px solid ${faction.color}` }}
+                  title={`${def.name} ★${eq.star}`}
                 >
+                  {/* Live cooldown veil sweeping from left to right */}
+                  {isCooling && (
+                    <span
+                      className="skill-pill-cd-mask"
+                      style={{ width: `${Math.round(cdRatio * 100)}%` }}
+                      aria-hidden="true"
+                    />
+                  )}
                   <span className="skill-pill-stars">{'★'.repeat(eq.star)}</span>
-                  <span className="skill-pill-name">{def.name}</span>
+                  <span className="skill-pill-name">{def.shortName}</span>
                 </div>
               );
             })}
@@ -260,6 +284,13 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
             </div>
           )}
         </div>
+
+        {/* Mind Eye Active Indicator Pill */}
+        {mindEyeActive && phase === 'COMBAT' && (
+          <div className="mind-eye-ready-pill" role="status">
+            ⚡ 심안 개방 · 다음 일격 파갑 일섬!
+          </div>
+        )}
 
         {/* Boss HP Bar */}
         {bossName && (
@@ -283,7 +314,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
       {/* Calligraphic Center Stamp Notifications */}
       <div className="center-banner">
         {showJustDodge && (
-          <div className="just-dodge-stamp">心眼開眼 · 흘리기 성공! 다음 일격 파갑 일섬 (+30% 진기)</div>
+          <div className="just-dodge-stamp">心眼開眼 · 흘리기 성공! 파갑 일섬 준비 (+30% 진기)</div>
         )}
         {synergyBannerText && <div className="synergy-stamp">{synergyBannerText}</div>}
       </div>
@@ -313,7 +344,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
 
         <button
           type="button"
-          className={`mobile-seal-btn dash-btn ${dashCooldownRatio > 0 ? 'on-cooldown' : ''}`}
+          className={`mobile-seal-btn dash-btn ${dashCooldownRatio > 0 ? 'on-cooldown' : ''} ${mindEyeActive ? 'mind-eye-btn' : ''}`}
           style={{ '--cd': dashCooldownRatio } as React.CSSProperties}
           onTouchStart={(e) => {
             e.preventDefault();
@@ -328,8 +359,8 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
             Shift
           </span>
           <span className="seal-hanja">輕功</span>
-          <span className="seal-kor">경공·흘리기</span>
-          <span className="seal-sub">0.15초 반격</span>
+          <span className="seal-kor">{mindEyeActive ? '심안!' : '경공·흘리기'}</span>
+          <span className="seal-sub">{mindEyeActive ? '파갑 준비' : '0.15초 반격'}</span>
         </button>
       </div>
     </div>

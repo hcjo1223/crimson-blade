@@ -558,6 +558,11 @@ export const App: React.FC = () => {
           hudSyncCounter = 0;
           const boss = waveSpawner.activeBoss;
           const bossActive = boss && boss.active;
+          const eqs = store.equippedSkills;
+          const cd0 = eqs[0] ? weaponSystem.getAuxCooldownRatio(eqs[0].skillId, eqs[0].star) : 0;
+          const cd1 = eqs[1] ? weaponSystem.getAuxCooldownRatio(eqs[1].skillId, eqs[1].star) : 0;
+          const cd2 = eqs[2] ? weaponSystem.getAuxCooldownRatio(eqs[2].skillId, eqs[2].star) : 0;
+          const cd3 = eqs[3] ? weaponSystem.getAuxCooldownRatio(eqs[3].skillId, eqs[3].star) : 0;
           useGameStore.getState().syncCombatHud(
             player.hp,
             player.maxHp,
@@ -570,7 +575,12 @@ export const App: React.FC = () => {
             bossActive ? boss.def.name : null,
             bossActive ? boss.hp : 0,
             bossActive ? boss.maxHp : 1,
-            enemyAI.activeCount
+            enemyAI.activeCount,
+            player.mindEyeRemaining > 0,
+            cd0,
+            cd1,
+            cd2,
+            cd3
           );
         }
       };

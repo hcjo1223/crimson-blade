@@ -682,9 +682,21 @@ export class WeaponSystem {
 
   // ───────────────────────────── auxiliary martial arts ─────────────────────────────
 
+  /** Returns 0 (ready) .. 1 (just cast) remaining cooldown ratio for HUD slot gauges (Zero-GC). */
+  public getAuxCooldownRatio(skillId: string, star: 1 | 2 | 3): number {
+    const def = AUX_SKILL_BY_ID[skillId];
+    if (!def) return 0;
+    const rem = this.auxCooldowns.get(skillId) ?? 0;
+    if (rem <= 0) return 0;
+    const total = this.auxCooldownFor(def, star);
+    if (total <= 0) return 0;
+    return rem >= total ? 1 : rem / total;
+  }
+
   private auxCooldownFor(def: AuxiliarySkillDef, star: 1 | 2 | 3): number {
     const starSpeedBonus = star === 3 ? 1.28 : star === 2 ? 1.12 : 1.0;
-    return def.cooldown / (this.stats.attackSpeedMultiplier * starSpeedBonus);
+    const spd = this.stats ? this.stats.attackSpeedMultiplier : 1.0;
+    return def.cooldown / (spd * starSpeedBonus);
   }
 
   private castAuxiliarySkill(def: AuxiliarySkillDef, star: 1 | 2 | 3): void {
