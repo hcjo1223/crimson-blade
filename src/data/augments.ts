@@ -19,12 +19,10 @@ export interface AugmentDef {
   maxStacks: number;
 }
 
-/** Tavern prices. Everything scales by (1 + priceGrowthPerWave × (wave − 1)) so coins stay meaningful late. */
+/** Tavern prices. Scrolls are always sold as ★1 and scale by +20% per purchase; reroll/heal scale gently by wave. */
 export const SHOP_ECONOMY = {
-  /**
-   * Copy pricing step by how many copies of that art are already held (1st ★1, 2nd → ★2, 3rd, 4th → ★3).
-   */
-  copyPriceSteps: [1, 2.5, 4.5, 7] as readonly number[],
+  /** Compound price multiplier applied after every ★1 scroll purchase (`cost × 1.2^purchases`). */
+  skillPriceGrowthPerPurchase: 0.2,
   rerollCost: 12,
   meditateCost: 20,
   meditateHealRatio: 0.4,

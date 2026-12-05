@@ -151,8 +151,10 @@ interface GameStoreState {
   bossHp: number;
   bossMaxHp: number;
 
-  // Tavern Shop Offerings (4 free-mix offers across all 4 factions + reroll)
+  // Tavern Shop Offerings (4 free-mix ★1 offers across all 4 factions + reroll)
   shopSkills: AuxiliarySkillDef[];
+  /** Total ★1 scrolls purchased this run (drives +20% ratio price scaling per purchase). */
+  skillPurchaseCount: number;
   rerollCount: number;
   /** Celebratory notice when a new 문파 융합 초식 unlocks in the tavern. */
   fusionNotice: string | null;
@@ -329,11 +331,14 @@ export function shopPrice(baseCost: number, wave: number): number {
   return Math.round(baseCost * (1 + SHOP_ECONOMY.priceGrowthPerWave * Math.max(0, wave - 1)));
 }
 
-/** Price of the next copy of an art when `owned` copies are already held (see SHOP_ECONOMY.copyPriceSteps). */
-export function skillPrice(skill: AuxiliarySkillDef, owned: number, wave: number): number {
-  const steps = SHOP_ECONOMY.copyPriceSteps;
-  const step = steps[Math.min(owned, steps.length - 1)];
-  return shopPrice(skill.cost * step, wave);
+/**
+ * Price of any ★1 scroll on the tavern counter.
+ * Every scroll is sold as ★1 and all scroll prices rise by a fixed ratio (`+20%`) after each purchase.
+ */
+export function skillPrice(skill: AuxiliarySkillDef, purchaseCount: number): number {
+  return Math.round(
+    skill.cost * Math.pow(1 + SHOP_ECONOMY.skillPriceGrowthPerPurchase, Math.max(0, purchaseCount))
+  );
 }
 
 /** Tavern reroll price (scales gently per reroll in the same visit + chapter; 일류+ gets 1st reroll free). */
@@ -442,6 +447,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   bossMaxHp: 1,
 
   shopSkills: rollShopSkills(initialEquipped),
+  skillPurchaseCount: 0,
   rerollCount: 0,
   fusionNotice: null,
   augmentChoices: rollAugmentChoices(),
@@ -643,8 +649,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const state = get();
     if (!state.shopSkills.some((s) => s.id === skill.id)) return;
     const existingIdx = state.equippedSkills.findIndex((s) => s.skillId === skill.id);
-    const owned = existingIdx >= 0 ? state.equippedSkills[existingIdx].count : 0;
-    const price = skillPrice(skill, owned, state.currentWave);
+    const price = skillPrice(skill, state.skillPurchaseCount);
     if (state.coins < price) return;
 
     if (existingIdx === -1 && state.equippedSkills.length >= MAX_AUX_SLOTS) {
@@ -694,6 +699,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       equippedSkills: updated,
       reputation: nextRep,
       shopSkills: state.shopSkills.filter((s) => s.id !== skill.id),
+      skillPurchaseCount: state.skillPurchaseCount + 1,
       fusionNotice,
     });
   },
@@ -962,6 +968,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       augmentStacks: {},
       augmentChoices: rollAugmentChoices(),
       shopSkills: rollShopSkills(startEquipped),
+      skillPurchaseCount: 0,
       rerollCount: 0,
       fusionNotice: null,
       armorBreakCount: 0,
