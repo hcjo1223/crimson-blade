@@ -1,4 +1,4 @@
-import { LIGHTFOOT_DASH } from '@/data/martialArts';
+import { LIGHTFOOT_DASH, WEAPON_PASSIVE_RULES } from '@/data/martialArts';
 /**
  * Pure TS Player Controller (Mobile-First + PC Hybrid).
  * Zero PixiJS/React imports.
@@ -40,6 +40,8 @@ export class PlayerController {
   public pendingCounterSlash = false;
   /** 심안 (心眼): 2.5s window after Just Dodge empowering the next primary swing into 파갑 일섬. */
   public mindEyeRemaining = 0;
+  /** 권법 고유 패시브 「금강보법」: 3타 마무리 적중 시 1.5초간 이동속도 +12%. */
+  public fistHasteRemaining = 0;
 
   // Overdrive (심법 개방: 5 seconds duration)
   public overdriveRemaining = 0;
@@ -80,6 +82,7 @@ export class PlayerController {
     this.invulnerableRemaining = 0;
     this.pendingCounterSlash = false;
     this.mindEyeRemaining = 0;
+    this.fistHasteRemaining = 0;
     this.overdriveRemaining = 0;
     this.joyX = 0;
     this.joyY = 0;
@@ -209,6 +212,9 @@ export class PlayerController {
     if (this.mindEyeRemaining > 0) {
       this.mindEyeRemaining = Math.max(0, this.mindEyeRemaining - dt);
     }
+    if (this.fistHasteRemaining > 0) {
+      this.fistHasteRemaining = Math.max(0, this.fistHasteRemaining - dt);
+    }
 
     // Check Dash input: Mobile Touch Button / Shift / Right-Click
     if (
@@ -236,6 +242,9 @@ export class PlayerController {
       }
     }
 
+    const effectiveSpeedMult =
+      this.fistHasteRemaining > 0 ? moveSpeedMult * WEAPON_PASSIVE_RULES.fistHasteMult : moveSpeedMult;
+
     if (this.dashTimeRemaining > 0) {
       this.dashTimeRemaining -= dt;
       this.x += this.dashDirX * this.dashSpeed * dt;
@@ -249,7 +258,7 @@ export class PlayerController {
       this.moveDirY = 0;
       if (joyMag > 0.08) {
         const clampedMag = Math.min(1.0, joyMag);
-        const speed = this.baseSpeed * moveSpeedMult * clampedMag;
+        const speed = this.baseSpeed * effectiveSpeedMult * clampedMag;
         this.x += (vx / joyMag) * speed * dt;
         this.y += (vy / joyMag) * speed * dt;
         this.moveDirX = vx / joyMag;
@@ -266,7 +275,7 @@ export class PlayerController {
 
         if (vx !== 0 || vy !== 0) {
           const len = Math.hypot(vx, vy);
-          const speed = this.baseSpeed * moveSpeedMult;
+          const speed = this.baseSpeed * effectiveSpeedMult;
           this.x += (vx / len) * speed * dt;
           this.y += (vy / len) * speed * dt;
           this.moveDirX = vx / len;

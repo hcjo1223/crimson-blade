@@ -48,6 +48,7 @@ export const TavernOverlay: React.FC = () => {
     tookDamageLastWave,
     finalBossId,
     shopSkills,
+    skillPurchaseCount,
     rerollCount,
     fusionNotice,
     primaryWeaponId,
@@ -458,7 +459,12 @@ export const TavernOverlay: React.FC = () => {
               )}
 
               <div className="tavern-section-title">
-                <span>【 4대 진영 비급 밀거래 】</span>
+                <div className="tavern-shop-title-group">
+                  <span>【 ★1 비급 밀거래 】</span>
+                  <span className="shop-price-hint">
+                    구매마다 +{Math.round(SHOP_ECONOMY.skillPriceGrowthPerPurchase * 100)}% · 누적 {skillPurchaseCount}회
+                  </span>
+                </div>
                 <button
                   type="button"
                   className="ink-btn tavern-reroll-btn"
@@ -479,10 +485,19 @@ export const TavernOverlay: React.FC = () => {
                     const existing = equippedSkills.find((s) => s.skillId === skill.id);
                     const isMaxStar = existing?.star === 3;
                     const slotsFull = !existing && equippedSkills.length >= MAX_AUX_SLOTS;
-                    const price = skillPrice(skill, existing?.count ?? 0, currentWave);
+                    const price = skillPrice(skill, skillPurchaseCount);
                     const canBuy = coins >= price && !isMaxStar && !slotsFull;
                     const faction = FACTIONS[skill.faction];
                     const potentialFusions = findPotentialFusionsFor(skill.id, equippedSkills);
+                    const ownedHint = !existing
+                      ? null
+                      : existing.count === 1
+                        ? "보유 ★1 (1/4) · 구매 시 ★2 승급!"
+                        : existing.count === 2
+                          ? "보유 ★2 (2/4) · 2장 더 모으면 ★3 진화"
+                          : existing.count === 3
+                            ? "보유 ★2 (3/4) · 구매 시 ★3 초식 진화!"
+                            : "★3 초식 진화 완료";
 
                     return (
                       <div
@@ -491,27 +506,30 @@ export const TavernOverlay: React.FC = () => {
                       >
                         <div>
                           <div className="card-faction-row">
-                            <span
-                              className="faction-badge"
-                              style={{
-                                color: faction.color,
-                                background: faction.bg,
-                                borderColor: faction.color,
-                              }}
-                            >
-                              {faction.name} · {skill.sect}
-                            </span>
+                            <div className="card-faction-left">
+                              <span className="shop-star1-badge">★1</span>
+                              <span
+                                className="faction-badge"
+                                style={{
+                                  color: faction.color,
+                                  background: faction.bg,
+                                  borderColor: faction.color,
+                                }}
+                              >
+                                {faction.name} · {skill.sect}
+                              </span>
+                            </div>
                             <span className="card-element-tag">
                               {ELEMENT_LABELS[skill.element]}
                             </span>
                           </div>
                           <div className="card-top">
-                            <span className="card-name">
-                              {skill.name}{" "}
-                              {existing ? `(★${existing.star} · ${existing.count}/4)` : ""}
-                            </span>
+                            <span className="card-name">{skill.name}</span>
                             <span className="card-hanja">{skill.hanja}</span>
                           </div>
+                          {ownedHint && (
+                            <div className="card-owned-progress">{ownedHint}</div>
+                          )}
                           {potentialFusions.length > 0 && (
                             <div className="card-fusion-tag">
                               ⚡ 융합: {potentialFusions.map((f) => f.name).join(" · ")} (★2+★2)
@@ -540,8 +558,8 @@ export const TavernOverlay: React.FC = () => {
                             : slotsFull
                               ? "슬롯 가득 참 (상단 ×로 교체)"
                               : existing
-                                ? `합성 수련 (${price}냥)`
-                                : `비급 전수 (${price}냥)`}
+                                ? `★1 합성 (${price}냥)`
+                                : `★1 전수 (${price}냥)`}
                         </button>
                       </div>
                     );

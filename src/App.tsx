@@ -18,7 +18,7 @@ import { InkParticlePool } from '@/effects/InkParticlePool';
 import { SwordTrail } from '@/effects/SwordTrail';
 import { MartialArtFX } from '@/effects/MartialArtFX';
 import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
-import { AUXILIARY_SKILLS, DEFAULT_PRIMARY_WEAPON, PRIMARY_WEAPONS } from '@/data/martialArts';
+import { AUXILIARY_SKILLS, COMBAT_RULES, DEFAULT_PRIMARY_WEAPON, PRIMARY_WEAPONS } from '@/data/martialArts';
 import type { ElementType, MartialFxKind } from '@/data/martialArts';
 import { getWaveHanjiTheme, HanjiThemeId } from '@/data/factions';
 import { BossAnimator } from '@/effects/BossAnimator';
@@ -185,6 +185,8 @@ export const App: React.FC = () => {
       let cameraOffsetX = 0;
       let cameraOffsetY = 0;
       let worldScale = 1.0;
+      /** Zero-GC internal cooldown (s) between vampirism on-kill heals. */
+      let vampCooldown = 0;
 
       const onUpdate = (dt: number) => {
         const store = useGameStore.getState();
@@ -201,6 +203,9 @@ export const App: React.FC = () => {
 
         const prevX = player.x;
         const prevY = player.y;
+        if (vampCooldown > 0) {
+          vampCooldown = Math.max(0, vampCooldown - dt);
+        }
 
         // Consume mobile touch action button events
         const mobileActions = store.consumeMobileActions();
@@ -226,8 +231,8 @@ export const App: React.FC = () => {
         // Check if wave changed or game restarted
         if (store.currentWave !== lastLoadedWave) {
           lastLoadedWave = store.currentWave;
+          vampCooldown = 0;
           applyArenaTheme(store.currentWave);
-          enemyAI.enemyAtkMult = store.waveMods.enemyAtkMult;
           enemyAI.enemySpeedMult = store.waveMods.enemySpeedMult;
           enemyAI.spawnHpMult = store.waveMods.enemyHpMult;
           enemyAI.statusDecayRate = 1 / Math.max(0.5, store.stats.statusDurationMultiplier);
@@ -253,6 +258,8 @@ export const App: React.FC = () => {
             showWaveEventBanner,
             wave12Boss
           );
+          // Combine stage-based enemy attack scaling with envoy/curse modifiers
+          enemyAI.enemyAtkMult = waveSpawner.currentWaveDef.atkMultiplier * store.waveMods.enemyAtkMult;
           if (wave12Boss === 'BOSS_SWORD_SAINT') {
             showWaveEventBanner('【 정파 심판 】 구파일방 대장로 · 검선이 마도를 처단하러 강림합니다!');
           } else if (wave12Boss === 'BOSS_IMPERIAL_CHIEF') {
@@ -325,8 +332,9 @@ export const App: React.FC = () => {
         const handleEnemyKilled = (enemy: { def: { coinDrop: number }; bonusCoins?: number }) => {
           coinsEarned += enemy.def.coinDrop + (enemy.bonusCoins ?? 0);
           killsEarned += 1;
-          if (store.stats.vampirism > 0 && !store.stats.vampirismBlocked) {
+          if (store.stats.vampirism > 0 && !store.stats.vampirismBlocked && vampCooldown <= 0) {
             player.hp = Math.min(player.maxHp, player.hp + store.stats.vampirism);
+            vampCooldown = COMBAT_RULES.vampirismCooldown;
           }
         };
 

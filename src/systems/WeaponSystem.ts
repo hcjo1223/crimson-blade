@@ -11,6 +11,7 @@ import {
   PRIMARY_HIT_FEEL,
   PRIMARY_WEAPONS,
   PrimaryWeaponDef,
+  WEAPON_PASSIVE_RULES,
   computeFusionMask,
 } from '@/data/martialArts';
 import { Collision } from '@/core/Collision';
@@ -1511,6 +1512,35 @@ export class WeaponSystem {
     );
 
     const count = this.query(player.x, player.y, reach + 45, this.scratchA);
+    // 도법 고유 패시브 「패왕검기」: 3타 마무리 적중 수에 따라 피해 보너스 및 3명+ 적중 시 진기 +12
+    let saberFinisherCount = 0;
+    if (weapon.id === 'saber' && isFinisher) {
+      for (let i = 0; i < count; i++) {
+        const enemy = enemyAI.pool[this.scratchA[i]];
+        if (!enemy.active) continue;
+        if (
+          Collision.checkSectorCircle(
+            player.x,
+            player.y,
+            reach,
+            player.facingAngle,
+            arc,
+            enemy.x,
+            enemy.y,
+            enemy.def.radius
+          )
+        ) {
+          saberFinisherCount++;
+        }
+      }
+    }
+    const saberCleaveMult =
+      saberFinisherCount > 0
+        ? 1 +
+          Math.min(WEAPON_PASSIVE_RULES.saberCleaveMaxHits, saberFinisherCount) *
+            WEAPON_PASSIVE_RULES.saberCleavePerHit
+        : 1.0;
+
     let hitCrit = false;
     let hitAny = false;
     let sumX = 0;
@@ -1535,10 +1565,28 @@ export class WeaponSystem {
         sumX += enemy.x;
         sumY += enemy.y;
         hits++;
-        const isCrit = isArmorBreak || Math.random() < stats.critChance;
+
+        // 창법 고유 패시브 「일점돌파」: 180px+ 끝자락 스윗스팟 타격 시 치명 +25%, 철갑 방패 관통 (+35% 피해)
+        let critBonus = 0;
+        let shieldPierceMult = 1.0;
+        let pierceShield = isArmorBreak;
+        if (weapon.id === 'spear') {
+          const dist = Math.hypot(enemy.x - player.x, enemy.y - player.y);
+          if (dist >= WEAPON_PASSIVE_RULES.spearSweetSpotRange) {
+            critBonus = WEAPON_PASSIVE_RULES.spearSweetSpotCritBonus;
+            if (enemy.def.frontShieldReduction) {
+              shieldPierceMult = WEAPON_PASSIVE_RULES.spearShieldBonusMult;
+              pierceShield = true;
+            }
+          }
+        }
+
+        const isCrit = isArmorBreak || Math.random() < stats.critChance + critBonus;
         if (isCrit) hitCrit = true;
         const critMult = isArmorBreak ? 2.0 : isCrit ? COMBAT_RULES.critMultiplier : 1.0;
-        const dmg = Math.round(weapon.damage * steps[step] * stats.attackMultiplier * critMult);
+        const dmg = Math.round(
+          weapon.damage * steps[step] * stats.attackMultiplier * critMult * saberCleaveMult * shieldPierceMult
+        );
         // 심안파갑 · 오행 심법: 파갑 일섬 적중 시 강제 내상/결빙 부여
         const elem: ElementType =
           isArmorBreak && (stats.mindEyeStatusApply ?? 0) > 0
@@ -1548,12 +1596,21 @@ export class WeaponSystem {
             : 'NONE';
         // push straight away from the swordsman so the crowd fans out from the blade
         const away = Math.atan2(enemy.y - player.y, enemy.x - player.x);
-        this.damageEnemy(enemy, dmg, elem, away, isCrit, false, knock, stagger, isArmorBreak);
+        this.damageEnemy(enemy, dmg, elem, away, isCrit, false, knock, stagger, pierceShield);
       }
     }
     this.finisherActive = false;
 
     if (hitAny) {
+      // 도법 「패왕검기」: 3타 마무리 3명+ 적중 시 진기 즉시 수급
+      if (weapon.id === 'saber' && isFinisher && saberFinisherCount >= WEAPON_PASSIVE_RULES.saberQiThreshold) {
+        player.addQi(WEAPON_PASSIVE_RULES.saberQiGain);
+      }
+      // 권법 「금강보법」: 3타 마무리 적중 시 1.5초간 이동속도 +12%
+      if (weapon.id === 'fist' && isFinisher) {
+        player.fistHasteRemaining = WEAPON_PASSIVE_RULES.fistHasteDuration;
+      }
+
       let freeze = isArmorBreak ? 0.06 : isFinisher ? feel.finisherHitStop : feel.hitStop;
       if (hitCrit) freeze = Math.max(freeze, HIT_FEEL_RULES.critHitStop);
       // normal swings & finisher only freeze; 파갑 일섬 adds crisp impact shake

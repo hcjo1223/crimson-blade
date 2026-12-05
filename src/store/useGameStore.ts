@@ -151,8 +151,10 @@ interface GameStoreState {
   bossHp: number;
   bossMaxHp: number;
 
-  // Tavern Shop Offerings (4 free-mix offers across all 4 factions + reroll)
+  // Tavern Shop Offerings (4 free-mix ★1 offers across all 4 factions + reroll)
   shopSkills: AuxiliarySkillDef[];
+  /** Total ★1 scrolls purchased this run (drives +20% ratio price scaling per purchase). */
+  skillPurchaseCount: number;
   rerollCount: number;
   /** Celebratory notice when a new 문파 융합 초식 unlocks in the tavern. */
   fusionNotice: string | null;
@@ -329,11 +331,14 @@ export function shopPrice(baseCost: number, wave: number): number {
   return Math.round(baseCost * (1 + SHOP_ECONOMY.priceGrowthPerWave * Math.max(0, wave - 1)));
 }
 
-/** Price of the next copy of an art when `owned` copies are already held (see SHOP_ECONOMY.copyPriceSteps). */
-export function skillPrice(skill: AuxiliarySkillDef, owned: number, wave: number): number {
-  const steps = SHOP_ECONOMY.copyPriceSteps;
-  const step = steps[Math.min(owned, steps.length - 1)];
-  return shopPrice(skill.cost * step, wave);
+/**
+ * Price of any ★1 scroll on the tavern counter.
+ * Every scroll is sold as ★1 and all scroll prices rise by a fixed ratio (`+20%`) after each purchase.
+ */
+export function skillPrice(skill: AuxiliarySkillDef, purchaseCount: number): number {
+  return Math.round(
+    skill.cost * Math.pow(1 + SHOP_ECONOMY.skillPriceGrowthPerPurchase, Math.max(0, purchaseCount))
+  );
 }
 
 /** Tavern reroll price (scales gently per reroll in the same visit + chapter; 일류+ gets 1st reroll free). */
@@ -375,14 +380,19 @@ function rollAugmentChoices(stacks: Record<string, number> = {}): AugmentDef[] {
   return result;
 }
 
-/** Picks 2 random envoys from 2 distinct factions for the post-wave tavern. */
-function rollEnvoyOffers(count = 2): EnvoyDealDef[] {
+/** Picks 2~3 random envoys from distinct factions for the post-wave tavern. */
+function rollEnvoyOffers(count = 2, equippedCount = 1): EnvoyDealDef[] {
   const factions: FactionId[] = ['ORTHODOX', 'BLOOD_SECT', 'OUTLAND', 'IMPERIAL'];
   const picked: EnvoyDealDef[] = [];
   for (let i = 0; i < count && factions.length > 0; i++) {
     const fIdx = Math.floor(Math.random() * factions.length);
     const faction = factions.splice(fIdx, 1)[0];
-    const deals = ENVOY_DEALS.filter((d) => d.faction === faction);
+    const deals = ENVOY_DEALS.filter((d) => {
+      if (d.faction !== faction) return false;
+      // 동창 비급 하사(즉시 ★3 승급)는 보유 비급이 2종 이상일 때부터 등장
+      if (d.id === 'imperial_instant_evolve' && equippedCount < 2) return false;
+      return true;
+    });
     if (deals.length > 0) {
       picked.push(deals[Math.floor(Math.random() * deals.length)]);
     }
@@ -442,6 +452,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   bossMaxHp: 1,
 
   shopSkills: rollShopSkills(initialEquipped),
+  skillPurchaseCount: 0,
   rerollCount: 0,
   fusionNotice: null,
   augmentChoices: rollAugmentChoices(),
@@ -599,7 +610,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       shopSkills: rollShopSkills(equippedSkills),
       rerollCount: 0,
       fusionNotice: null,
-      envoyOffers: rollEnvoyOffers(envoyCount),
+      envoyOffers: rollEnvoyOffers(envoyCount, equippedSkills.length),
       hasChosenEnvoy: false,
       envoyNotice: null,
       nextWaveMods: { ...DEFAULT_WAVE_MODS },
@@ -643,8 +654,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     const state = get();
     if (!state.shopSkills.some((s) => s.id === skill.id)) return;
     const existingIdx = state.equippedSkills.findIndex((s) => s.skillId === skill.id);
-    const owned = existingIdx >= 0 ? state.equippedSkills[existingIdx].count : 0;
-    const price = skillPrice(skill, owned, state.currentWave);
+    const price = skillPrice(skill, state.skillPurchaseCount);
     if (state.coins < price) return;
 
     if (existingIdx === -1 && state.equippedSkills.length >= MAX_AUX_SLOTS) {
@@ -694,6 +704,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       equippedSkills: updated,
       reputation: nextRep,
       shopSkills: state.shopSkills.filter((s) => s.id !== skill.id),
+      skillPurchaseCount: state.skillPurchaseCount + 1,
       fusionNotice,
     });
   },
@@ -962,6 +973,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       augmentStacks: {},
       augmentChoices: rollAugmentChoices(),
       shopSkills: rollShopSkills(startEquipped),
+      skillPurchaseCount: 0,
       rerollCount: 0,
       fusionNotice: null,
       armorBreakCount: 0,

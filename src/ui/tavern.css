@@ -3353,6 +3353,59 @@ div.pause-weapon {
   }
 }
 
+/* ★1 Scroll Shop Badge & Purchase-Ratio Price Hint */
+.tavern-shop-title-group {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.shop-price-hint {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #6b5d53;
+}
+
+.card-faction-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.shop-star1-badge {
+  display: inline-block;
+  padding: 1px 5px;
+  background: #1a1817;
+  color: #ffca3a;
+  border: 1px solid #1a1817;
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+.card-owned-progress {
+  margin: 3px 0 5px;
+  padding: 2px 6px;
+  background: rgba(154, 107, 22, 0.12);
+  border-left: 3px solid #9a6b16;
+  color: #69470b;
+  font-size: 0.73rem;
+  font-weight: 800;
+}
+
+.title-weapon-passive {
+  display: block;
+  margin-top: 4px;
+  color: #1f4d36;
+  font-weight: 800;
+  font-size: 0.76rem;
+  line-height: 1.38;
+}
+
+
 
 
 

@@ -149,7 +149,7 @@ export const ENVOY_DEALS: EnvoyDealDef[] = [
     envoyTitle: '혈천교 밀사',
     envoyHanja: '血天密使',
     dealName: '혈해광기 (血海狂氣)',
-    rewardText: '모든 피해 +20% · 처치 시 흡혈 +2',
+    rewardText: '모든 피해 +20% · 처치 시 흡혈 +2 (0.3초 쿨)',
     riskText: '혈전 격화 (다음 장 적 공격력 +25%)',
     quote: '“피 냄새를 맡은 놈들이 몰려들겠지. 네 검으로 베어 넘겨라.”',
     reward: { attackMult: 0.2, vampirism: 2 },
