@@ -2569,5 +2569,790 @@ div.pause-weapon {
   color: #b81d13;
 }
 
+/* =========================================================================
+   v2.1 UX & Visual Polish:
+   1) Decluttered Title Screen (Top-Right Utility Bar + Horizontal Lockup)
+   2) Combat HUD Mind Eye Vignette + Live Auxiliary Cooldown Gauges
+   3) Tavern Arrival Cut-In Illustration + Dialogue
+   4) Mobile-First 3-Tab Tavern Layout, 4-Slot Board & Envoy Portraits
+   ========================================================================= */
+
+/* --- 1. Decluttered Title Screen --- */
+.title-top-bar {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 5;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  transition:
+    opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.title-top-bar.menu-hidden {
+  opacity: 0;
+  transform: translateY(-10px);
+  pointer-events: none;
+}
+
+.title-top-bar.menu-visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.title-util-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 5px 11px;
+  background: rgba(244, 236, 223, 0.92);
+  color: #1a1817;
+  border: 1.5px solid #1a1817;
+  box-shadow: 2px 2px 0 rgba(26, 24, 23, 0.75);
+  font-family: 'Noto Serif KR', serif;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.title-util-chip.icon-only {
+  background: rgba(26, 24, 23, 0.86);
+  color: #f4ebd8;
+  border-color: rgba(244, 235, 216, 0.85);
+}
+
+.title-util-chip.icon-only[aria-pressed='false'] {
+  color: #ffb3ab;
+  border-color: #ffb3ab;
+}
+
+.title-util-chip:active:not(:disabled) {
+  transform: translate(1px, 1px);
+}
+
+.util-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  background: #b81d13;
+  color: #fff6ea;
+  font-size: 0.7rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.util-fame {
+  padding: 1px 5px;
+  background: rgba(184, 29, 19, 0.14);
+  color: #8f160e;
+  font-size: 0.72rem;
+  font-weight: 900;
+}
+
+.title-clean-layout {
+  padding-top: 42px;
+}
+
+.title-logo-clean {
+  margin-top: max(6px, 2.5vh);
+  gap: 4px;
+}
+
+.title-logo-row.horizontal {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.title-logo-main.horizontal {
+  writing-mode: horizontal-tb;
+  font-size: clamp(64px, 19vw, 96px);
+  line-height: 0.95;
+  letter-spacing: 0.04em;
+}
+
+.title-logo-clean .title-logo-seal {
+  margin-top: 0;
+  padding: 5px 4px;
+  font-size: clamp(14px, 4vw, 19px);
+}
+
+.title-logo-clean .title-logo-eng {
+  margin: 2px 0 2px;
+  letter-spacing: 0.44em;
+}
+
+.title-logo-clean .title-logo-sub {
+  padding: 2px 10px;
+  background: rgba(244, 236, 223, 0.72);
+  border-radius: 2px;
+  text-align: center;
+}
+
+.title-single-cta {
+  gap: 10px;
+  margin-bottom: max(10px, 2.5vh);
+}
+
+.title-curse-badge {
+  padding: 4px 12px;
+  background: rgba(143, 20, 12, 0.92);
+  color: #fff3dc;
+  border: 1.5px solid #ffca3a;
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+}
+
+/* --- 2. Combat HUD: Mind Eye Vignette & Live Cooldown Gauges --- */
+.mind-eye-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9;
+  box-shadow:
+    inset 0 0 46px 10px rgba(184, 29, 19, 0.48),
+    inset 0 0 18px 2px rgba(255, 202, 58, 0.42);
+  animation: mindEyeVignettePulse 0.65s ease-in-out infinite alternate;
+}
+
+@keyframes mindEyeVignettePulse {
+  from {
+    opacity: 0.68;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.mind-eye-ready-pill {
+  align-self: center;
+  padding: 4px 12px;
+  background: linear-gradient(90deg, rgba(132, 18, 10, 0.94), rgba(184, 29, 19, 0.94));
+  color: #fff6dc;
+  border: 1.5px solid #ffca3a;
+  font-size: 0.76rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  box-shadow: 0 3px 14px rgba(184, 29, 19, 0.55);
+  animation: stampPop 0.2s ease-out;
+}
+
+.hero-portrait-medallion.mind-eye-glow {
+  border-color: #ffca3a;
+  outline-color: #e03226;
+  box-shadow:
+    0 0 0 2px rgba(255, 202, 58, 0.75),
+    0 0 18px rgba(224, 50, 38, 0.85);
+}
+
+.mobile-seal-btn.dash-btn.mind-eye-btn {
+  border-color: #ffca3a;
+  box-shadow:
+    0 0 0 2px rgba(255, 202, 58, 0.8),
+    0 0 22px rgba(255, 193, 7, 0.85);
+}
+
+.skill-pill {
+  position: relative;
+  overflow: hidden;
+}
+
+.skill-pill.ready {
+  background: rgba(248, 242, 232, 0.96);
+}
+
+.skill-pill.cooling {
+  background: rgba(228, 219, 205, 0.86);
+}
+
+.skill-pill-cd-mask {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(26, 24, 23, 0.34);
+  z-index: 0;
+  pointer-events: none;
+  transition: width 0.08s linear;
+}
+
+.skill-pill-stars,
+.skill-pill-name {
+  position: relative;
+  z-index: 1;
+}
+
+.mobile-skill-strip.slots-4 .skill-pill {
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 5px;
+}
+
+.mobile-skill-strip.slots-4 .skill-pill-name {
+  font-size: 0.74rem;
+}
+
+/* --- 3. Tavern Arrival Cut-In Illustration + Dialogue --- */
+.tavern-cutin-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  background: rgba(14, 12, 11, 0.88);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  pointer-events: auto;
+  animation: tavernFadeIn 0.24s ease-out both;
+}
+
+.tavern-cutin-card {
+  width: min(440px, 100%);
+  max-height: 92dvh;
+  overflow-y: auto;
+  background: var(--hanji-bg);
+  border: 3px solid var(--ink-black);
+  box-shadow:
+    0 20px 48px rgba(0, 0, 0, 0.78),
+    6px 6px 0 var(--crimson-seal);
+  color: var(--ink-black);
+  word-break: keep-all;
+  animation: cutinSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cutin-scene-banner {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 220px;
+  overflow: hidden;
+  background: #1a1817;
+  border-bottom: 2.5px solid var(--ink-black);
+}
+
+.cutin-scene-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: center 45%;
+}
+
+.cutin-scene-gradient {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(20, 18, 17, 0.35) 0%,
+    rgba(20, 18, 17, 0.05) 45%,
+    rgba(20, 18, 17, 0.65) 100%
+  );
+  pointer-events: none;
+}
+
+.cutin-headline-pill {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  padding: 4px 10px;
+  background: rgba(20, 18, 17, 0.86);
+  color: #f7efe0;
+  border: 1.5px solid #d4a359;
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.cutin-character-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 14px 10px;
+}
+
+.cutin-portrait-frame {
+  flex: 0 0 84px;
+  width: 84px;
+  height: 84px;
+  border: 2.5px solid var(--crimson-seal);
+  background: #f4ead8;
+  box-shadow: 3px 3px 0 rgba(26, 24, 23, 0.72);
+  overflow: hidden;
+}
+
+.cutin-portrait-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.cutin-speaker-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cutin-speaker-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.cutin-speaker-name {
+  font-size: 0.96rem;
+  font-weight: 900;
+  color: var(--ink-black);
+}
+
+.cutin-role-seal {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border: 1.5px solid currentColor;
+  background: rgba(255, 252, 245, 0.88);
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.cutin-dialogue {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.52;
+  color: #241f1d;
+  font-weight: 700;
+}
+
+.cutin-sub-note {
+  margin: 0 14px 12px;
+  padding: 7px 10px;
+  background: rgba(26, 24, 23, 0.06);
+  border-left: 3px solid var(--crimson-seal);
+  font-size: 0.76rem;
+  line-height: 1.42;
+  color: var(--ink-muted);
+}
+
+.cutin-enter-btn {
+  display: block;
+  width: calc(100% - 28px);
+  margin: 0 14px 14px;
+  min-height: 46px;
+  text-align: center;
+}
+
+@keyframes tavernFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes cutinSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* --- 4. Mobile-First 3-Tab Tavern Layout, 4-Slot Board & Envoy Portraits --- */
+.tavern-fade-in {
+  animation: tavernFadeIn 0.2s ease-out both;
+}
+
+.tavern-paper.tavern-tabbed-paper {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  height: min(860px, 92dvh);
+  word-break: keep-all;
+}
+
+.tavern-compact-top {
+  flex: 0 0 auto;
+  padding: 12px 16px 0;
+  background: var(--hanji-bg);
+  border-bottom: 2px solid var(--ink-black);
+  box-shadow: 0 3px 10px rgba(26, 24, 23, 0.08);
+  z-index: 2;
+}
+
+.tavern-top-bar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tavern-compact-title {
+  font-size: 1.12rem;
+  font-weight: 900;
+  line-height: 1.2;
+}
+
+.tavern-stat-text.compact {
+  margin-top: 3px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #36302c;
+}
+
+.mini-innkeeper-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 3px;
+  background: var(--hanji-card);
+  border: 1.5px solid var(--ink-black);
+  box-shadow: 2px 2px 0 rgba(26, 24, 23, 0.55);
+  font-family: inherit;
+  color: var(--ink-black);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mini-innkeeper-img {
+  width: 34px;
+  height: 34px;
+  display: block;
+  object-fit: cover;
+  border: 1px solid rgba(26, 24, 23, 0.45);
+  background: #f4ead8;
+}
+
+.mini-innkeeper-label {
+  font-size: 0.74rem;
+  font-weight: 900;
+}
+
+.tavern-mini-bark {
+  margin: 8px 0 10px;
+  padding: 5px 9px;
+  background: rgba(255, 251, 242, 0.78);
+  border-left: 3px solid var(--crimson-seal);
+  font-size: 0.76rem;
+  line-height: 1.38;
+  color: #302a26;
+}
+
+.tavern-tab-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 0;
+  padding-bottom: 10px;
+}
+
+.tavern-tab-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 6px 4px;
+  background: rgba(255, 250, 240, 0.72);
+  border: 1.5px solid var(--ink-black);
+  color: var(--ink-black);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 900;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.tavern-tab-btn.active {
+  background: var(--ink-black);
+  color: #fff6ea;
+  box-shadow: 2px 2px 0 var(--crimson-seal);
+}
+
+.tavern-tab-btn.pulse-alert {
+  border-color: var(--crimson-seal);
+  box-shadow: 0 0 0 2px rgba(184, 29, 19, 0.45);
+}
+
+.tab-done-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #256347;
+  color: #fff;
+  font-size: 0.66rem;
+  font-weight: 900;
+}
+
+.tab-alert-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e03226;
+  box-shadow: 0 0 6px rgba(224, 50, 38, 0.9);
+  flex-shrink: 0;
+}
+
+.tab-count-badge {
+  padding: 1px 5px;
+  font-size: 0.68rem;
+  font-weight: 900;
+  background: rgba(26, 24, 23, 0.14);
+  color: inherit;
+}
+
+.tavern-tab-btn.active .tab-count-badge {
+  background: rgba(255, 246, 234, 0.2);
+}
+
+.tab-count-badge.envoy {
+  background: rgba(90, 50, 120, 0.18);
+  color: #5a3278;
+}
+
+.tavern-tab-btn.active .tab-count-badge.envoy {
+  background: #7b4ca0;
+  color: #fff8ec;
+}
+
+.tavern-tab-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  padding: 12px 16px 16px;
+}
+
+.opening-tip-line {
+  margin-bottom: 10px;
+  padding: 7px 10px;
+  background: rgba(255, 250, 240, 0.8);
+  border: 1.5px solid rgba(26, 24, 23, 0.28);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #2f2a26;
+}
+
+/* Visual 4-Slot Equipped Skill Board */
+.tavern-slots-board {
+  margin-bottom: 12px;
+  padding: 9px 10px;
+  background: rgba(255, 251, 242, 0.84);
+  border: 1.5px solid rgba(26, 24, 23, 0.35);
+}
+
+.tavern-slots-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 7px;
+  font-size: 0.78rem;
+  font-weight: 900;
+  color: #241f1c;
+}
+
+.tavern-slots-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.tavern-slot-box {
+  padding: 6px 7px;
+  border: 1.5px solid rgba(26, 24, 23, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 58px;
+  justify-content: center;
+}
+
+.tavern-slot-box.empty {
+  border-style: dashed;
+  background: rgba(232, 223, 209, 0.45);
+  color: #7c7268;
+  font-size: 0.74rem;
+  font-weight: 700;
+  align-items: center;
+  text-align: center;
+}
+
+.tavern-slot-box.filled {
+  justify-content: space-between;
+}
+
+.slot-box-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.slot-box-stars {
+  font-size: 0.76rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+.slot-discard-btn {
+  padding: 1px 5px;
+  background: rgba(26, 24, 23, 0.85);
+  color: #ffe9c7;
+  border: 1px solid #1a1817;
+  font-family: inherit;
+  font-size: 0.66rem;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+
+.slot-discard-btn:active {
+  background: var(--crimson-seal);
+}
+
+.slot-box-name {
+  font-size: 0.78rem;
+  font-weight: 900;
+  color: #1a1817;
+  line-height: 1.25;
+}
+
+.slot-box-meta {
+  font-size: 0.68rem;
+  color: #4f463f;
+  font-weight: 700;
+}
+
+/* Envoy Tab Reputation Panel & Portrait Headers */
+.reputation-panel {
+  padding: 9px 10px;
+  background: rgba(255, 250, 240, 0.82);
+  border: 1.5px solid rgba(26, 24, 23, 0.32);
+}
+
+.reputation-panel-title {
+  font-size: 0.76rem;
+  font-weight: 900;
+  color: #3c3530;
+  margin-bottom: 6px;
+}
+
+.envoy-portrait-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.envoy-portrait-thumb {
+  flex: 0 0 58px;
+  width: 58px;
+  height: 58px;
+  object-fit: cover;
+  border: 2px solid #1a1817;
+  background: #f4ead8;
+  box-shadow: 2px 2px 0 rgba(26, 24, 23, 0.35);
+}
+
+.envoy-header-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.envoy-speaker-sub {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #524841;
+}
+
+/* Sticky Compact Tavern Footer */
+.tavern-footer.compact-footer {
+  flex: 0 0 auto;
+  position: static;
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 16px max(12px, env(safe-area-inset-bottom));
+  background: var(--hanji-bg);
+  border-top: 2px solid var(--ink-black);
+  box-shadow: 0 -4px 12px rgba(26, 24, 23, 0.12);
+}
+
+.tavern-heal-btn {
+  padding: 10px 12px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.tavern-depart-btn {
+  width: 100%;
+  text-align: center;
+  padding: 11px 14px !important;
+  font-size: 0.94rem !important;
+}
+
+@media (max-width: 680px) {
+  .tavern-paper.tavern-tabbed-paper {
+    height: 100%;
+    max-height: 100dvh;
+    padding: 0;
+  }
+  .tavern-compact-top {
+    padding: max(12px, env(safe-area-inset-top)) 12px 0;
+  }
+  .tavern-tab-body {
+    padding: 10px 12px 14px;
+  }
+  .tavern-slots-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tavern-footer.compact-footer {
+    margin: 0;
+    padding: 9px 12px max(12px, env(safe-area-inset-bottom));
+  }
+  .tavern-footer.compact-footer .ink-btn.crimson {
+    width: 100%;
+  }
+  .tavern-heal-btn {
+    padding: 9px 10px;
+    font-size: 0.76rem;
+  }
+  .tavern-depart-btn {
+    font-size: 0.9rem !important;
+  }
+}
+
+
 
 

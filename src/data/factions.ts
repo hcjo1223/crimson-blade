@@ -227,6 +227,28 @@ export function getDominantFaction(rep: Record<FactionId, number>): FactionId | 
   return bestVal >= 2 ? best : null;
 }
 
+/** Static ink-wash portrait and backdrop paths served from `public/tavern/`. */
+export const TAVERN_ART = {
+  scene: './tavern/tavern-scene.webp',
+  innkeeper: './tavern/innkeeper.webp',
+  envoys: {
+    ORTHODOX: './tavern/envoy-orthodox.webp',
+    BLOOD_SECT: './tavern/envoy-blood.webp',
+    OUTLAND: './tavern/envoy-outland.webp',
+    IMPERIAL: './tavern/envoy-imperial.webp',
+  } as Record<FactionId, string>,
+};
+
+export interface TavernCutinContent {
+  speaker: string;
+  roleHanja: string;
+  portrait: string;
+  accentColor: string;
+  headline: string;
+  dialogue: string;
+  subNote: string;
+}
+
 /** Reactive 1-line bark from the innkeeper (잔월객잔 주모) reflecting the last wave & build. */
 export function getInnkeeperDialogue(ctx: {
   wave: number;
@@ -237,6 +259,15 @@ export function getInnkeeperDialogue(ctx: {
 }): string {
   if (ctx.wave === 0) {
     return '“문파도 없이 강호에 나선다고? 좋지, 여긴 비급 출처 따윈 묻지 않네.”';
+  }
+  if (ctx.wave === 5) {
+    return '“잠깐, 다음은 사파 좌호법 흑혈도가 지키는 길목이야. 술 한 잔 걸치고 제대로 준비해.”';
+  }
+  if (ctx.wave === 6) {
+    return '“흑혈도를 베어 넘기고 살아서 돌아왔군… 이제 강호 사대 세력이 자네 이름을 알 걸세.”';
+  }
+  if (ctx.wave === 11) {
+    return '“달빛이 핏빛이군… 다음 문 너머가 마지막 결전이야. 가진 비급을 전부 쏟아부어.”';
   }
   if (ctx.fusionCount >= 2) {
     return '“정파와 사파의 초식을 그리 섞어 쓰다니… 강호 사대 세력이 모두 자네를 노릴 걸세.”';
@@ -260,4 +291,58 @@ export function getInnkeeperDialogue(ctx: {
     return '“바깥 공기가 심상치 않아. 황실 밀정까지 객잔을 기웃거리는 걸 보니 끝이 머지않았어.”';
   }
   return '“구석에 손님 둘이 자네를 기다리네. 공짜는 없으니 대가를 잘 따져 보게.”';
+}
+
+/** Builds the dramatic tavern arrival cut-in card (illustration + speaker + contextual dialogue). */
+export function getTavernCutin(ctx: {
+  wave: number;
+  hpRatio: number;
+  tookDamageLastWave: boolean;
+  fusionCount: number;
+  dominantFaction: FactionId | null;
+  featuredEnvoy?: EnvoyDealDef;
+}): TavernCutinContent {
+  // On non-milestone mid-waves (e.g. wave 2, 4, 7, 9), let a visiting faction envoy greet the hero directly!
+  const isEnvoySpotlight =
+    ctx.featuredEnvoy !== undefined &&
+    (ctx.wave === 2 || ctx.wave === 4 || ctx.wave === 7 || ctx.wave === 9);
+
+  if (isEnvoySpotlight && ctx.featuredEnvoy) {
+    const deal = ctx.featuredEnvoy;
+    const colorMap: Record<FactionId, string> = {
+      ORTHODOX: '#9a6b16',
+      BLOOD_SECT: '#a81b12',
+      OUTLAND: '#256347',
+      IMPERIAL: '#5a3278',
+    };
+    return {
+      speaker: deal.envoyTitle,
+      roleHanja: deal.envoyHanja,
+      portrait: TAVERN_ART.envoys[deal.faction],
+      accentColor: colorMap[deal.faction],
+      headline: `제${ctx.wave}장 돌파 · 어둠 속 밀사의 방문`,
+      dialogue: deal.quote,
+      subNote: `「${deal.dealName}」 밀약을 들고 잔월객잔 구석에 앉아 있습니다.`,
+    };
+  }
+
+  return {
+    speaker: '잔월객잔 주모',
+    roleHanja: '殘月酒母',
+    portrait: TAVERN_ART.innkeeper,
+    accentColor: '#a81b12',
+    headline:
+      ctx.wave === 0
+        ? '잔월객잔 (殘月客棧) · 출진 전야'
+        : ctx.wave === 5
+          ? '제5장 돌파 · 중간 보스 직전'
+          : ctx.wave === 11
+            ? '제11장 돌파 · 최후의 결전 전야'
+            : `제${ctx.wave}장 돌파 · 잔월객잔 휴정`,
+    dialogue: getInnkeeperDialogue(ctx),
+    subNote:
+      ctx.wave === 0
+        ? '4대 진영의 비급을 자유롭게 조합해 첫 출진을 준비하십시오.'
+        : '심법 깨달음 · 비급 밀거래 · 진영 밀사 거래가 기다리고 있습니다.',
+  };
 }
