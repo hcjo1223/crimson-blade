@@ -40,6 +40,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
     bossHp,
     bossMaxHp,
     bossPhase2Accent,
+    impactFlash,
     justDodgeBannerTimer,
     justDodgeBannerText,
     synergyBannerText,
@@ -117,6 +118,18 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
 
   return (
     <div className="combat-hud">
+      {/* Moment-of-Impact Sumi-e Contrast Flash & Giant Brush Seal Slam (패링/심법개방) */}
+      {impactFlash && phase === 'COMBAT' && (
+        <div
+          key={impactFlash.id}
+          className={`impact-flash-overlay kind-${impactFlash.kind}`}
+          aria-hidden="true"
+        >
+          <div className={`impact-seal-slam kind-${impactFlash.kind} style-${impactFlash.style}`}>
+            {impactFlash.seal}
+          </div>
+        </div>
+      )}
       {/* Weapon-Specific Overdrive (심법개방) Screen-Edge Vignette */}
       {overdriveActive && phase === 'COMBAT' && (
         <div className={`overdrive-vignette weapon-${overdriveStyle}`} aria-hidden="true" />

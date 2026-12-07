@@ -148,10 +148,13 @@ html,
 }
 
 .hud-wave-banner {
+  width: 112px;
+  min-width: 112px;
+  flex: 0 0 112px;
   text-align: center;
   background: rgba(242, 236, 225, 0.94);
   border: 2px solid var(--ink-black);
-  padding: 6px 14px;
+  padding: 6px 10px;
   box-shadow: 3px 3px 0 var(--ink-black);
 }
 
@@ -163,9 +166,15 @@ html,
 }
 
 .wave-timer {
+  display: block;
+  width: 100%;
   font-size: 1.25rem;
   font-weight: 900;
   color: var(--crimson-seal);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+  white-space: nowrap;
+  text-align: center;
 }
 
 /* Timer ran out: every remaining enemy must fall before the tavern opens */
@@ -189,6 +198,7 @@ html,
   flex-direction: column;
   align-items: flex-end;
   gap: 6px;
+  flex: 0 0 auto;
 }
 
 .resource-box {
@@ -198,8 +208,13 @@ html,
   padding: 6px 12px;
   font-weight: 700;
   font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+  white-space: nowrap;
   display: flex;
+  justify-content: space-between;
   gap: 10px;
+  width: 100%;
 }
 
 .coin-text {
@@ -767,31 +782,35 @@ html,
     display: none;
   }
   .hud-resources {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 48%;
+    flex: 0 0 132px;
+    width: 132px;
+    min-width: 132px;
+    max-width: 132px;
     align-items: stretch;
     gap: 4px;
   }
   .hud-wave-banner {
-    max-width: 100%;
-    padding: 4px 8px;
+    width: 86px;
+    min-width: 86px;
+    max-width: 86px;
+    flex: 0 0 86px;
+    padding: 4px 4px;
     box-shadow: 2px 2px 0 var(--ink-black);
   }
   .wave-title {
-    font-size: 0.7rem;
+    font-size: 0.68rem;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .wave-timer {
-    font-size: 1.05rem;
+    font-size: 1.0rem;
   }
   .resource-box {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     justify-content: space-between;
-    gap: 2px 8px;
-    padding: 4px 8px;
-    font-size: 0.72rem;
+    gap: 4px;
+    padding: 4px 6px;
+    font-size: 0.7rem;
   }
   /* Skill pills split the full width evenly */
   .hud-sub-row {
@@ -817,11 +836,8 @@ html,
   }
   .hud-pause-btn {
     width: 40px;
+    flex: 0 0 40px;
     min-height: 40px;
-  }
-  .hud-wave-banner {
-    flex: 1 1 auto;
-    min-width: 0;
   }
   .just-dodge-stamp {
     font-size: 0.88rem;
@@ -3754,6 +3770,127 @@ div.pause-weapon {
   }
   to {
     opacity: 0.95;
+  }
+}
+
+/* =========================================================================
+   v2.3+: Sumi-e Moment-of-Impact Contrast Flash & Giant Brush Seal Slam
+   ========================================================================= */
+.impact-flash-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 24;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: impactBackdropFlash 0.32s ease-out forwards;
+}
+
+.impact-flash-overlay.kind-overdrive {
+  background: radial-gradient(circle at center, rgba(26, 24, 23, 0.08) 0%, rgba(15, 13, 12, 0.76) 72%);
+  animation: impactBackdropOverdrive 0.46s ease-out forwards;
+}
+
+.impact-flash-overlay.kind-parry {
+  background: radial-gradient(circle at center, rgba(255, 245, 214, 0.28) 0%, rgba(18, 15, 14, 0.52) 78%);
+}
+
+.impact-seal-slam {
+  font-family: 'East Sea Dokdo', 'Noto Serif KR', serif;
+  font-size: clamp(4.2rem, 22vw, 6.8rem);
+  font-weight: 400;
+  line-height: 1;
+  padding: 6px 26px 10px;
+  border: 4px solid currentColor;
+  background: rgba(242, 234, 220, 0.92);
+  box-shadow:
+    6px 6px 0 rgba(26, 24, 23, 0.92),
+    0 0 36px rgba(0, 0, 0, 0.55);
+  letter-spacing: 0.14em;
+  transform-origin: center center;
+  animation: impactSealSlam 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.impact-seal-slam.kind-parry {
+  font-size: clamp(3.4rem, 17vw, 5.2rem);
+  padding: 4px 18px 8px;
+  animation: impactSealParry 0.36s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.impact-seal-slam.style-saber {
+  color: #a81b12;
+  text-shadow: 2px 2px 0 rgba(26, 24, 23, 0.32);
+}
+
+.impact-seal-slam.style-fist {
+  color: #9a6b16;
+  text-shadow: 2px 2px 0 rgba(26, 24, 23, 0.32);
+}
+
+.impact-seal-slam.style-spear {
+  color: #1f5f6d;
+  text-shadow: 2px 2px 0 rgba(26, 24, 23, 0.32);
+}
+
+@keyframes impactBackdropOverdrive {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  52% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes impactBackdropFlash {
+  0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes impactSealSlam {
+  0% {
+    opacity: 0;
+    transform: scale(2.35) rotate(-8deg);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(0.96) rotate(-3deg);
+  }
+  60% {
+    opacity: 0.96;
+    transform: scale(1.02) rotate(-3deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.18) rotate(-2deg);
+  }
+}
+
+@keyframes impactSealParry {
+  0% {
+    opacity: 0;
+    transform: scale(1.9) rotate(6deg);
+  }
+  25% {
+    opacity: 0.96;
+    transform: scale(0.98) rotate(-4deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.12) rotate(-4deg);
   }
 }
 

@@ -1,478 +1,698 @@
-import { Graphics } from 'pixi.js';
+import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { ArenaGimmick } from '@/systems/ArenaGimmickSystem';
 
-type BurstKind = 'KEG_BLAST' | 'GOLD_PILLAR' | 'CART_SHATTER';
-
-interface GimmickBurst {
+interface PixelBurstSprite {
+  sprite: Sprite;
   active: boolean;
-  kind: BurstKind;
   x: number;
   y: number;
-  radius: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  z: number;
+  grav: number;
+  rotSpeed: number;
+  scale0: number;
+  scale1: number;
   age: number;
   maxAge: number;
-  seed: number;
+  bounce: boolean;
 }
 
-const MAX_BURSTS = 16;
+const MAX_OBJECT_SLOTS = 6;
+const MAX_BURST_SPRITES = 56;
 const TAU = Math.PI * 2;
 
+function makePixelTexture(
+  w: number,
+  h: number,
+  paint: (ctx: CanvasRenderingContext2D) => void
+): Texture {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+  paint(ctx);
+  const tex = Texture.from(c);
+  tex.source.scaleMode = 'nearest';
+  return tex;
+}
+
 /**
- * Upgraded 2.5D Ink-Wash Renderer & Zero-GC Burst VFX for the 3 Arena Interactive Objects:
- * - 화약 술독 (POWDER_KEG): 2.5D clay jar + rope/talisman + sizzling fuse -> triple blast + clay shards + scorch crater
- * - 금빛 진법석 (GOLD_ARRAY): Rotating Bagua octagon + bobbing rune stele -> soaring golden qi pillar + Bagua shockwave
- * - 황실 군수 수레 (IMPERIAL_CART): 2.5D spoked-wheel lacquer wagon + banner -> splinter shatter + bouncing gold coins
+ * Pixel-Art Sumi-e Renderer & Zero-GC Burst VFX for the 3 Arena Interactive Objects:
+ * - 화약 술독 (POWDER_KEG): 32×36 pixel clay powder keg + animated pixel fuse -> ink crater + flying pottery shards + fire sparks
+ * - 금빛 진법석 (GOLD_ARRAY): 64×64 pixel Bagua stone circle + 24×36 levitating rune stele -> golden qi pillar + gold ink embers
+ * - 황실 군수 수레 (IMPERIAL_CART): 48×42 pixel imperial lacquer wagon (2-frame banner) -> wood splinters + bouncing pixel 엽전 coins
+ *
+ * Uses pre-baked nearest-neighbor Canvas pixel textures & depth-sorted PixiJS Sprites matching Hero/Enemy art style.
  */
 export class ArenaGimmickFX {
-  private readonly bursts: GimmickBurst[] = [];
+  private readonly kegTex: Texture;
+  private readonly fuseTex: [Texture, Texture];
+  private readonly arrayFloorTex: Texture;
+  private readonly steleTex: Texture;
+  private readonly cartTex: [Texture, Texture];
+  private readonly craterTex: Texture;
+  private readonly shardClayTex: Texture;
+  private readonly shardWoodTex: Texture;
+  private readonly coinTex: Texture;
+  private readonly pillarTex: Texture;
+  private readonly fireSparkTex: Texture;
+  private readonly goldSparkTex: Texture;
 
-  constructor() {
-    for (let i = 0; i < MAX_BURSTS; i++) {
+  private readonly bodySprites: Sprite[] = [];
+  private readonly subSprites: Sprite[] = [];
+  private readonly floorSprites: Sprite[] = [];
+  private readonly bursts: PixelBurstSprite[] = [];
+
+  constructor(groundLayer: Container, entityLayer: Container, topLayer: Container) {
+    this.kegTex = this.bakePowderKeg();
+    this.fuseTex = [this.bakeFuseFlame(0), this.bakeFuseFlame(1)];
+    this.arrayFloorTex = this.bakeArrayFloor();
+    this.steleTex = this.bakeRuneStele();
+    this.cartTex = [this.bakeImperialCart(0), this.bakeImperialCart(1)];
+    this.craterTex = this.bakeScorchCrater();
+    this.shardClayTex = this.bakeShard('#6e3f28', '#b81d13');
+    this.shardWoodTex = this.bakeShard('#3c2454', '#b983ff');
+    this.coinTex = this.bakeCoin();
+    this.pillarTex = this.bakeGoldPillar();
+    this.fireSparkTex = this.bakePixelSpark('#ff6b35', '#fff5d6');
+    this.goldSparkTex = this.bakePixelSpark('#ffca3a', '#fffbe6');
+
+    for (let i = 0; i < MAX_OBJECT_SLOTS; i++) {
+      const fl = new Sprite(this.arrayFloorTex);
+      fl.anchor.set(0.5, 0.5);
+      fl.visible = false;
+      groundLayer.addChild(fl);
+      this.floorSprites.push(fl);
+
+      const body = new Sprite(this.kegTex);
+      body.anchor.set(0.5, 0.78);
+      body.visible = false;
+      entityLayer.addChild(body);
+      this.bodySprites.push(body);
+
+      const sub = new Sprite(this.fuseTex[0]);
+      sub.anchor.set(0.5, 0.5);
+      sub.visible = false;
+      topLayer.addChild(sub);
+      this.subSprites.push(sub);
+    }
+
+    for (let i = 0; i < MAX_BURST_SPRITES; i++) {
+      const sp = new Sprite(this.fireSparkTex);
+      sp.anchor.set(0.5, 0.5);
+      sp.visible = false;
+      // First 8 slots live on groundLayer for scorch craters; rest live on topLayer for sparks/shards/coins/pillars
+      if (i < 8) {
+        groundLayer.addChild(sp);
+      } else {
+        topLayer.addChild(sp);
+      }
       this.bursts.push({
+        sprite: sp,
         active: false,
-        kind: 'KEG_BLAST',
         x: 0,
         y: 0,
-        radius: 155,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        z: 0,
+        grav: 0,
+        rotSpeed: 0,
+        scale0: 1,
+        scale1: 1,
         age: 0,
-        maxAge: 1.0,
-        seed: 0,
+        maxAge: 0.6,
+        bounce: false,
       });
     }
   }
 
   public clear(): void {
-    for (let i = 0; i < MAX_BURSTS; i++) {
+    for (let i = 0; i < MAX_OBJECT_SLOTS; i++) {
+      this.floorSprites[i].visible = false;
+      this.bodySprites[i].visible = false;
+      this.subSprites[i].visible = false;
+    }
+    for (let i = 0; i < MAX_BURST_SPRITES; i++) {
       this.bursts[i].active = false;
+      this.bursts[i].sprite.visible = false;
     }
   }
 
+  private allocBurst(groundOnly: boolean): PixelBurstSprite | null {
+    const start = groundOnly ? 0 : 8;
+    const end = groundOnly ? 8 : MAX_BURST_SPRITES;
+    for (let i = start; i < end; i++) {
+      if (!this.bursts[i].active) return this.bursts[i];
+    }
+    return null;
+  }
+
+  private emitBurst(
+    tex: Texture,
+    groundOnly: boolean,
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    grav: number,
+    scale0: number,
+    scale1: number,
+    maxAge: number,
+    rotSpeed = 0,
+    bounce = false,
+    anchorY = 0.5
+  ): void {
+    const b = this.allocBurst(groundOnly);
+    if (!b) return;
+    b.active = true;
+    b.x = x;
+    b.y = y;
+    b.vx = vx;
+    b.vy = vy;
+    b.vz = vz;
+    b.z = 0;
+    b.grav = grav;
+    b.rotSpeed = rotSpeed;
+    b.scale0 = scale0;
+    b.scale1 = scale1;
+    b.age = 0;
+    b.maxAge = maxAge;
+    b.bounce = bounce;
+    b.sprite.texture = tex;
+    b.sprite.anchor.set(0.5, anchorY);
+    b.sprite.rotation = groundOnly ? Math.random() * TAU : 0;
+    b.sprite.position.set(x, y);
+    b.sprite.scale.set(scale0);
+    b.sprite.alpha = 1;
+    b.sprite.visible = true;
+  }
+
   public spawnKegExplosion(x: number, y: number, radius: number): void {
-    this.spawn('KEG_BLAST', x, y, radius, 1.35);
+    // Persistent pixel scorch ink crater on floor
+    this.emitBurst(this.craterTex, true, x, y + 6, 0, 0, 0, 0, radius / 26, radius / 24, 2.2);
+    // 8 flying terracotta jar shards
+    for (let k = 0; k < 8; k++) {
+      const a = (k * TAU) / 8 + (Math.random() - 0.5) * 0.4;
+      const spd = 110 + Math.random() * 130;
+      this.emitBurst(
+        this.shardClayTex,
+        false,
+        x,
+        y - 8,
+        Math.cos(a) * spd,
+        Math.sin(a) * spd * 0.72,
+        150 + Math.random() * 90,
+        460,
+        1.7,
+        1.2,
+        0.72,
+        (k % 2 ? 1 : -1) * 11,
+        true
+      );
+    }
+    // 10 hot pixel fire-ink sparks
+    for (let k = 0; k < 10; k++) {
+      const a = (k * TAU) / 10 + Math.random() * 0.3;
+      const spd = 80 + Math.random() * 190;
+      this.emitBurst(
+        this.fireSparkTex,
+        false,
+        x,
+        y - 6,
+        Math.cos(a) * spd,
+        Math.sin(a) * spd,
+        70 + Math.random() * 80,
+        120,
+        2.1,
+        0.4,
+        0.48,
+        4
+      );
+    }
   }
 
   public spawnGoldArrayBurst(x: number, y: number): void {
-    this.spawn('GOLD_PILLAR', x, y, 110, 0.95);
+    // Rising golden calligraphy light pillar
+    this.emitBurst(this.pillarTex, false, x, y + 4, 0, -25, 0, 0, 2.4, 1.5, 0.78, 0, false, 0.92);
+    // 10 golden pixel sparks spiraling skyward
+    for (let k = 0; k < 10; k++) {
+      const a = (k * TAU) / 10;
+      const spd = 65 + (k % 3) * 30;
+      this.emitBurst(
+        this.goldSparkTex,
+        false,
+        x + Math.cos(a) * 18,
+        y + Math.sin(a) * 10,
+        Math.cos(a) * spd,
+        Math.sin(a) * spd * 0.45 - 95,
+        0,
+        -40,
+        1.8,
+        0.35,
+        0.7,
+        6
+      );
+    }
   }
 
   public spawnCartShatter(x: number, y: number): void {
-    this.spawn('CART_SHATTER', x, y, 85, 0.9);
-  }
-
-  private spawn(kind: BurstKind, x: number, y: number, radius: number, maxAge: number): void {
-    for (let i = 0; i < MAX_BURSTS; i++) {
-      const b = this.bursts[i];
-      if (b.active) continue;
-      b.active = true;
-      b.kind = kind;
-      b.x = x;
-      b.y = y;
-      b.radius = radius;
-      b.age = 0;
-      b.maxAge = maxAge;
-      b.seed = (x * 0.013 + y * 0.029) % TAU;
-      return;
+    // 6 violet lacquer wood splinters
+    for (let k = 0; k < 6; k++) {
+      const a = (k * TAU) / 6 + (Math.random() - 0.5) * 0.4;
+      const spd = 95 + Math.random() * 100;
+      this.emitBurst(
+        this.shardWoodTex,
+        false,
+        x,
+        y - 10,
+        Math.cos(a) * spd,
+        Math.sin(a) * spd * 0.7,
+        140 + Math.random() * 80,
+        440,
+        1.9,
+        1.3,
+        0.75,
+        (k % 2 ? 1 : -1) * 10,
+        true
+      );
+    }
+    // 9 bouncing pixel gold 엽전 coins!
+    for (let k = 0; k < 9; k++) {
+      const a = (k * TAU) / 9 + Math.random() * 0.25;
+      const spd = 65 + Math.random() * 95;
+      this.emitBurst(
+        this.coinTex,
+        false,
+        x,
+        y - 8,
+        Math.cos(a) * spd,
+        Math.sin(a) * spd * 0.65,
+        180 + Math.random() * 90,
+        520,
+        1.75,
+        1.55,
+        0.95,
+        (k % 2 ? 1 : -1) * 8,
+        true
+      );
     }
   }
 
   public update(dt: number): void {
-    for (let i = 0; i < MAX_BURSTS; i++) {
+    for (let i = 0; i < MAX_BURST_SPRITES; i++) {
       const b = this.bursts[i];
       if (!b.active) continue;
       b.age += dt;
       if (b.age >= b.maxAge) {
         b.active = false;
+        b.sprite.visible = false;
+        continue;
       }
+      const u = b.age / b.maxAge;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.vx *= Math.exp(-2.1 * dt);
+      b.vy *= Math.exp(-2.1 * dt);
+      if (b.grav !== 0 || b.vz !== 0) {
+        b.vz -= b.grav * dt;
+        b.z += b.vz * dt;
+        if (b.z < 0) {
+          b.z = 0;
+          if (b.bounce && Math.abs(b.vz) > 40) {
+            b.vz = -b.vz * 0.45;
+          } else {
+            b.vz = 0;
+          }
+        }
+      }
+      b.sprite.position.set(b.x, b.y - b.z);
+      b.sprite.rotation += b.rotSpeed * dt;
+      const sc = b.scale0 + (b.scale1 - b.scale0) * u;
+      b.sprite.scale.set(sc);
+      b.sprite.alpha = u > 0.55 ? (1 - u) / 0.45 : 1;
     }
   }
 
-  /**
-   * Draws grounded objects & ground craters onto `groundGfx`, and elevated glows / pillars / shards onto `overlayGfx`.
-   */
   public render(
     groundGfx: Graphics,
     overlayGfx: Graphics,
     pool: readonly ArenaGimmick[],
     timeSec: number
   ): void {
-    const pulse = 0.5 + 0.5 * Math.sin(timeSec * 6.5);
-    const fastFlicker = 0.5 + 0.5 * Math.sin(timeSec * 24.0);
+    const animFrame = Math.floor(timeSec * 8) & 1;
 
-    // 1. Render lingering / active burst VFX (craters, pillars, flying shards, bouncing coins)
-    for (let i = 0; i < MAX_BURSTS; i++) {
-      const b = this.bursts[i];
-      if (!b.active) continue;
-      const u = Math.min(1, b.age / b.maxAge);
-      const fade = 1 - u;
-
-      if (b.kind === 'KEG_BLAST') {
-        // Persistent scorched ink crater on hanji paper
-        groundGfx.circle(b.x, b.y, b.radius * 0.62).fill({ color: 0x1a1817, alpha: 0.24 * fade });
-        groundGfx.circle(b.x, b.y, b.radius * 0.42).fill({ color: 0x7a1c0e, alpha: 0.22 * fade });
-        // Expanding fiery shockwave rings (first 40% of lifetime)
-        if (u < 0.42) {
-          const w = u / 0.42;
-          const wf = 1 - w;
-          const curR = b.radius * (0.28 + 0.78 * (1 - (1 - w) * (1 - w)));
-          overlayGfx.circle(b.x, b.y, curR).fill({ color: 0xd94814, alpha: 0.26 * wf });
-          overlayGfx.circle(b.x, b.y, curR).stroke({ width: 6 * wf + 1, color: 0xff6b35, alpha: 0.92 * wf });
-          overlayGfx.circle(b.x, b.y, curR * 0.76).stroke({ width: 3 * wf + 1, color: 0xfff5d6, alpha: 0.95 * wf });
-          overlayGfx.circle(b.x, b.y, curR * 1.06).stroke({ width: 2.5, color: 0x1a1817, alpha: 0.65 * wf });
-        }
-        // 8 shattered terracotta jar shards flying outward with parabolic arc
-        if (u < 0.65) {
-          const su = u / 0.65;
-          const sf = 1 - su;
-          const lift = Math.sin(su * Math.PI) * 38;
-          for (let k = 0; k < 8; k++) {
-            const a = b.seed + (k * TAU) / 8 + 0.18 * (k % 2);
-            const dist = (22 + (k % 3) * 14) + su * (b.radius * 0.78);
-            const sx = b.x + Math.cos(a) * dist;
-            const sy = b.y + Math.sin(a) * dist - lift;
-            const sz = 4.5 + (k % 2) * 2;
-            overlayGfx.rect(sx - sz * 0.5, sy - sz * 0.5, sz, sz * 0.75).fill({
-              color: k % 2 === 0 ? 0x5c3a28 : 0xb81d13,
-              alpha: 0.92 * sf,
-            });
-            overlayGfx.rect(sx - sz * 0.5, sy - sz * 0.5, sz, sz * 0.75).stroke({
-              width: 1,
-              color: 0x1a1817,
-              alpha: 0.8 * sf,
-            });
-          }
-        }
-      } else if (b.kind === 'GOLD_PILLAR') {
-        // Ascending golden qi pillar + expanding Bagua double ring
-        const curR = 32 + u * b.radius * 1.1;
-        groundGfx.circle(b.x, b.y, curR).stroke({ width: 4 * fade + 1, color: 0xffca3a, alpha: 0.85 * fade });
-        groundGfx.circle(b.x, b.y, curR * 0.75).stroke({ width: 2, color: 0x9a6b16, alpha: 0.7 * fade });
-        // Vertical calligraphy light pillar rising skyward
-        const beamW = (44 * (1 - u * 0.65));
-        const beamH = 190 + u * 90;
-        overlayGfx.rect(b.x - beamW * 0.5, b.y - beamH, beamW, beamH).fill({
-          color: 0xffca3a,
-          alpha: 0.28 * fade,
-        });
-        overlayGfx.rect(b.x - beamW * 0.22, b.y - beamH * 1.05, beamW * 0.44, beamH * 1.05).fill({
-          color: 0xfff8dc,
-          alpha: 0.58 * fade,
-        });
-        // 8 golden talisman sparks spiraling upward
-        for (let k = 0; k < 8; k++) {
-          const a = b.seed + (k * TAU) / 8 + u * 3.2;
-          const r = 20 + u * 64;
-          const px = b.x + Math.cos(a) * r;
-          const py = b.y + Math.sin(a) * r * 0.48 - u * 110;
-          overlayGfx.circle(px, py, 3.5 * fade + 1.2).fill({ color: 0xfff3c4, alpha: 0.95 * fade });
-        }
-      } else {
-        // CART_SHATTER: violet lacquer splinters + 10 gleaming gold coins bouncing out!
-        const ringR = 24 + u * b.radius * 1.15;
-        groundGfx.circle(b.x, b.y, ringR).stroke({ width: 3.5 * fade + 1, color: 0xb983ff, alpha: 0.78 * fade });
-        groundGfx.circle(b.x, b.y, ringR * 0.72).stroke({ width: 2.5 * fade + 1, color: 0xffca3a, alpha: 0.85 * fade });
-        const bounceH = Math.abs(Math.sin(u * Math.PI * 2.2)) * (36 * fade);
-        for (let k = 0; k < 10; k++) {
-          const a = b.seed + (k * TAU) / 10;
-          const dist = 14 + u * (54 + (k % 3) * 18);
-          const cx = b.x + Math.cos(a) * dist;
-          const cy = b.y + Math.sin(a) * dist - bounceH;
-          if (k % 3 === 0) {
-            // Lacquer wood splinter
-            overlayGfx.rect(cx - 5, cy - 2, 10, 4).fill({ color: 0x3b2454, alpha: 0.9 * fade });
-            overlayGfx.rect(cx - 5, cy - 2, 10, 4).stroke({ width: 1, color: 0xb983ff, alpha: 0.85 * fade });
-          } else {
-            // Gleaming gold coin with square hole
-            overlayGfx.circle(cx, cy, 4.5).fill({ color: 0xffca3a, alpha: 0.96 * fade });
-            overlayGfx.circle(cx, cy, 4.5).stroke({ width: 1.2, color: 0x7c4f0a, alpha: 0.9 * fade });
-            overlayGfx.rect(cx - 1.3, cy - 1.3, 2.6, 2.6).fill({ color: 0x2b1d0e, alpha: 0.9 * fade });
-          }
-        }
-      }
-    }
-
-    // 2. Render active 2.5D Arena Interactive Objects
-    for (let i = 0; i < pool.length; i++) {
+    for (let i = 0; i < MAX_OBJECT_SLOTS; i++) {
       const g = pool[i];
-      if (!g.active) continue;
+      const fl = this.floorSprites[i];
+      const body = this.bodySprites[i];
+      const sub = this.subSprites[i];
+
+      if (!g || !g.active) {
+        fl.visible = false;
+        body.visible = false;
+        sub.visible = false;
+        continue;
+      }
 
       if (g.kind === 'POWDER_KEG') {
-        this.drawPowderKeg(groundGfx, overlayGfx, g, timeSec, pulse, fastFlicker);
+        fl.visible = false;
+        body.texture = this.kegTex;
+        body.anchor.set(0.5, 0.78);
+        body.position.set(g.x, g.y + 12);
+        body.scale.set(1.65);
+        body.tint = g.hitFlash > 0 ? 0xffe4b5 : 0xffffff;
+        body.zIndex = g.y + 6;
+        body.visible = true;
+
+        // Animated pixel fuse flame right at the tip of the jug's fuse
+        sub.texture = this.fuseTex[animFrame];
+        sub.position.set(g.x + 8, g.y - 26);
+        sub.scale.set(1.55 + (animFrame ? 0.18 : 0));
+        sub.alpha = 0.95;
+        sub.visible = true;
       } else if (g.kind === 'GOLD_ARRAY') {
-        this.drawGoldArray(groundGfx, overlayGfx, g, timeSec, pulse);
+        // Rotating pixel Bagua floor stone circle
+        fl.texture = this.arrayFloorTex;
+        fl.position.set(g.x, g.y);
+        fl.rotation = timeSec * (0.45 + g.charge * 1.4);
+        fl.scale.set(1.58);
+        fl.alpha = 0.86 + g.charge * 0.14;
+        fl.visible = true;
+
+        // Live golden charge fill arc on floor when hero stands inside
+        if (g.charge > 0.01) {
+          const cr = g.radius - 3;
+          groundGfx
+            .moveTo(g.x, g.y)
+            .arc(g.x, g.y, cr, -Math.PI * 0.5, -Math.PI * 0.5 + g.charge * TAU)
+            .lineTo(g.x, g.y)
+            .fill({ color: 0xffca3a, alpha: 0.28 });
+        }
+
+        // Levitating pixel-art obsidian-gold rune stele depth-sorted in entityLayer
+        const bob = Math.sin(timeSec * 4.2) * 3.5;
+        body.texture = this.steleTex;
+        body.anchor.set(0.5, 0.85);
+        body.position.set(g.x, g.y + 6 + bob);
+        body.scale.set(1.62);
+        body.tint = g.charge > 0.1 ? 0xfff5cc : 0xffffff;
+        body.zIndex = g.y + 4;
+        body.visible = true;
+
+        // Sparkle above stele while charging
+        if (g.charge > 0.05) {
+          sub.texture = this.goldSparkTex;
+          sub.position.set(g.x, g.y - 36 + bob);
+          sub.scale.set(1.2 + g.charge * 0.9);
+          sub.alpha = 0.85;
+          sub.visible = true;
+        } else {
+          sub.visible = false;
+        }
       } else {
-        this.drawImperialCart(groundGfx, overlayGfx, g, timeSec, pulse);
+        // IMPERIAL_CART: 2-frame pixel-art imperial lacquer wagon
+        const jitter = g.hitFlash > 0 ? Math.sin(timeSec * 70) * 2.5 : 0;
+        fl.visible = false;
+        body.texture = this.cartTex[animFrame];
+        body.anchor.set(0.5, 0.82);
+        body.position.set(g.x + jitter, g.y + 18);
+        body.scale.set(1.68);
+        body.tint = g.hitFlash > 0 ? 0xf2e4ff : 0xffffff;
+        body.zIndex = g.y + 8;
+        body.visible = true;
+        sub.visible = false;
+
+        // Crisp ink-framed HP + countdown bar above the wagon
+        const barW = 58;
+        const barY = g.y - 44;
+        const hpRatio = Math.max(0, Math.min(1, g.hp / Math.max(1, g.maxHp)));
+        const lifeRatio = Math.max(0, Math.min(1, g.life / Math.max(0.1, g.maxLife)));
+        overlayGfx.rect(g.x - barW * 0.5 - 1, barY - 1, barW + 2, 11).fill({ color: 0x1a1817, alpha: 0.88 });
+        overlayGfx.rect(g.x - barW * 0.5, barY, barW * hpRatio, 5).fill({ color: 0xffca3a });
+        overlayGfx.rect(g.x - barW * 0.5, barY + 6, barW * lifeRatio, 3).fill({ color: 0xb983ff });
       }
     }
   }
 
-  /** 화약 술독: 2.5D terracotta powder keg + hemp rope + crimson 爆 talisman + sizzling fuse spark */
-  private drawPowderKeg(
-    groundGfx: Graphics,
-    overlayGfx: Graphics,
-    g: ArenaGimmick,
-    timeSec: number,
-    pulse: number,
-    fastFlicker: number
-  ): void {
-    const x = g.x;
-    const y = g.y;
-    const r = g.radius;
+  // ──────────────────────── Pixel-Art Sumi-e Texture Bakers (Run Once) ────────────────────────
 
-    // Ground shadow + segmented crimson blast danger hint ring
-    groundGfx.ellipse(x, y + 14, r + 5, 11).fill({ color: 0x1a1817, alpha: 0.3 });
-    for (let seg = 0; seg < 8; seg++) {
-      const a0 = timeSec * 0.45 + (seg * TAU) / 8;
-      const ringR = r + 10 + pulse * 3;
-      groundGfx
-        .moveTo(x + Math.cos(a0) * ringR, y + 4 + Math.sin(a0) * ringR)
-        .arc(x, y + 4, ringR, a0, a0 + 0.42)
-        .stroke({ width: 1.8, color: 0xb81d13, alpha: 0.34 + pulse * 0.24 });
-    }
-
-    // 2.5D bulbous clay wine jar body (shaded rim + warm specular highlight)
-    const bodyCol = g.hitFlash > 0 ? 0xffe4b5 : 0x4b2e21;
-    groundGfx.ellipse(x, y + 2, r * 0.96, r * 0.88).fill({ color: bodyCol });
-    groundGfx.ellipse(x - 4, y - 1, r * 0.56, r * 0.52).fill({ color: g.hitFlash > 0 ? 0xfff8dc : 0x6b4331, alpha: 0.65 });
-    groundGfx.ellipse(x, y + 2, r * 0.96, r * 0.88).stroke({ width: 2.6, color: 0x1a1817 });
-
-    // Braided hemp rope band around jar waist
-    groundGfx.ellipse(x, y + 3, r * 0.95, r * 0.28).stroke({ width: 3, color: 0xb8935c, alpha: 0.92 });
-    groundGfx.ellipse(x, y + 3, r * 0.95, r * 0.28).stroke({ width: 1, color: 0x3b2a1a, alpha: 0.75 });
-
-    // Narrow earthen jar mouth & wooden cork
-    groundGfx.ellipse(x, y - r * 0.76, r * 0.46, r * 0.22).fill({ color: 0x2c1b13 });
-    groundGfx.ellipse(x, y - r * 0.76, r * 0.46, r * 0.22).stroke({ width: 2, color: 0x1a1817 });
-    groundGfx.rect(x - 5, y - r * 0.98, 10, 7).fill({ color: 0x9c6e44 });
-    groundGfx.rect(x - 5, y - r * 0.98, 10, 7).stroke({ width: 1.4, color: 0x1a1817 });
-
-    // Diagonal crimson talisman paper seal pasted on front
-    groundGfx.roundRect(x - 9, y - 7, 18, 16, 2).fill({ color: 0xb81d13 });
-    groundGfx.roundRect(x - 9, y - 7, 18, 16, 2).stroke({ width: 1.4, color: 0xffdf8c });
-    // Calligraphic inner cross glyph on seal
-    groundGfx.moveTo(x - 4, y + 1).lineTo(x + 4, y + 1).moveTo(x, y - 3).lineTo(x, y + 5);
-    groundGfx.stroke({ width: 1.6, color: 0xfff3d6 });
-
-    // Sizzling curved fuse + animated orange-white spark starburst on overlayGfx!
-    const fx = x + 6;
-    const fy = y - r - 9;
-    overlayGfx.moveTo(x + 1, y - r * 0.95).quadraticCurveTo(x + 8, y - r - 5, fx, fy);
-    overlayGfx.stroke({ width: 2, color: 0x2c1b13 });
-
-    const sparkR = 5.5 + fastFlicker * 3.2;
-    overlayGfx.circle(fx, fy, sparkR).fill({ color: 0xff6b35, alpha: 0.78 });
-    overlayGfx.circle(fx, fy, sparkR * 0.52).fill({ color: 0xfff8dc, alpha: 0.98 });
-    // Tiny sparks hopping off the fuse
-    for (let s = 0; s < 3; s++) {
-      const sa = timeSec * 7 + s * 2.1;
-      const sd = 5 + ((timeSec * 22 + s * 4) % 9);
-      overlayGfx.circle(fx + Math.cos(sa) * sd, fy + Math.sin(sa) * sd - 2, 1.5).fill({
-        color: s === 0 ? 0xfff8dc : 0xffaa33,
-        alpha: 0.85,
-      });
-    }
-  }
-
-  /** 금빛 진법석: Rotating Bagua octagonal golden formation + levitating rune stele + rising qi wisps */
-  private drawGoldArray(
-    groundGfx: Graphics,
-    overlayGfx: Graphics,
-    g: ArenaGimmick,
-    timeSec: number,
-    pulse: number
-  ): void {
-    const x = g.x;
-    const y = g.y;
-    const r = g.radius;
-    const rot = timeSec * (0.7 + g.charge * 1.9);
-    const invRot = -timeSec * (1.1 + g.charge * 1.6);
-
-    // Translucent golden formation floor aura
-    groundGfx.circle(x, y, r).fill({ color: 0xc8861c, alpha: 0.1 + g.charge * 0.24 });
-
-    // Outer rotating Bagua octagon
-    for (let k = 0; k < 8; k++) {
-      const a0 = rot + (k * TAU) / 8;
-      const a1 = rot + ((k + 1) * TAU) / 8;
-      const x0 = x + Math.cos(a0) * r;
-      const y0 = y + Math.sin(a0) * r;
-      const x1 = x + Math.cos(a1) * r;
-      const y1 = y + Math.sin(a1) * r;
-      if (k === 0) groundGfx.moveTo(x0, y0);
-      groundGfx.lineTo(x1, y1);
-    }
-    groundGfx.closePath();
-    groundGfx.stroke({ width: 2.5, color: 0x9a6b16, alpha: 0.85 });
-
-    // Counter-rotating inner star square (8-point mystic formation)
-    const ir = r * 0.72;
-    for (let sq = 0; sq < 2; sq++) {
-      const baseA = invRot + sq * (Math.PI * 0.25);
-      for (let k = 0; k < 4; k++) {
-        const a = baseA + (k * Math.PI) / 2;
-        const px = x + Math.cos(a) * ir;
-        const py = y + Math.sin(a) * ir;
-        if (k === 0) groundGfx.moveTo(px, py);
-        else groundGfx.lineTo(px, py);
-      }
-      groundGfx.closePath();
-      groundGfx.stroke({ width: 1.5, color: 0xffca3a, alpha: 0.65 + pulse * 0.25 });
-    }
-
-    // 8 Bagua vertex lantern nodes
-    for (let k = 0; k < 8; k++) {
-      const a = rot + (k * TAU) / 8;
-      const nx = x + Math.cos(a) * (r * 0.94);
-      const ny = y + Math.sin(a) * (r * 0.94);
-      groundGfx.circle(nx, ny, 2.8 + g.charge * 1.8).fill({
-        color: g.charge > k / 8 ? 0xfff8dc : 0xd99b26,
-        alpha: 0.9,
-      });
-    }
-
-    // Live radial charge fill when hero occupies the formation
-    if (g.charge > 0.01) {
-      groundGfx
-        .moveTo(x, y)
-        .arc(x, y, r - 3, -Math.PI * 0.5, -Math.PI * 0.5 + g.charge * TAU)
-        .lineTo(x, y)
-        .fill({ color: 0xffca3a, alpha: 0.34 });
-      groundGfx
-        .moveTo(x, y - (r - 2))
-        .arc(x, y, r - 2, -Math.PI * 0.5, -Math.PI * 0.5 + g.charge * TAU)
-        .stroke({ width: 3.5, color: 0xfff8dc, alpha: 0.92 });
-    }
-
-    // Stone pedestal base + levitating carved obsidian-gold stele (진법 비석)
-    const bob = Math.sin(timeSec * 4.2) * 3.5;
-    groundGfx.ellipse(x, y + 12, 16, 7).fill({ color: 0x1a1817, alpha: 0.32 });
-    groundGfx.ellipse(x, y + 9, 13, 6).fill({ color: 0x5c4c38 });
-    groundGfx.ellipse(x, y + 9, 13, 6).stroke({ width: 1.6, color: 0x1a1817 });
-
-    const sy = y - 8 + bob;
-    // Pointed obsidian-jade tablet with glowing golden rune core
-    overlayGfx
-      .moveTo(x, sy - 18)
-      .lineTo(x + 9, sy - 10)
-      .lineTo(x + 8, sy + 11)
-      .lineTo(x - 8, sy + 11)
-      .lineTo(x - 9, sy - 10)
-      .closePath()
-      .fill({ color: 0x231e19 });
-    overlayGfx
-      .moveTo(x, sy - 18)
-      .lineTo(x + 9, sy - 10)
-      .lineTo(x + 8, sy + 11)
-      .lineTo(x - 8, sy + 11)
-      .lineTo(x - 9, sy - 10)
-      .closePath()
-      .stroke({ width: 2, color: 0xffca3a });
-
-    // Glowing rune vertical spine on stele
-    overlayGfx.moveTo(x, sy - 11).lineTo(x, sy + 6);
-    overlayGfx.stroke({ width: 2.2, color: 0xfff3c4, alpha: 0.78 + pulse * 0.22 });
-    overlayGfx.circle(x, sy - 5, 3 + g.charge * 2).fill({ color: 0xffca3a, alpha: 0.92 });
-
-    // Rising golden qi wisps when charging
-    if (g.charge > 0.05) {
-      for (let w = 0; w < 4; w++) {
-        const wu = (timeSec * 1.4 + w * 0.25) % 1;
-        const wa = timeSec * 2.5 + (w * TAU) / 4;
-        const wx = x + Math.cos(wa) * (r * 0.55);
-        const wy = y + Math.sin(wa) * (r * 0.25) - wu * 46;
-        overlayGfx.circle(wx, wy, 2.6 * (1 - wu) + 1).fill({ color: 0xfff8dc, alpha: 0.9 * (1 - wu) });
-      }
-    }
-  }
-
-  /** 황실 군수 수레: 2.5D spoked-wheel black-lacquer imperial supply wagon + fluttering purple pennant */
-  private drawImperialCart(
-    groundGfx: Graphics,
-    overlayGfx: Graphics,
-    g: ArenaGimmick,
-    timeSec: number,
-    pulse: number
-  ): void {
-    const jitter = g.hitFlash > 0 ? Math.sin(timeSec * 70) * 3 : 0;
-    const x = g.x + jitter;
-    const y = g.y;
-    const r = g.radius;
-
-    // Ground shadow + imperial violet treasure halo
-    groundGfx.ellipse(x, y + 18, r + 10, 12).fill({ color: 0x1a1817, alpha: 0.34 });
-    groundGfx.ellipse(x, y + 16, r + 14 + pulse * 3, 15).stroke({
-      width: 1.6,
-      color: 0xb983ff,
-      alpha: 0.38 + pulse * 0.22,
+  private bakePowderKeg(): Texture {
+    return makePixelTexture(32, 36, (ctx) => {
+      const px = (x: number, y: number, w: number, h: number, col: string) => {
+        ctx.fillStyle = col;
+        ctx.fillRect(x, y, w, h);
+      };
+      // Ground shadow
+      px(6, 30, 20, 4, 'rgba(26,24,23,0.32)');
+      px(9, 29, 14, 6, 'rgba(26,24,23,0.22)');
+      // Clay jar ink outline silhouette
+      px(10, 8, 12, 3, '#1a1817');
+      px(7, 11, 18, 3, '#1a1817');
+      px(5, 14, 22, 12, '#1a1817');
+      px(7, 26, 18, 4, '#1a1817');
+      px(10, 30, 12, 2, '#1a1817');
+      // Terracotta body fill + sumi shading
+      px(11, 9, 10, 2, '#3d251b');
+      px(8, 12, 16, 2, '#5a3626');
+      px(6, 14, 20, 12, '#4f2f21');
+      px(8, 26, 16, 3, '#3b2218');
+      // Warm dither highlight on left shoulder
+      px(7, 14, 6, 8, '#734733');
+      px(8, 13, 4, 4, '#8b5840');
+      px(9, 14, 2, 2, '#a66f53');
+      // Braided hemp rope waist
+      px(6, 19, 20, 3, '#b8935c');
+      for (let x = 7; x < 25; x += 3) px(x, 20, 1, 2, '#694e2c');
+      // Wooden stopper & curved fuse stem
+      px(13, 5, 6, 4, '#1a1817');
+      px(14, 6, 4, 3, '#a47548');
+      px(16, 3, 2, 3, '#2c1b13');
+      px(18, 2, 3, 2, '#2c1b13');
+      // Hanging crimson paper talisman seal (爆)
+      px(11, 15, 10, 11, '#1a1817');
+      px(12, 16, 8, 9, '#b81d13');
+      px(12, 16, 8, 1, '#ffdf8c');
+      px(12, 24, 8, 1, '#ffdf8c');
+      // Calligraphic cross glyph inside seal
+      px(15, 18, 2, 5, '#fff5d6');
+      px(13, 20, 6, 1, '#fff5d6');
     });
+  }
 
-    // Left & right spoked wooden wheels with iron rims
-    const wheelOffsets = [-r + 8, r - 8];
-    for (let w = 0; w < 2; w++) {
-      const wx = x + wheelOffsets[w];
-      const wy = y + 13;
-      groundGfx.circle(wx, wy, 10).fill({ color: 0x3b2618 });
-      groundGfx.circle(wx, wy, 10).stroke({ width: 2.2, color: 0x1a1817 });
-      groundGfx.circle(wx, wy, 4).fill({ color: 0xffca3a });
-      for (let sp = 0; sp < 4; sp++) {
-        const sa = (sp * Math.PI) / 4;
-        groundGfx
-          .moveTo(wx - Math.cos(sa) * 8, wy - Math.sin(sa) * 8)
-          .lineTo(wx + Math.cos(sa) * 8, wy + Math.sin(sa) * 8)
-          .stroke({ width: 1.2, color: 0xb8935c });
+  private bakeFuseFlame(frame: number): Texture {
+    return makePixelTexture(14, 14, (ctx) => {
+      const px = (x: number, y: number, w: number, h: number, col: string) => {
+        ctx.fillStyle = col;
+        ctx.fillRect(x, y, w, h);
+      };
+      if (frame === 0) {
+        px(5, 3, 4, 8, '#ff6b35');
+        px(3, 5, 8, 4, '#ff6b35');
+        px(5, 5, 4, 4, '#ffca3a');
+        px(6, 6, 2, 2, '#fffbe6');
+        px(2, 2, 2, 2, '#ffaa33');
+        px(10, 9, 2, 2, '#fff5d6');
+      } else {
+        px(4, 4, 6, 6, '#e04016');
+        px(6, 2, 2, 10, '#ff8c38');
+        px(2, 6, 10, 2, '#ff8c38');
+        px(5, 5, 4, 4, '#fff8dc');
+        px(10, 2, 2, 2, '#ffca3a');
+        px(2, 10, 2, 2, '#ff6b35');
       }
-    }
+    });
+  }
 
-    // 2.5D Lacquer supply chest body
-    const bodyCol = g.hitFlash > 0 ? 0xf2e4ff : 0x241830;
-    groundGfx.roundRect(x - r, y - r * 0.65, r * 2, r * 1.25, 4).fill({ color: bodyCol });
-    groundGfx.roundRect(x - r, y - r * 0.65, r * 2, r * 1.25, 4).stroke({ width: 2.6, color: 0x1a1817 });
+  private bakeArrayFloor(): Texture {
+    return makePixelTexture(64, 64, (ctx) => {
+      const cx = 32;
+      const cy = 32;
+      // Soft golden-ink wash disc
+      ctx.fillStyle = 'rgba(184, 134, 22, 0.14)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 29, 0, TAU);
+      ctx.fill();
+      // Pixelated Bagua octagon border (chunky stepped brush pixels)
+      for (let i = 0; i < 64; i++) {
+        const a = (i / 64) * TAU;
+        const oct = 1 / Math.cos(((a + Math.PI / 8) % (Math.PI / 4)) - Math.PI / 8);
+        const r = 26 * Math.min(1.08, oct);
+        const x = Math.round(cx + Math.cos(a) * r);
+        const y = Math.round(cy + Math.sin(a) * r);
+        ctx.fillStyle = i % 4 === 0 ? '#1a1817' : '#9a6b16';
+        ctx.fillRect(x - 1, y - 1, 2, 2);
+        const ix = Math.round(cx + Math.cos(a) * 19);
+        const iy = Math.round(cy + Math.sin(a) * 19);
+        ctx.fillStyle = i % 3 === 0 ? '#ffca3a' : '#b8860b';
+        ctx.fillRect(ix, iy, 2, 2);
+      }
+      // 8 Bagua trigram bars around perimeter
+      for (let k = 0; k < 8; k++) {
+        const a = (k * TAU) / 8;
+        const bx = Math.round(cx + Math.cos(a) * 23);
+        const by = Math.round(cy + Math.sin(a) * 23);
+        ctx.fillStyle = '#fff3c4';
+        ctx.fillRect(bx - 1, by - 1, 3, 3);
+        ctx.fillStyle = '#1a1817';
+        ctx.fillRect(bx, by, 1, 1);
+      }
+      // Center stone seal
+      ctx.fillStyle = 'rgba(26, 24, 23, 0.35)';
+      ctx.fillRect(cx - 6, cy - 3, 12, 7);
+    });
+  }
 
-    // Ornate curved imperial roof canopy
-    groundGfx
-      .moveTo(x - r - 4, y - r * 0.6)
-      .quadraticCurveTo(x, y - r * 1.12, x + r + 4, y - r * 0.6)
-      .lineTo(x + r, y - r * 0.45)
-      .lineTo(x - r, y - r * 0.45)
-      .closePath()
-      .fill({ color: 0x432360 });
-    groundGfx
-      .moveTo(x - r - 4, y - r * 0.6)
-      .quadraticCurveTo(x, y - r * 1.12, x + r + 4, y - r * 0.6)
-      .stroke({ width: 2.2, color: 0xffca3a });
+  private bakeRuneStele(): Texture {
+    return makePixelTexture(24, 36, (ctx) => {
+      const px = (x: number, y: number, w: number, h: number, col: string) => {
+        ctx.fillStyle = col;
+        ctx.fillRect(x, y, w, h);
+      };
+      // Carved stone pedestal shadow
+      px(5, 30, 14, 4, 'rgba(26,24,23,0.34)');
+      px(6, 28, 12, 4, '#1a1817');
+      px(7, 29, 10, 2, '#69553c');
+      // Floating obsidian-jade pointed stele outline
+      px(10, 3, 4, 2, '#1a1817');
+      px(8, 5, 8, 3, '#1a1817');
+      px(6, 8, 12, 18, '#1a1817');
+      px(8, 26, 8, 2, '#1a1817');
+      // Obsidian stone body + edge bevel
+      px(10, 5, 4, 2, '#3d342b');
+      px(7, 8, 10, 17, '#2a241e');
+      px(7, 8, 2, 16, '#4d4136');
+      // Gold inlaid trim & glowing rune spine
+      px(9, 7, 6, 1, '#ffca3a');
+      px(8, 24, 8, 1, '#ffca3a');
+      px(11, 9, 2, 13, '#ffca3a');
+      px(11, 11, 2, 4, '#fffbe6');
+      px(9, 12, 6, 2, '#ffca3a');
+      px(10, 17, 4, 1, '#fff3c4');
+    });
+  }
 
-    // Purple brocade sash & golden imperial lockplate
-    groundGfx.rect(x - r + 3, y - 3, (r - 3) * 2, 8).fill({ color: 0x5a3278 });
-    groundGfx.rect(x - 7, y - 8, 14, 17).fill({ color: 0xffca3a });
-    groundGfx.rect(x - 7, y - 8, 14, 17).stroke({ width: 1.5, color: 0x1a1817 });
-    groundGfx.rect(x - 3, y - 3, 6, 7).fill({ color: 0x5a3278 });
+  private bakeImperialCart(frame: number): Texture {
+    return makePixelTexture(48, 42, (ctx) => {
+      const px = (x: number, y: number, w: number, h: number, col: string) => {
+        ctx.fillStyle = col;
+        ctx.fillRect(x, y, w, h);
+      };
+      // Ground shadow
+      px(5, 35, 38, 5, 'rgba(26,24,23,0.32)');
+      // Curved eaves roof canopy
+      px(6, 12, 34, 4, '#1a1817');
+      px(10, 9, 26, 4, '#1a1817');
+      px(11, 10, 24, 3, '#4c276e');
+      px(7, 13, 32, 2, '#5a3278');
+      px(6, 12, 34, 1, '#ffca3a');
+      // Ebony-violet lacquer supply box
+      px(8, 16, 30, 17, '#1a1817');
+      px(9, 17, 28, 15, '#261933');
+      px(10, 18, 6, 13, '#39264d');
+      // Purple silk brocade band & gold imperial lockplate
+      px(9, 22, 28, 4, '#5a3278');
+      px(19, 19, 8, 10, '#1a1817');
+      px(20, 20, 6, 8, '#ffca3a');
+      px(21, 21, 4, 3, '#fff3c4');
+      px(22, 24, 2, 3, '#4c276e');
+      // Spoked wooden wheels (left & right)
+      const wheels = [12, 34];
+      for (let i = 0; i < 2; i++) {
+        const wx = wheels[i];
+        px(wx - 4, 29, 9, 9, '#1a1817');
+        px(wx - 3, 30, 7, 7, '#5c3c24');
+        px(wx - 2, 31, 5, 5, '#3b2416');
+        px(wx - 3, 33, 7, 1, '#b8935c');
+        px(wx, 30, 1, 7, '#b8935c');
+        px(wx - 1, 32, 3, 3, '#ffca3a');
+      }
+      // Flagpole + 2-frame fluttering purple imperial pennant
+      px(36, 3, 2, 14, '#1a1817');
+      const dy = frame === 0 ? 0 : 1;
+      px(38, 3 + dy, 8, 7, '#1a1817');
+      px(38, 4 + dy, 7, 5, '#6b3fa0');
+      px(39, 5 + dy, 4, 2, '#b983ff');
+      px(38, 4 + dy, 7, 1, '#ffca3a');
+    });
+  }
 
-    // Fluttering imperial violet pennant flag on top right pole
-    const poleX = x + r - 3;
-    const poleTopY = y - r - 18;
-    const wave = Math.sin(timeSec * 8) * 3.5;
-    overlayGfx.moveTo(poleX, y - r * 0.55).lineTo(poleX, poleTopY);
-    overlayGfx.stroke({ width: 2, color: 0x1a1817 });
-    overlayGfx
-      .moveTo(poleX, poleTopY)
-      .lineTo(poleX + 16, poleTopY + 3 + wave)
-      .lineTo(poleX + 12, poleTopY + 8 + wave * 0.6)
-      .lineTo(poleX + 16, poleTopY + 12 + wave)
-      .lineTo(poleX, poleTopY + 12)
-      .closePath()
-      .fill({ color: 0x6b3fa0 });
-    overlayGfx
-      .moveTo(poleX, poleTopY)
-      .lineTo(poleX + 16, poleTopY + 3 + wave)
-      .lineTo(poleX, poleTopY + 12)
-      .stroke({ width: 1.2, color: 0xffca3a });
+  private bakeScorchCrater(): Texture {
+    return makePixelTexture(48, 48, (ctx) => {
+      const cx = 24;
+      const cy = 24;
+      for (let y = 2; y < 46; y += 2) {
+        for (let x = 2; x < 46; x += 2) {
+          const dx = x - cx;
+          const dy = y - cy;
+          const d = Math.hypot(dx, dy);
+          const jitter = Math.sin(x * 0.7 + y * 0.4) * 3.5;
+          if (d + jitter < 13) {
+            ctx.fillStyle = 'rgba(26, 24, 23, 0.55)';
+            ctx.fillRect(x, y, 2, 2);
+          } else if (d + jitter < 19) {
+            ctx.fillStyle = (x + y) % 4 === 0 ? 'rgba(138, 28, 14, 0.45)' : 'rgba(26, 24, 23, 0.28)';
+            ctx.fillRect(x, y, 2, 2);
+          }
+        }
+      }
+    });
+  }
 
-    // Framed HP bar + shrinking timer bar above canopy (drawn on overlayGfx so always crisp)
-    const barW = 58;
-    const barY = y - r - 22;
-    const hpRatio = Math.max(0, Math.min(1, g.hp / Math.max(1, g.maxHp)));
-    const lifeRatio = Math.max(0, Math.min(1, g.life / Math.max(0.1, g.maxLife)));
-    overlayGfx.rect(x - barW * 0.5 - 1, barY - 1, barW + 2, 11).fill({ color: 0x1a1817, alpha: 0.88 });
-    overlayGfx.rect(x - barW * 0.5, barY, barW * hpRatio, 5).fill({ color: 0xffca3a });
-    overlayGfx.rect(x - barW * 0.5, barY + 6, barW * lifeRatio, 3).fill({ color: 0xb983ff });
+  private bakeShard(mainCol: string, accentCol: string): Texture {
+    return makePixelTexture(10, 10, (ctx) => {
+      ctx.fillStyle = '#1a1817';
+      ctx.fillRect(1, 2, 8, 6);
+      ctx.fillStyle = mainCol;
+      ctx.fillRect(2, 3, 6, 4);
+      ctx.fillStyle = accentCol;
+      ctx.fillRect(3, 3, 3, 2);
+    });
+  }
+
+  private bakeCoin(): Texture {
+    return makePixelTexture(10, 10, (ctx) => {
+      ctx.fillStyle = '#1a1817';
+      ctx.fillRect(2, 1, 6, 8);
+      ctx.fillRect(1, 2, 8, 6);
+      ctx.fillStyle = '#ffca3a';
+      ctx.fillRect(2, 2, 6, 6);
+      ctx.fillStyle = '#fff5cc';
+      ctx.fillRect(2, 2, 3, 2);
+      ctx.fillStyle = '#2c1e0c';
+      ctx.fillRect(4, 4, 2, 2);
+    });
+  }
+
+  private bakeGoldPillar(): Texture {
+    return makePixelTexture(28, 72, (ctx) => {
+      for (let y = 0; y < 72; y += 2) {
+        const a = Math.min(1, y / 20) * (1 - Math.max(0, (y - 54) / 18));
+        ctx.fillStyle = `rgba(255, 202, 58, ${(0.38 * a).toFixed(2)})`;
+        ctx.fillRect(4, y, 20, 2);
+        ctx.fillStyle = `rgba(255, 248, 220, ${(0.72 * a).toFixed(2)})`;
+        ctx.fillRect(9, y, 10, 2);
+        if (y % 6 === 0) {
+          ctx.fillStyle = `rgba(154, 107, 22, ${(0.55 * a).toFixed(2)})`;
+          ctx.fillRect(2, y, 2, 4);
+          ctx.fillRect(24, y, 2, 4);
+        }
+      }
+    });
+  }
+
+  private bakePixelSpark(outer: string, core: string): Texture {
+    return makePixelTexture(12, 12, (ctx) => {
+      ctx.fillStyle = outer;
+      ctx.fillRect(5, 1, 2, 10);
+      ctx.fillRect(1, 5, 10, 2);
+      ctx.fillRect(3, 3, 6, 6);
+      ctx.fillStyle = core;
+      ctx.fillRect(4, 4, 4, 4);
+    });
   }
 }
