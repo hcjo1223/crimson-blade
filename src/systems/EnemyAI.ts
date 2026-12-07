@@ -531,7 +531,7 @@ export class EnemyAI {
               Collision.checkSegmentCircle(e.x, e.y, endX, endY, player.x, player.y, player.radius + 10)
             ) {
               this.bossLaserTickTimer = 0.45;
-              this.resolvePlayerStrike(player, 22, onJustDodge, onPlayerHit);
+              this.resolvePlayerStrike(player, 22, onJustDodge, onPlayerHit, e.x, e.y);
               break;
             }
           }
@@ -754,7 +754,7 @@ export class EnemyAI {
           }
         } else {
           p.active = false;
-          this.resolvePlayerStrike(player, p.damage, onJustDodge, onPlayerHit);
+          this.resolvePlayerStrike(player, p.damage, onJustDodge, onPlayerHit, p.x - p.vx, p.y - p.vy);
         }
       }
     }
@@ -769,7 +769,7 @@ export class EnemyAI {
         if (h.delayRemaining <= 0 && !h.isLingeringPool) {
           // Delayed blood circle detonates!
           if (Collision.checkCircleCircle(h.x, h.y, h.radius, player.x, player.y, player.radius)) {
-            this.resolvePlayerStrike(player, h.damage, onJustDodge, onPlayerHit);
+            this.resolvePlayerStrike(player, h.damage, onJustDodge, onPlayerHit, h.x, h.y);
           }
         }
       } else {
@@ -826,7 +826,7 @@ export class EnemyAI {
       onBomberExplode(e.x, e.y, blastRadius);
 
       if (Collision.checkCircleCircle(e.x, e.y, blastRadius, player.x, player.y, player.radius)) {
-        this.resolvePlayerStrike(player, e.def.damage, onJustDodge, onPlayerHit);
+        this.resolvePlayerStrike(player, e.def.damage, onJustDodge, onPlayerHit, e.x, e.y);
       }
 
       const count = grid.queryRadius(e.x, e.y, blastRadius);
@@ -986,7 +986,7 @@ export class EnemyAI {
           player.radius + e.def.radius * 0.85
         );
     if (hit) {
-      this.resolvePlayerStrike(player, e.def.damage, onJustDodge, onPlayerHit);
+      this.resolvePlayerStrike(player, e.def.damage, onJustDodge, onPlayerHit, e.x, e.y);
     }
   }
 
@@ -994,10 +994,12 @@ export class EnemyAI {
     player: PlayerController,
     damage: number,
     onJustDodge: (reflectedCount: number) => void,
-    onPlayerHit: (damage: number) => void
+    onPlayerHit: (damage: number) => void,
+    srcX = NaN,
+    srcY = NaN
   ): void {
     const scaledDamage = Math.max(1, Math.round(damage * this.enemyAtkMult));
-    const outcome = player.receiveAttack(scaledDamage);
+    const outcome = player.receiveAttack(scaledDamage, srcX, srcY);
     if (outcome === 'JUST_DODGE') {
       const reflected = this.reflectNearbyProjectiles(player);
       player.lastParryReflectedCount = reflected;

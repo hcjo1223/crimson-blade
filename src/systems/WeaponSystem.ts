@@ -570,8 +570,8 @@ export class WeaponSystem {
     }
 
     // 1. Primary Weapon Slash (Auto-Slash toward the facing direction OR Manual Left-Click)
-    // Auto-slash never turns the swordsman: it only fires when an enemy is in range inside the
-    // weapon's own forward cone (at least ±18° for the thin dagger line), so you aim by facing/moving.
+    // Auto-slash fires when an enemy is in range inside the weapon's own forward cone (at least ±18° for
+    // the thin line). 에임 보정: with none in the cone, the nearest enemy within ±60° turns the swing toward it.
     const weapon = PRIMARY_WEAPONS[primaryWeaponId] || PRIMARY_WEAPONS[DEFAULT_PRIMARY_WEAPON];
     // 선입력 버퍼: a click that lands during the weapon cooldown is kept for PLAYER_FEEL_RULES.attackBufferSec
     if (player.isMouseDown && !this.mouseWasDown) this.attackBufferRemaining = PLAYER_FEEL_RULES.attackBufferSec;
@@ -583,17 +583,34 @@ export class WeaponSystem {
       const cosHalfCone = Math.cos(Math.max(weapon.arcAngle * 0.5, Math.PI / 10));
       const fx = Math.cos(player.facingAngle);
       const fy = Math.sin(player.facingAngle);
+      const cosAssist = Math.cos(PLAYER_FEEL_RULES.aimAssistHalfAngle);
+      let assistD2 = Infinity;
+      let assistDx = 0;
+      let assistDy = 0;
       const checkCount = grid.queryRadius(player.x, player.y, reach);
       for (let c = 0; c < checkCount; c++) {
         const e = enemyAI.pool[grid.queryResult[c]];
         if (!e.active) continue;
         const dx = e.x - player.x;
         const dy = e.y - player.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if ((dx * fx + dy * fy) / (dist || 1) >= cosHalfCone) {
+        const d2 = dx * dx + dy * dy;
+        if (d2 > reach * reach) continue;
+        const cosA = (dx * fx + dy * fy) / (Math.sqrt(d2) || 1);
+        if (cosA >= cosHalfCone) {
           shouldAttack = true;
           break;
         }
+        if (cosA >= cosAssist && d2 < assistD2) {
+          assistD2 = d2;
+          assistDx = dx;
+          assistDy = dy;
+        }
+      }
+      if (!shouldAttack && assistD2 < Infinity) {
+        player.aimAssistAngle = Math.atan2(assistDy, assistDx);
+        player.aimAssistRemaining = PLAYER_FEEL_RULES.aimAssistHoldSec;
+        player.facingAngle = player.aimAssistAngle;
+        shouldAttack = true;
       }
     }
 
@@ -607,7 +624,8 @@ export class WeaponSystem {
     }
 
     if (this.comboLeft > 0) {
-      this.comboTimer -= dt;
+      // 경공 중에는 연타 타이머 정지: the next swing waits for the dash to end instead of firing mid-slide
+      if (player.dashTimeRemaining <= 0) this.comboTimer -= dt;
       if (this.comboTimer <= 0) {
         this.primarySwing(weapon, stats, enemyAI, onSlashVisual, onHeavyHitStop);
         this.comboLeft--;
@@ -1970,8 +1988,12 @@ export class WeaponSystem {
         player.fistHasteRemaining = WEAPON_PASSIVE_RULES.fistHasteDuration;
       }
 
-      let freeze = isArmorBreak ? 0.075 : isFinisher ? feel.finisherHitStop : feel.hitStop;
+      let freeze = isArmorBreak ? HIT_FEEL_RULES.armorBreakHitStop : isFinisher ? feel.finisherHitStop : feel.hitStop;
       if (hitCrit) freeze = Math.max(freeze, HIT_FEEL_RULES.critHitStop);
+      // 군중 감쇠: in a 20+ mob every swing freezing the whole screen reads as stutter (파갑 일섬 exempt)
+      if (!isArmorBreak && enemyAI.activeCount >= HIT_FEEL_RULES.crowdHitStopEnemyCount) {
+        freeze *= HIT_FEEL_RULES.crowdHitStopScale;
+      }
       // normal swings & finisher only freeze; 파갑 일섬 adds crisp impact shake
       onHeavyHitStop(freeze, isArmorBreak ? 0.16 : 0, isArmorBreak ? 7 : 0);
 

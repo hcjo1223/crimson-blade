@@ -78,6 +78,12 @@ export class PlayerController {
   private lateParryRefund = 0;
   /** I-frames that came from taking a hit (the hero blinks while > 0). */
   public hitInvulnRemaining = 0;
+  /** Hit knockback slide velocity (px/s), decays with PLAYER_FEEL_RULES.hitKnockbackDecay. */
+  private knockVx = 0;
+  private knockVy = 0;
+  /** 자동베기 에임 보정: facing locked toward a nearby enemy for the rest of the combo (set by WeaponSystem). */
+  public aimAssistRemaining = 0;
+  public aimAssistAngle = 0;
 
   private readonly keys: Set<string> = new Set();
   public mouseScreenX = 0;
@@ -104,6 +110,9 @@ export class PlayerController {
     this.dashBufferRemaining = 0;
     this.lateParryRemaining = 0;
     this.hitInvulnRemaining = 0;
+    this.knockVx = 0;
+    this.knockVy = 0;
+    this.aimAssistRemaining = 0;
     this.joyX = 0;
     this.joyY = 0;
   }
@@ -311,7 +320,21 @@ export class PlayerController {
       this.dashTimeRemaining -= dt;
       this.x += this.dashDirX * this.dashSpeed * dt;
       this.y += this.dashDirY * this.dashSpeed * dt;
+      // a dash cancels the hit slide
+      this.knockVx = 0;
+      this.knockVy = 0;
     } else {
+      if (this.knockVx !== 0 || this.knockVy !== 0) {
+        this.x += this.knockVx * dt;
+        this.y += this.knockVy * dt;
+        const decay = Math.exp(-PLAYER_FEEL_RULES.hitKnockbackDecay * dt);
+        this.knockVx *= decay;
+        this.knockVy *= decay;
+        if (this.knockVx * this.knockVx + this.knockVy * this.knockVy < 100) {
+          this.knockVx = 0;
+          this.knockVy = 0;
+        }
+      }
       let vx = this.joyX;
       let vy = this.joyY;
       const joyMag = Math.hypot(vx, vy);
@@ -351,14 +374,19 @@ export class PlayerController {
     this.x = Math.max(margin, Math.min(arenaWidth - margin, this.x));
     this.y = Math.max(margin, Math.min(arenaHeight - margin, this.y));
 
-    // Facing (attacks go where the swordsman faces; there is no auto-aim at enemies):
+    // Facing (attacks go where the swordsman faces):
     // 1. PC: holding the left mouse button aims at the cursor
-    // 2. Otherwise face the movement direction (joystick or WASD)
-    // 3. PC: a freshly moved cursor aims at it; standing still keeps the last facing
+    // 2. 자동베기 에임 보정 lock (only set when no enemy is in the cone but one is within ±60°)
+    // 3. Otherwise face the movement direction (joystick or WASD)
+    // 4. PC: a freshly moved cursor aims at it; standing still keeps the last facing
+    if (this.aimAssistRemaining > 0) this.aimAssistRemaining = Math.max(0, this.aimAssistRemaining - dt);
     if (this.isMouseDown && this.hasMouseMoved) {
+      this.aimAssistRemaining = 0;
       const worldMouseX = this.mouseScreenX - cameraOffsetX;
       const worldMouseY = this.mouseScreenY - cameraOffsetY;
       this.facingAngle = Math.atan2(worldMouseY - this.y, worldMouseX - this.x);
+    } else if (this.aimAssistRemaining > 0) {
+      this.facingAngle = this.aimAssistAngle;
     } else if (this.moveDirX !== 0 || this.moveDirY !== 0) {
       this.facingAngle = Math.atan2(this.moveDirY, this.moveDirX);
     } else if (this.mouseAimDirty && this.hasMouseMoved) {
@@ -394,7 +422,8 @@ export class PlayerController {
     return true;
   }
 
-  public receiveAttack(damage: number): 'JUST_DODGE' | 'INVULNERABLE' | 'HIT' {
+  /** `srcX/srcY`: where the blow came from (NaN = no knockback, e.g. a lingering pool tick). */
+  public receiveAttack(damage: number, srcX = NaN, srcY = NaN): 'JUST_DODGE' | 'INVULNERABLE' | 'HIT' {
     if (this.triggerParrySuccess(0)) {
       return 'JUST_DODGE';
     }
@@ -413,6 +442,21 @@ export class PlayerController {
     this.invulnerableRemaining = PLAYER_FEEL_RULES.hitInvulnSec;
     this.hitInvulnRemaining = PLAYER_FEEL_RULES.hitInvulnSec;
     this.hitThisFrame = true;
+    if (srcX === srcX && srcY === srcY) {
+      // 피격 넉백: shoved away from the source (straight back from the facing if it overlaps the hero)
+      let kx = this.x - srcX;
+      let ky = this.y - srcY;
+      const len = Math.sqrt(kx * kx + ky * ky);
+      if (len < 1) {
+        kx = -Math.cos(this.facingAngle);
+        ky = -Math.sin(this.facingAngle);
+      } else {
+        kx /= len;
+        ky /= len;
+      }
+      this.knockVx = kx * PLAYER_FEEL_RULES.hitKnockback;
+      this.knockVy = ky * PLAYER_FEEL_RULES.hitKnockback;
+    }
     // Survived hit: a dash in the next 0.07s still counts as the parry (touch-latency grace)
     if (this.hp > 0) {
       this.lateParryRemaining = PLAYER_FEEL_RULES.lateParryGraceSec;

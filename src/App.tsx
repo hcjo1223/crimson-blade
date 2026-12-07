@@ -25,6 +25,7 @@ import {
   AUXILIARY_SKILLS,
   COMBAT_RULES,
   PLAYER_FEEL_RULES,
+  HAPTIC_PATTERNS,
   DEFAULT_PRIMARY_WEAPON,
   PARRY_TIMING_RULES,
   PRIMARY_WEAPONS,
@@ -36,6 +37,7 @@ import { WAVE_CLEAR_COINS } from '@/data/waves';
 import { BossAnimator } from '@/effects/BossAnimator';
 import { EnemyAnimator } from '@/effects/EnemyAnimator';
 import { SoundSynth } from '@/effects/SoundSynth';
+import { Haptics } from '@/effects/Haptics';
 import { resolveFinalBossForRun, useGameStore } from '@/store/useGameStore';
 import { CombatHUD } from '@/ui/CombatHUD';
 import { TavernOverlay } from '@/ui/TavernOverlay';
@@ -479,6 +481,7 @@ export const App: React.FC = () => {
           }
           if (ev.kind === 'ARMOR_BREAK') {
             SoundSynth.playFinisher();
+            Haptics.pulse(HAPTIC_PATTERNS.armorBreak);
             swordsmanAnimator.triggerSlash(ev.angle, 2);
             // Bold sumi-ink + crimson brush stroke + weapon-specific dry-brush finisher for 파갑 일섬 (破甲一閃)
             overdriveFx.spawnFlurryStrike(ev.weaponId, ev.x, ev.y, ev.angle, ev.radius * 1.15, 2);
@@ -620,6 +623,7 @@ export const App: React.FC = () => {
           (reflectedCount) => {
             const style = resolveOverdriveStyle(store.primaryWeaponId);
             SoundSynth.playParryClang(reflectedCount);
+            Haptics.pulse(HAPTIC_PATTERNS.parry);
             swordsmanAnimator.triggerSlash(player.facingAngle);
             gameLoop?.triggerHitStop(PARRY_TIMING_RULES.parryHitStop);
             triggerCameraShake(0.22, 9);
@@ -636,6 +640,7 @@ export const App: React.FC = () => {
           },
           () => {
             SoundSynth.playHit(false);
+            Haptics.pulse(HAPTIC_PATTERNS.hit);
             swordsmanAnimator.triggerHurt();
             gameLoop?.triggerHitStop(0.04);
             triggerCameraShake(0.2, 8);
@@ -654,6 +659,7 @@ export const App: React.FC = () => {
             const accentColor = meta?.accentColor ?? 0xb81d13;
             const accentHex = meta?.accentHex ?? '#b81d13';
             SoundSynth.playBossPhase2();
+            Haptics.pulse(HAPTIC_PATTERNS.bossPhase2);
             gameLoop?.triggerHitStop(0.12);
             triggerCameraShake(0.38, 11);
             swordTrail.spawnSlash(boss.x, boss.y, 0, 210, Math.PI * 2, accentColor, 0.42);

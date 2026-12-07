@@ -92,7 +92,24 @@ export const PLAYER_FEEL_RULES = {
   /** I-frames after taking a hit, and the blink interval shown during them. */
   hitInvulnSec: 0.5,
   hitBlinkIntervalSec: 0.06,
+  /** Taking a hit shoves the hero away from the source (px/s, exponential decay per second ≈ 20px slide). */
+  hitKnockback: 280,
+  hitKnockbackDecay: 14,
+  /**
+   * 자동베기 에임 보정: with no enemy inside the weapon cone, the nearest enemy within ±60° of the facing
+   * pulls the swing toward it, and the hero keeps that aim for `aimAssistHoldSec` so the 3-hit combo lands.
+   */
+  aimAssistHalfAngle: Math.PI / 3,
+  aimAssistHoldSec: 0.35,
 } as const;
+
+/** navigator.vibrate patterns (ms). Muted along with sound; ignored where the Vibration API is missing (iOS). */
+export const HAPTIC_PATTERNS = {
+  parry: 25,
+  hit: 40,
+  armorBreak: [15, 30, 35] as number[],
+  bossPhase2: 80,
+};
 
 export const LIGHTFOOT_DASH = {
   baseCooldown: 1.0,
@@ -423,10 +440,15 @@ export const HIT_FEEL_RULES = {
   knockbackDecay: 12,
   /** Slide speed for hits without their own knockback (보조 무공·검강·반격): ≈ 11 px total. */
   defaultKnockback: 130,
-  /** Bosses slide this fraction and are never staggered (they only flash). */
-  bossKnockbackScale: 0,
+  /** Bosses slide this fraction (a slight nudge that sells the hit) and are never staggered. */
+  bossKnockbackScale: 0.15,
   /** Crit swings freeze at least this long. */
   critHitStop: 0.045,
+  /** 파갑 일섬 freeze: the decisive 2nd beat gets the longest stop of any primary hit. */
+  armorBreakHitStop: 0.12,
+  /** With this many enemies on screen, ordinary primary hit-stops are scaled down so a mob fight doesn't stutter. */
+  crowdHitStopEnemyCount: 20,
+  crowdHitStopScale: 0.5,
   /** Just Dodge counter wave: freeze, knockback, stagger. */
   counterHitStop: 0.04,
   counterKnockback: 520,
