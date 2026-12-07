@@ -1,6 +1,7 @@
 import { Collision } from '@/core/Collision';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
 import { COMBAT_RULES } from '@/data/martialArts';
+import { IMPERIAL_CART_REWARD } from '@/data/waves';
 import { EnemyAI, EnemyInstance } from './EnemyAI';
 import { PlayerController } from './PlayerController';
 import { ProjectileInstance } from './WeaponSystem';
@@ -35,7 +36,7 @@ const MAX_GIMMICKS = 6;
  * Pure TS, Zero-GC Arena Interactive Objects (전장 상호작용 오브젝트 3종):
  * - Waves 1~4 (혈천교): 화약 술독 (POWDER_KEG) — breaks in 1 hit, 155px fire blast + BURN + knockback
  * - Waves 5~8 (구파일방): 금빛 진법석 (GOLD_ARRAY) — stand 1.2s inside -> +25% atk speed (6s) + Qi +25
- * - Waves 9~12 (황실): 황실 군수 수레 (IMPERIAL_CART) — destroy within 15s -> +35 coins & +25 HP
+ * - Waves 9~12 (황실): 황실 군수 수레 (IMPERIAL_CART) — destroy within 15s -> IMPERIAL_CART_REWARD (+20 coins & +25 HP)
  */
 export class ArenaGimmickSystem {
   public readonly pool: ArenaGimmick[] = [];
@@ -264,8 +265,8 @@ export class ArenaGimmickSystem {
       }
       cb.onKegExplode(g.x, g.y, blastR);
     } else if (g.kind === 'IMPERIAL_CART') {
-      const healHp = 25;
-      const bonusCoins = 35;
+      const healHp = IMPERIAL_CART_REWARD.hp;
+      const bonusCoins = IMPERIAL_CART_REWARD.coins;
       player.hp = Math.min(player.maxHp, player.hp + healHp);
       cb.onCartDestroyed(g.x, g.y, bonusCoins, healHp);
     }

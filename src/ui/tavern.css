@@ -3078,7 +3078,7 @@ div.pause-weapon {
 
 .tavern-tab-bar {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   margin-top: 0;
   padding-bottom: 10px;
@@ -3900,3 +3900,10 @@ div.pause-weapon {
 
 
 
+
+/* 심법 선택 완료 후 접힌 한 줄 (심법 · 비급 통합 탭 상단) */
+.tavern-section-title.augment-done-line {
+  margin: 0 0 8px;
+  padding: 6px 2px;
+  border-bottom: 1px dashed rgba(26, 24, 23, 0.25);
+}

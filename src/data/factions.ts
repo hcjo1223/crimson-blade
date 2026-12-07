@@ -92,7 +92,8 @@ export interface EnvoyDealDef {
     vampirism?: number;
     statusDurationMult?: number;
     upgradeRandomOwnedStar?: boolean;
-    instantMaxStar?: boolean;
+    /** Raise one owned art by one star (★1→★2 needs 2 copies, ★2→★3 needs 4). */
+    instantStarUp?: boolean;
   };
   risk: {
     blockVampirism?: boolean;
@@ -173,10 +174,10 @@ export const ENVOY_DEALS: EnvoyDealDef[] = [
     envoyTitle: '새외 상단주',
     envoyHanja: '塞外商團',
     dealName: '북해 풍행술 (北海風行)',
-    rewardText: '이동속도 +15% · 은화 45냥 즉시 지급',
+    rewardText: '이동속도 +15% · 은화 25냥 즉시 지급',
     riskText: '강해진 추적자 (다음 장 적 체력 +20%)',
     quote: '“발이 빠르면 중원 놈들 포위망 따윈 바람처럼 빠져나가지.”',
-    reward: { moveSpeedMult: 0.15, coins: 45 },
+    reward: { moveSpeedMult: 0.15, coins: 25 },
     risk: { nextWaveEnemyHpMult: 1.2 },
   },
   {
@@ -185,10 +186,10 @@ export const ENVOY_DEALS: EnvoyDealDef[] = [
     envoyTitle: '황실 밀정',
     envoyHanja: '錦衣密偵',
     dealName: '동창 비급 하사 (東廠秘笈)',
-    rewardText: '보유 무공 1종 즉시 ★3 초식 진화 (전부 ★3이면 엽전 +65냥)',
+    rewardText: '보유 무공 1종 즉시 한 단계 승급 ★1→★2 · ★2→★3 (전부 ★3이면 엽전 +35냥)',
     riskText: '토사구팽 (다음 장에 황실 금의위 암살조 난입)',
     quote: '“천하가 어지러울수록 값이 오르지. 대신 뒤는 조심하게.”',
-    reward: { instantMaxStar: true },
+    reward: { instantStarUp: true },
     risk: { nextWaveAmbush: 'IMPERIAL' },
   },
   {
@@ -197,10 +198,10 @@ export const ENVOY_DEALS: EnvoyDealDef[] = [
     envoyTitle: '황실 밀정',
     envoyHanja: '錦衣密偵',
     dealName: '관부 밀약 은자 (官府銀子)',
-    rewardText: '엽전 90냥 즉시 지급',
+    rewardText: '엽전 45냥 즉시 지급',
     riskText: '토사구팽 (다음 장에 황실 금의위 암살조 난입)',
     quote: '“무림 놈들끼리 물고 뜯는 데 쓰게. 황실의 빚은 피로 갚는 법이지.”',
-    reward: { coins: 90 },
+    reward: { coins: 45 },
     risk: { nextWaveAmbush: 'IMPERIAL' },
   },
 ];
@@ -273,10 +274,22 @@ export const FACTION_BONDS: Record<FactionId, FactionBondDef> = {
     name: '황실암살',
     shortLabel: '황실',
     hanja: '皇室暗殺',
-    tier1Desc: '치명타 처치 시 엽전 +2냥 · 정예/보스 피해 +15%',
-    tier2Desc: '치명타 처치 시 엽전 +4냥 · 정예/보스 피해 +28%',
+    tier1Desc: '치명타 처치 시 엽전 +1냥 · 정예/보스 피해 +15%',
+    tier2Desc: '치명타 처치 시 엽전 +2냥 · 정예/보스 피해 +28%',
   },
 };
+
+/** Coins paid instead of a star-up deal reward when every owned art is already ★3. */
+export const ENVOY_STAR_FALLBACK_COINS = { starUp: 35, upgradeRandom: 20 } as const;
+
+/**
+ * Hostile-faction elite ambush squad (적대 진영 암살조): HP multiplier on top of the wave's, and coins per kill.
+ * The squad is the *cost* of a deal, so it no longer pays out (was HP ×1.45 and +15냥 each).
+ */
+export const AMBUSH_SQUAD_RULES = { hpMult: 1.8, bonusCoins: 0 } as const;
+
+/** 황실암살 결속: coins added per critical-hit kill, by bond tier (index 0 = no bond). */
+export const IMPERIAL_BOND_CRIT_KILL_COINS = [0, 1, 2] as const;
 
 export function getFactionBondTier(repValue: number): FactionBondTier {
   if (repValue >= FACTION_BOND_THRESHOLDS.tier2) return 2;

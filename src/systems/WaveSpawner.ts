@@ -1,6 +1,7 @@
 import { EnemyArchetypeId } from '@/data/enemies';
+import { AMBUSH_SQUAD_RULES } from '@/data/factions';
 import { FactionId } from '@/data/martialArts';
-import { BOSS_DEATH_GRACE, WAVE_CLEAR_GRACE, WAVE_DEFS, WaveDef } from '@/data/waves';
+import { BOSS_DEATH_GRACE, SPAWN_RULES, WAVE_CLEAR_GRACE, WAVE_DEFS, WaveDef } from '@/data/waves';
 import { EnemyAI, EnemyInstance } from './EnemyAI';
 import { PlayerController } from './PlayerController';
 
@@ -65,14 +66,15 @@ export class WaveSpawner {
     this.ambushTimer = ambushFaction ? 7.5 : -1;
 
     enemyAI.clearAll();
+    enemyAI.reservedSlot = -1;
 
     // Initial skirmish ring (two opposing groups on 혼전의 밤!)
     if (this.isChaosNight) {
-      this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, 3, 1);
-      this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, 3, 2);
+      this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, 3, 1, true);
+      this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, 3, 2, true);
       onWaveEvent?.('【 혼전의 밤 】 구파일방과 혈천교가 맞붙었습니다 — 어부지리를 노리십시오!');
     } else {
-      this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, 4, 0);
+      this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, 4, 0, true);
     }
 
     // Spawn Boss if wave has one
@@ -85,6 +87,7 @@ export class WaveSpawner {
         bossY,
         this.currentWaveDef.hpMultiplier
       );
+      if (this.activeBoss) enemyAI.reservedSlot = this.activeBoss.index;
     }
   }
 
@@ -123,7 +126,15 @@ export class WaveSpawner {
         this.chaosClusterToggle = !this.chaosClusterToggle;
         tag = this.chaosClusterToggle ? 1 : 2;
       }
-      this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, clusterSize, tag);
+      const f = this.currentWaveDef.formations;
+      const roll = f ? Math.random() : 1;
+      if (f && roll < f.ring) {
+        this.spawnRing(enemyAI, player, arenaWidth, arenaHeight, clusterSize + 2, tag);
+      } else if (f && roll < f.ring + f.pincer) {
+        this.spawnPincer(enemyAI, player, arenaWidth, arenaHeight, clusterSize + 1, tag);
+      } else {
+        this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, clusterSize, tag, false);
+      }
     }
 
     // Boss wave: once the boss falls, stop reinforcements and wait for BOSS_DEATH_GRACE
@@ -174,11 +185,11 @@ export class WaveSpawner {
         squad[i],
         x,
         y,
-        this.currentWaveDef.hpMultiplier * 1.45,
+        this.currentWaveDef.hpMultiplier * AMBUSH_SQUAD_RULES.hpMult,
         0,
         true,
         color,
-        15
+        AMBUSH_SQUAD_RULES.bonusCoins
       );
     }
   }
@@ -189,11 +200,14 @@ export class WaveSpawner {
     arenaWidth: number,
     arenaHeight: number,
     count: number,
-    factionTag: 0 | 1 | 2
+    factionTag: 0 | 1 | 2,
+    opening: boolean
   ): void {
     const pool = this.currentWaveDef.enemyPool;
     const baseAngle = Math.random() * Math.PI * 2;
-    const spawnDist = 480 + Math.random() * 140;
+    const spawnDist = opening
+      ? SPAWN_RULES.initialDist + Math.random() * SPAWN_RULES.initialDistJitter
+      : SPAWN_RULES.clusterDist + Math.random() * SPAWN_RULES.clusterDistJitter;
 
     for (let i = 0; i < count; i++) {
       const enemyId = pool[Math.floor(Math.random() * pool.length)];
@@ -204,6 +218,47 @@ export class WaveSpawner {
       const y = Math.max(64, Math.min(arenaHeight - 64, player.y + Math.sin(angle) * dist));
 
       enemyAI.spawn(enemyId, x, y, this.currentWaveDef.hpMultiplier, factionTag);
+    }
+  }
+
+  /** 포위진: evenly spaced all round the hero. */
+  private spawnRing(
+    enemyAI: EnemyAI,
+    player: PlayerController,
+    arenaWidth: number,
+    arenaHeight: number,
+    count: number,
+    factionTag: 0 | 1 | 2
+  ): void {
+    const pool = this.currentWaveDef.enemyPool;
+    const baseAngle = Math.random() * Math.PI * 2;
+    for (let i = 0; i < count; i++) {
+      const angle = baseAngle + (i * Math.PI * 2) / count;
+      const dist = SPAWN_RULES.ringDist + (Math.random() - 0.5) * 50;
+      const x = Math.max(64, Math.min(arenaWidth - 64, player.x + Math.cos(angle) * dist));
+      const y = Math.max(64, Math.min(arenaHeight - 64, player.y + Math.sin(angle) * dist));
+      enemyAI.spawn(pool[Math.floor(Math.random() * pool.length)], x, y, this.currentWaveDef.hpMultiplier, factionTag);
+    }
+  }
+
+  /** 협공: two groups closing in from opposite sides. */
+  private spawnPincer(
+    enemyAI: EnemyAI,
+    player: PlayerController,
+    arenaWidth: number,
+    arenaHeight: number,
+    count: number,
+    factionTag: 0 | 1 | 2
+  ): void {
+    const pool = this.currentWaveDef.enemyPool;
+    const baseAngle = Math.random() * Math.PI * 2;
+    for (let i = 0; i < count; i++) {
+      const side = i % 2 === 0 ? 0 : Math.PI;
+      const angle = baseAngle + side + (Math.random() - 0.5) * 0.45;
+      const dist = SPAWN_RULES.pincerDist + (Math.random() - 0.5) * 70;
+      const x = Math.max(64, Math.min(arenaWidth - 64, player.x + Math.cos(angle) * dist));
+      const y = Math.max(64, Math.min(arenaHeight - 64, player.y + Math.sin(angle) * dist));
+      enemyAI.spawn(pool[Math.floor(Math.random() * pool.length)], x, y, this.currentWaveDef.hpMultiplier, factionTag);
     }
   }
 }

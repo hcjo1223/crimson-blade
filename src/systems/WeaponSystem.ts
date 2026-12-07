@@ -2,12 +2,15 @@ import {
   AUXILIARY_SKILLS,
   AuxiliarySkillDef,
   COMBAT_RULES,
+  CORPSE_NOVA_PASSIVE,
   DEFAULT_PRIMARY_WEAPON,
   ElementType,
   FUSION_BITS,
+  FUSION_TUNING,
   HIT_FEEL_RULES,
   MartialFxKind,
   PARRY_TIMING_RULES,
+  PLAYER_FEEL_RULES,
   PRIMARY_COMBO,
   PRIMARY_HIT_FEEL,
   PRIMARY_WEAPONS,
@@ -15,6 +18,7 @@ import {
   WEAPON_PASSIVE_RULES,
   computeFusionMask,
 } from '@/data/martialArts';
+import { IMPERIAL_BOND_CRIT_KILL_COINS } from '@/data/factions';
 import { Collision } from '@/core/Collision';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
 import { PlayerController } from './PlayerController';
@@ -43,6 +47,8 @@ export interface EquippedSkillSlot {
 export interface CombatStatModifiers {
   attackMultiplier: number;
   attackSpeedMultiplier: number;
+  /** 유수행운: primary-weapon-only attack speed (additive on top of attackSpeedMultiplier). */
+  primaryAttackSpeedBonus?: number;
   moveSpeedMultiplier: number;
   maxHpBonus: number;
   dashCooldownReduction: number;
@@ -268,13 +274,26 @@ export class WeaponSystem {
   /**
    * Private copies of grid queries. damageEnemy() can run synergy / chain queries on the shared grid
    * buffer, so loops that damage enemies iterate a copy instead (A: main loops, B: blasts).
+   * B is a small stack: a kill inside a blast loop can set off a nested blast (혈마강시진 시체 폭발),
+   * which must not overwrite the buffer the outer loop is still walking.
    */
   private readonly scratchA = new Int32Array(512);
-  private readonly scratchB = new Int32Array(512);
+  private readonly scratchBStack: Int32Array[] = [
+    new Int32Array(512),
+    new Int32Array(512),
+    new Int32Array(512),
+    new Int32Array(512),
+  ];
+  private scratchBDepth = 0;
   /** Pre-allocated neighbor buffer for 새외 결속 status spread on kill (Zero-GC). */
   private readonly scratchC = new Int32Array(128);
   private outlandSpreading = false;
   private corpseDetonating = false;
+  /** Left-click 선입력 buffer (PLAYER_FEEL_RULES.attackBufferSec) and last frame's mouse state. */
+  private attackBufferRemaining = 0;
+  private mouseWasDown = false;
+  /** 혈마강시진 passive internal cooldown (CORPSE_NOVA_PASSIVE.internalCooldownSec). */
+  private corpseNovaCooldown = 0;
 
   // Per-frame context (set at the top of update, so helpers need no long parameter lists)
   private player!: PlayerController;
@@ -330,6 +349,8 @@ export class WeaponSystem {
   private readonly effectEvent: EffectVisualEvent = { kind: 'VENOM', x: 0, y: 0, x2: 0, y2: 0, radius: 0 };
   /** Active window (s) after Primary 3rd-hit Finisher / Armor Break where the next natural aux cast upgrades to 1.25× 합격! */
   private harmonyWindowRemaining = 0;
+  /** Time until a 3rd-hit finisher may open the Harmony window again (PARRY_TIMING_RULES.harmonyFinisherMinGapSec). */
+  private harmonyFinisherGapRemaining = 0;
 
   constructor() {
     for (let i = 0; i < this.maxProjectiles; i++) {
@@ -404,6 +425,22 @@ export class WeaponSystem {
     }
     this.auraFusionTick = 0;
     this.harmonyWindowRemaining = 0;
+    this.harmonyFinisherGapRemaining = 0;
+    this.corpseNovaCooldown = 0;
+  }
+
+  /** New run: on top of {@link clearProjectiles}, drops cooldowns and combo state left over from the last run. */
+  public resetRun(): void {
+    this.clearProjectiles();
+    this.auxCooldowns.clear();
+    this.primaryCooldown = 0;
+    this.comboLeft = 0;
+    this.comboTimer = 0;
+    this.comboStep = 0;
+    this.overdriveAuraTimer = 0;
+    this.overdriveFlurryStep = 0;
+    this.attackBufferRemaining = 0;
+    this.mouseWasDown = false;
   }
 
   public update(
@@ -427,6 +464,7 @@ export class WeaponSystem {
     this.stats = stats;
     this.enemyAI = enemyAI;
     this.grid = grid;
+    this.scratchBDepth = 0;
     this.onHitVisual = onHitVisual;
     this.onEnemyKilled = onEnemyKilled;
     this.onSynergyTriggered = onSynergyTriggered;
@@ -441,6 +479,10 @@ export class WeaponSystem {
     if (this.harmonyWindowRemaining > 0) {
       this.harmonyWindowRemaining = Math.max(0, this.harmonyWindowRemaining - dt);
     }
+    if (this.harmonyFinisherGapRemaining > 0) {
+      this.harmonyFinisherGapRemaining = Math.max(0, this.harmonyFinisherGapRemaining - dt);
+    }
+    if (this.corpseNovaCooldown > 0) this.corpseNovaCooldown -= dt;
 
     // 0. Beat 1 — Parry (흘리기·패링): Pure defense/posture-break deflect (NO damage, NO instant aux-skill clutter!)
     //    Weapon-specific sumi-e Parry VFX shines cleanly, repels & stuns nearby foes, and opens a 0.22s breath
@@ -466,16 +508,18 @@ export class WeaponSystem {
           }
           enemy.stunTimer = Math.max(enemy.stunTimer, WeaponSystem.ccFor(enemy, PARRY_TIMING_RULES.parryCounterPostureStunSec));
           enemy.hitFlashTimer = 0.1;
-          if (!enemy.def.isBoss && (enemy.state === 'TELEGRAPH' || enemy.state === 'EXECUTE')) {
+          if (enemy.state === 'TELEGRAPH' || enemy.state === 'EXECUTE') {
             enemy.state = 'RECOVER';
-            enemy.stateTimer = 0.65;
+            enemy.stateTimer = Math.max(0.65, enemy.def.recoverTime);
           }
         }
       }
 
       // Cancel any in-progress light swing & insert a crisp 0.22s breath so Parry and 파갑 일섬 read as 2 distinct beats!
       this.comboLeft = 0;
-      this.primaryCooldown = Math.max(this.primaryCooldown, PARRY_TIMING_RULES.parryToArmorBreakGapSec);
+      // Assign (not Math.max): a parry right after a combo must not keep the full weapon cooldown (up to ~1.8s)
+      // in front of the 파갑 일섬 — the 2-beat rhythm is always parry → 0.22s → strike.
+      this.primaryCooldown = PARRY_TIMING_RULES.parryToArmorBreakGapSec;
 
       // Refund cooldowns across all equipped skills (doubled with 능파미보 · 파갑)
       const extraRefund = (stats.dodgeSkillReset ?? 0) > 0 ? PARRY_TIMING_RULES.parryCooldownRefundSec : 0;
@@ -535,31 +579,53 @@ export class WeaponSystem {
     }
 
     // 1. Primary Weapon Slash (Auto-Slash toward the facing direction OR Manual Left-Click)
-    // Auto-slash never turns the swordsman: it only fires when an enemy is in range inside the
-    // weapon's own forward cone (at least ±18° for the thin dagger line), so you aim by facing/moving.
+    // Auto-slash fires when an enemy is in range inside the weapon's own forward cone (at least ±18° for
+    // the thin line). 에임 보정: with none in the cone, the nearest enemy within ±60° turns the swing toward it.
     const weapon = PRIMARY_WEAPONS[primaryWeaponId] || PRIMARY_WEAPONS[DEFAULT_PRIMARY_WEAPON];
-    let shouldAttack = player.isMouseDown;
+    // 선입력 버퍼: a click that lands during the weapon cooldown is kept for PLAYER_FEEL_RULES.attackBufferSec
+    if (player.isMouseDown && !this.mouseWasDown) this.attackBufferRemaining = PLAYER_FEEL_RULES.attackBufferSec;
+    this.mouseWasDown = player.isMouseDown;
+    if (this.attackBufferRemaining > 0) this.attackBufferRemaining = Math.max(0, this.attackBufferRemaining - dt);
+    let shouldAttack = player.isMouseDown || this.attackBufferRemaining > 0;
     if (!shouldAttack && player.autoAttackEnabled && this.primaryCooldown <= 0) {
       const reach = weapon.range * (stats.weaponRangeMult ?? 1.0) + 35;
       const cosHalfCone = Math.cos(Math.max(weapon.arcAngle * 0.5, Math.PI / 10));
       const fx = Math.cos(player.facingAngle);
       const fy = Math.sin(player.facingAngle);
+      const cosAssist = Math.cos(PLAYER_FEEL_RULES.aimAssistHalfAngle);
+      let assistD2 = Infinity;
+      let assistDx = 0;
+      let assistDy = 0;
       const checkCount = grid.queryRadius(player.x, player.y, reach);
       for (let c = 0; c < checkCount; c++) {
         const e = enemyAI.pool[grid.queryResult[c]];
         if (!e.active) continue;
         const dx = e.x - player.x;
         const dy = e.y - player.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if ((dx * fx + dy * fy) / (dist || 1) >= cosHalfCone) {
+        const d2 = dx * dx + dy * dy;
+        if (d2 > reach * reach) continue;
+        const cosA = (dx * fx + dy * fy) / (Math.sqrt(d2) || 1);
+        if (cosA >= cosHalfCone) {
           shouldAttack = true;
           break;
         }
+        if (cosA >= cosAssist && d2 < assistD2) {
+          assistD2 = d2;
+          assistDx = dx;
+          assistDy = dy;
+        }
+      }
+      if (!shouldAttack && assistD2 < Infinity) {
+        player.aimAssistAngle = Math.atan2(assistDy, assistDx);
+        player.aimAssistRemaining = PLAYER_FEEL_RULES.aimAssistHoldSec;
+        player.facingAngle = player.aimAssistAngle;
+        shouldAttack = true;
       }
     }
 
     if (shouldAttack && this.primaryCooldown <= 0 && this.comboLeft <= 0) {
-      this.primaryCooldown = weapon.cooldown / stats.attackSpeedMultiplier;
+      this.attackBufferRemaining = 0;
+      this.primaryCooldown = weapon.cooldown / (stats.attackSpeedMultiplier + (stats.primaryAttackSpeedBonus ?? 0));
       // fixed 연타: rising cut → falling cut → finisher
       this.comboLeft = PRIMARY_COMBO.damageSteps.length;
       this.comboStep = 0;
@@ -567,12 +633,13 @@ export class WeaponSystem {
     }
 
     if (this.comboLeft > 0) {
-      this.comboTimer -= dt;
+      // 경공 중에는 연타 타이머 정지: the next swing waits for the dash to end instead of firing mid-slide
+      if (player.dashTimeRemaining <= 0) this.comboTimer -= dt;
       if (this.comboTimer <= 0) {
         this.primarySwing(weapon, stats, enemyAI, onSlashVisual, onHeavyHitStop);
         this.comboLeft--;
         this.comboStep++;
-        this.comboTimer = weapon.comboGap / Math.max(1, stats.attackSpeedMultiplier);
+        this.comboTimer = weapon.comboGap / Math.max(1, stats.attackSpeedMultiplier + (stats.primaryAttackSpeedBonus ?? 0));
       }
     }
 
@@ -611,7 +678,8 @@ export class WeaponSystem {
       q.active = false;
       const def = q.def!;
       if (q.kind === 0) {
-        this.fireProjectile(def, q.star, q.angle, q.damage, q.range, q.radius, q.pierce);
+        const p = this.fireProjectile(def, q.star, q.angle, q.damage, q.range, q.radius, q.pierce);
+        if (p && q.x > 0) this.armVolleyBlast(p, def);
       } else if (q.kind === 3) {
         this.emitBurstAt(def, q.star, q.x, q.y, q.range, true);
         this.emitEffect('PLUM', q.x, q.y, q.star === 3 ? 1 : 0, 0, q.range);
@@ -638,13 +706,16 @@ export class WeaponSystem {
       if (z.tick > 0) continue;
       z.tick = z.interval;
       this.emitEffect('POOL_TICK', z.x, z.y, 0, 0, z.radius);
-      const count = this.query(z.x, z.y, z.radius, this.scratchB);
+      const buf = this.acquireScratchB();
+      if (!buf) continue;
+      const count = this.query(z.x, z.y, z.radius, buf);
       for (let k = 0; k < count; k++) {
-        const enemy = enemyAI.pool[this.scratchB[k]];
+        const enemy = enemyAI.pool[buf[k]];
         if (!enemy.active) continue;
         if (!Collision.checkCircleCircle(z.x, z.y, z.radius, enemy.x, enemy.y, enemy.def.radius * 0.5)) continue;
         this.damageEnemy(enemy, z.damage, z.element, Math.atan2(enemy.y - z.y, enemy.x - z.x), false, false, 0);
       }
+      this.scratchBDepth--;
     }
 
     // 3. Update active projectiles
@@ -729,6 +800,11 @@ export class WeaponSystem {
 
           if (isChainCrossbowProc) {
             this.triggerBlast(ex, ey, 110, Math.round(p.damage * 1.4), 'THUNDER', 0x7b4b94, 0xffe066);
+          }
+          if (p.fx === 'CROSSBOW_BOLT' && p.blastRadius > 0) {
+            // 연노 ★3 마지막 쇠뇌: 첫 적중 지점에서 1회만 폭발 (endProjectile에서 다시 터지지 않도록 해제)
+            this.triggerBlast(ex, ey, p.blastRadius, Math.round(p.damage * p.blastDamage), 'THUNDER', p.color, p.accentColor);
+            p.blastRadius = 0;
           }
 
           if (p.freeze > 0 && enemy.active) {
@@ -887,9 +963,10 @@ export class WeaponSystem {
       }
       // Pull surrounding enemies within 115px gently toward the snared target
       const pullR = s3 ? 145 : 115;
-      const nCount = this.query(tx, ty, pullR, this.scratchB);
+      const buf = this.acquireScratchB();
+      const nCount = buf ? this.query(tx, ty, pullR, buf) : 0;
       for (let k = 0; k < nCount; k++) {
-        const nb = this.enemyAI.pool[this.scratchB[k]];
+        const nb = this.enemyAI.pool[buf![k]];
         if (!nb.active || nb === target || nb.def.isBoss) continue;
         const dx = tx - nb.x;
         const dy = ty - nb.y;
@@ -900,6 +977,7 @@ export class WeaponSystem {
         nb.statusEffect = 'CHILL';
         nb.statusTimer = Math.max(nb.statusTimer, COMBAT_RULES.statusDuration * 0.75);
       }
+      if (buf) this.scratchBDepth--;
       // 문파 융합 — 자전철쇄검: 속박할 때마다 먹물 비검 2자루 즉시 협공 사출
       if ((this.fusionMask & FUSION_BITS.chain_swords) && inkDef) {
         const swordDmg = Math.round(damage * 0.8);
@@ -920,12 +998,21 @@ export class WeaponSystem {
     this.emitCast(def, star, base, 14);
     for (let i = 0; i < total; i++) {
       const spread = (Math.random() - 0.5) * 0.09;
+      // ★3: the last bolt carries the 뇌전 폭발 (queue x=1 marks it)
+      const finale = s3 && i === total - 1 ? 1 : 0;
       if (i === 0) {
-        this.fireProjectile(def, star, base + spread, damage, range, 10, pierce);
+        const p = this.fireProjectile(def, star, base + spread, damage, range, 10, pierce);
+        if (p && finale) this.armVolleyBlast(p, def);
       } else {
-        this.queue(0, i * gap, def, star, base + spread, damage, range, 10, pierce, 0, 0);
+        this.queue(0, i * gap, def, star, base + spread, damage, range, 10, pierce, finale, 0);
       }
     }
+  }
+
+  /** 어림군 연노 ★3: the final bolt bursts into a 뇌전 폭발 on its first hit. */
+  private armVolleyBlast(p: ProjectileInstance, def: AuxiliarySkillDef): void {
+    p.blastRadius = def.evo?.blastRadius3 ?? 95;
+    p.blastDamage = def.evo?.blastDamage3 ?? 1.4;
   }
 
   /** 혈마강시진: crimson blood-seal detonation under enemy cluster (plus passive corpse blasts). */
@@ -988,13 +1075,16 @@ export class WeaponSystem {
     ev.isEcho = false;
     this.onSkillCast(ev);
 
-    const nCount = this.query(cx, cy, radius, this.scratchB);
+    const buf = this.acquireScratchB();
+    if (!buf) return;
+    const nCount = this.query(cx, cy, radius, buf);
     for (let i = 0; i < nCount; i++) {
-      const e = this.enemyAI.pool[this.scratchB[i]];
+      const e = this.enemyAI.pool[buf[i]];
       if (!e.active) continue;
       if (!Collision.checkCircleCircle(cx, cy, radius, e.x, e.y, e.def.radius)) continue;
       this.damageEnemy(e, damage, element, Math.atan2(e.y - cy, e.x - cx), false, false, 240, 0.14);
     }
+    this.scratchBDepth--;
   }
 
   /** AURA / REACTIVE_NOVA: self-centred burst, optionally lingering for several ticks, ★3 echo. */
@@ -1011,7 +1101,7 @@ export class WeaponSystem {
 
   /**
    * 이십사수매화검법: the primary finisher (3rd swing) connected at (x, y) — every ready
-   * FINISHER_BURST art blooms there with the 1.25× Harmony timing bonus!
+   * FINISHER_BURST art blooms there (FUSION_TUNING.plumFinisherDamageMult).
    */
   private castFinisherLinked(x: number, y: number): void {
     const eqs = this.equipped;
@@ -1021,7 +1111,7 @@ export class WeaponSystem {
       if ((this.auxCooldowns.get(def.id) ?? 0) > 0) continue;
       const star = eqs[s].star;
       this.auxCooldowns.set(def.id, this.auxCooldownFor(def, star));
-      this.castSingleFinisherBurst(def, star, x, y, PARRY_TIMING_RULES.harmonyAuxDamageMult);
+      this.castSingleFinisherBurst(def, star, x, y, FUSION_TUNING.plumFinisherDamageMult);
     }
   }
 
@@ -1108,7 +1198,6 @@ export class WeaponSystem {
     const s3 = star === 3;
     const base = this.player.facingAngle;
     const dirs = s3 && evo?.cross3 ? 4 : 1;
-    const perDir = star === 2 ? 2 : 1;
     const pierce = s3 ? (evo?.pierce3 ?? PIERCE_ALL) : (evo?.basePierce ?? 3) + (star === 2 ? 1 : 0);
     const radius = s3 ? (evo?.radius3 ?? 15) : 12;
     this.emitCast(def, star, base, radius);
@@ -1116,6 +1205,8 @@ export class WeaponSystem {
       const a = base + d * (Math.PI / 2);
       // ★3 cross: the back and side flashes hit for a fraction of the forward one
       const dmg = d === 0 ? damage : Math.round(damage * (evo?.crossDamage3 ?? 1));
+      // ★2 twin cuts; ★3 keeps the forward twin cuts too (a single forward line made ★3 weaker than ★2)
+      const perDir = star === 2 || (s3 && d === 0) ? 2 : 1;
       for (let c = 0; c < perDir; c++) {
         this.fireProjectile(def, star, a + (c - (perDir - 1) * 0.5) * 0.09, dmg, range, radius, pierce);
       }
@@ -1533,10 +1624,10 @@ export class WeaponSystem {
     }
   }
 
-  /** 문파 융합 — 자전매화뇌: 매화 폭발 범위 내 적 2명에게 자색 낙뢰 연쇄 기폭. */
+  /** 문파 융합 — 자전매화뇌: 매화 폭발 범위 내 가장 가까운 적에게 자색 낙뢰 기폭. */
   private triggerPlumThunder(x: number, y: number, range: number, baseDamage: number): void {
-    const found = this.pickNearest(x, y, range, 2, false, 0);
-    const dmg = Math.round(baseDamage * 0.85);
+    const found = this.pickNearest(x, y, range, FUSION_TUNING.plumThunderBolts, false, 0);
+    const dmg = Math.round(baseDamage * FUSION_TUNING.plumThunderDamageMult);
     for (let t = 0; t < found; t++) {
       const target = this.enemyAI.pool[this.pickIdx[t]];
       if (!target.active) continue;
@@ -1652,14 +1743,17 @@ export class WeaponSystem {
   /** Round explosion damaging everything inside (orb blast / lob impact). */
   private blastAt(x: number, y: number, r: number, dmg: number, element: ElementType): void {
     this.emitEffect('ORB_BLAST', x, y, element === 'BURN' ? 1 : 0, 0, r);
-    const count = this.query(x, y, r, this.scratchB);
+    const buf = this.acquireScratchB();
+    if (!buf) return;
+    const count = this.query(x, y, r, buf);
     for (let i = 0; i < count; i++) {
-      const enemy = this.enemyAI.pool[this.scratchB[i]];
+      const enemy = this.enemyAI.pool[buf[i]];
       if (!enemy.active) continue;
       if (Collision.checkCircleCircle(x, y, r, enemy.x, enemy.y, enemy.def.radius)) {
         this.damageEnemy(enemy, dmg, element, Math.atan2(enemy.y - y, enemy.x - x), false, false);
       }
     }
+    this.scratchBDepth--;
   }
 
   private lastChainX = 0;
@@ -1734,6 +1828,12 @@ export class WeaponSystem {
   // ───────────────────────────── helpers ─────────────────────────────
 
   /** Grid query copied into `out`; returns the count. */
+  /** Blast buffer for the current nesting depth; null past the stack (that deeply nested blast is skipped). */
+  private acquireScratchB(): Int32Array | null {
+    if (this.scratchBDepth >= this.scratchBStack.length) return null;
+    return this.scratchBStack[this.scratchBDepth++];
+  }
+
   private query(x: number, y: number, r: number, out: Int32Array): number {
     const n = Math.min(this.grid.queryRadius(x, y, r), out.length);
     const src = this.grid.queryResult;
@@ -1914,8 +2014,12 @@ export class WeaponSystem {
         player.fistHasteRemaining = WEAPON_PASSIVE_RULES.fistHasteDuration;
       }
 
-      let freeze = isArmorBreak ? 0.075 : isFinisher ? feel.finisherHitStop : feel.hitStop;
+      let freeze = isArmorBreak ? HIT_FEEL_RULES.armorBreakHitStop : isFinisher ? feel.finisherHitStop : feel.hitStop;
       if (hitCrit) freeze = Math.max(freeze, HIT_FEEL_RULES.critHitStop);
+      // 군중 감쇠: in a 20+ mob every swing freezing the whole screen reads as stutter (파갑 일섬 exempt)
+      if (!isArmorBreak && enemyAI.activeCount >= HIT_FEEL_RULES.crowdHitStopEnemyCount) {
+        freeze *= HIT_FEEL_RULES.crowdHitStopScale;
+      }
       // normal swings & finisher only freeze; 파갑 일섬 adds crisp impact shake
       onHeavyHitStop(freeze, isArmorBreak ? 0.16 : 0, isArmorBreak ? 7 : 0);
 
@@ -1927,9 +2031,13 @@ export class WeaponSystem {
         this.refundAllAuxCooldowns(PARRY_TIMING_RULES.armorBreakCooldownRefundSec);
         this.harmonyWindowRemaining = PARRY_TIMING_RULES.harmonyWindowSec;
       } else if (isFinisher) {
-        // 주무기 3타 마무리 적중: 전 무공 쿨타임 0.75초 단축 + 1.4초간 다음 무공 1.25배 「합격」 강화!
-        this.refundAllAuxCooldowns(PARRY_TIMING_RULES.finisherCooldownRefundSec);
-        this.harmonyWindowRemaining = PARRY_TIMING_RULES.harmonyWindowSec;
+        // 주무기 3타 마무리 적중: 전 무공 쿨타임 (무기 쿨 × 0.375) 단축 + 1.4초간 다음 무공 1.25배 「합격」 강화
+        // (합격은 마무리 기준 최소 2초 간격 — 빠른 무기가 매 연타 합격을 독점하지 않도록)
+        this.refundAllAuxCooldowns(PARRY_TIMING_RULES.finisherCooldownRefundRatio * weapon.cooldown);
+        if (this.harmonyFinisherGapRemaining <= 0) {
+          this.harmonyWindowRemaining = PARRY_TIMING_RULES.harmonyWindowSec;
+          this.harmonyFinisherGapRemaining = PARRY_TIMING_RULES.harmonyFinisherMinGapSec;
+        }
         this.castFinisherLinked(cx, cy);
       }
     }
@@ -2052,7 +2160,7 @@ export class WeaponSystem {
     if (killed) {
       // 황실 그림자 결속: 치명타 처치 시 추가 엽전 드랍
       if (isCrit && impTier > 0) {
-        enemy.bonusCoins += impTier >= 2 ? 4 : 2;
+        enemy.bonusCoins += IMPERIAL_BOND_CRIT_KILL_COINS[impTier >= 2 ? 2 : 1];
       }
       const prevStatus = enemy.statusEffect;
       const deadX = enemy.x;
@@ -2099,7 +2207,7 @@ export class WeaponSystem {
             break;
           }
         }
-        if (corpseStar > 0) {
+        if (corpseStar > 0 && this.corpseNovaCooldown <= 0) {
           let inPool = false;
           if (this.fusionMask & FUSION_BITS.blood_inferno) {
             for (let pi = 0; pi < MAX_POOLS; pi++) {
@@ -2113,14 +2221,15 @@ export class WeaponSystem {
               }
             }
           }
-          const procChance = inPool ? 1.0 : corpseStar === 3 ? 0.75 : 0.4;
+          const procChance = inPool ? 1.0 : CORPSE_NOVA_PASSIVE.procChance[corpseStar];
           if (Math.random() < procChance) {
             this.corpseDetonating = true;
+            this.corpseNovaCooldown = CORPSE_NOVA_PASSIVE.internalCooldownSec;
             const cDef = AUX_SKILL_BY_ID.blood_corpse_nova;
-            const baseR = corpseStar === 3 ? 150 : corpseStar === 2 ? 122 : 105;
-            const finalR = inPool ? Math.round(baseR * 1.6) : baseR;
+            const baseR = CORPSE_NOVA_PASSIVE.radius[corpseStar];
+            const finalR = inPool ? Math.round(baseR * CORPSE_NOVA_PASSIVE.inPoolRadiusMult) : baseR;
             const cDmg = Math.round(
-              (cDef?.damage ?? 48) * this.stats.attackMultiplier * (corpseStar === 3 ? 1.7 : corpseStar === 2 ? 1.25 : 0.9)
+              (cDef?.damage ?? 48) * this.stats.attackMultiplier * CORPSE_NOVA_PASSIVE.damageMult[corpseStar]
             );
             this.triggerBlast(deadX, deadY, finalR, cDmg, 'BURN', 0xa81b12, 0xff6b35);
             this.corpseDetonating = false;

@@ -45,6 +45,8 @@ export interface EnemyInstance {
   bonusCoins: number;
   /** Boss 2nd-phase awakening flag (triggers dramatic burst once at HP <= 50%). */
   phase2Triggered: boolean;
+  /** 화풍연환 lock (s): while > 0 this enemy neither detonates nor takes another 화풍연환 blast. */
+  synergyLockTimer: number;
 }
 
 export interface EnemyProjectile {
@@ -104,6 +106,11 @@ export class EnemyAI {
   public playerAtkMult = 1.0;
   /** True when an enemy attack or projectile is inside the golden parry timing cue near the hero. */
   public parryHintActive = false;
+  /**
+   * Pool slot spawn() must never hand out (the current boss's), or -1. Keeps the boss slot from being
+   * reused by a reinforcement in the frame the boss dies — the HUD and the death clip still read it.
+   */
+  public reservedSlot = -1;
 
   constructor(maxEnemies = 256) {
     this.maxEnemies = maxEnemies;
@@ -139,6 +146,7 @@ export class EnemyAI {
         ambushColor: 0,
         bonusCoins: 0,
         phase2Triggered: false,
+        synergyLockTimer: 0,
       });
     }
 
@@ -198,7 +206,7 @@ export class EnemyAI {
     const def = ENEMY_DEFS[enemyId] || ENEMY_DEFS.ENM_THUG;
     for (let i = 0; i < this.maxEnemies; i++) {
       const e = this.pool[i];
-      if (e.active) continue;
+      if (e.active || i === this.reservedSlot) continue;
 
       e.active = true;
       e.def = def;
@@ -226,6 +234,7 @@ export class EnemyAI {
       e.ambushColor = ambushColor;
       e.bonusCoins = bonusCoins;
       e.phase2Triggered = false;
+      e.synergyLockTimer = 0;
       this.activeCount++;
       return e;
     }
@@ -333,10 +342,9 @@ export class EnemyAI {
       const bounce = e.def.isBoss ? 85 : 260;
       e.knockVx = (dx / d) * bounce;
       e.knockVy = (dy / d) * bounce;
-      if (!e.def.isBoss) {
-        e.state = 'RECOVER';
-        e.stateTimer = Math.max(0.55, e.def.recoverTime);
-      }
+      // Bosses recover too: staying in TELEGRAPH/EXECUTE let a parry chain stun-lock them indefinitely.
+      e.state = 'RECOVER';
+      e.stateTimer = Math.max(0.55, e.def.recoverTime);
     }
 
     return reflected;
@@ -391,10 +399,14 @@ export class EnemyAI {
       this.activeCount++;
       grid.insert(i, e.x, e.y);
 
-      // Golden parry cue & proactive melee/dash parry detection
+      // Golden parry cue & proactive melee/dash parry detection.
+      // A stunned / staggered enemy is frozen mid-state and can't actually strike, so it never counts —
+      // otherwise a posture-broken boss stuck in TELEGRAPH/EXECUTE could be parried forever (stun-lock).
       if (
-        (e.state === 'TELEGRAPH' && e.stateTimer <= PARRY_TIMING_RULES.parryTelegraphFlashSec) ||
-        e.state === 'EXECUTE'
+        e.stunTimer <= 0 &&
+        e.staggerTimer <= 0 &&
+        ((e.state === 'TELEGRAPH' && e.stateTimer <= PARRY_TIMING_RULES.parryTelegraphFlashSec) ||
+          e.state === 'EXECUTE')
       ) {
         const dx = e.x - player.x;
         const dy = e.y - player.y;
@@ -424,7 +436,8 @@ export class EnemyAI {
     }
 
     // Proactive Parry: pressing 경공·패링 inside the golden cue immediately deflects & counters!
-    if (player.justDodgeWindowRemaining > 0 && canProactiveParry) {
+    // Late parry: a dash right after a hit (PLAYER_FEEL_RULES.lateParryGraceSec) parries it too.
+    if (player.justDodgeWindowRemaining > 0 && (canProactiveParry || player.lateParryRemaining > 0)) {
       const reflected = this.reflectNearbyProjectiles(player);
       if (player.triggerParrySuccess(reflected)) {
         onJustDodge(reflected);
@@ -436,6 +449,7 @@ export class EnemyAI {
       if (!e.active) continue;
 
       if (e.hitFlashTimer > 0) e.hitFlashTimer -= dt;
+      if (e.synergyLockTimer > 0) e.synergyLockTimer -= dt;
 
       // Boss Phase 2 Awakening check (triggers once at HP <= 50%)
       if (e.def.isBoss && !e.phase2Triggered && e.hp > 0 && e.hp <= e.maxHp * 0.5) {
@@ -449,8 +463,10 @@ export class EnemyAI {
         if (e.statusEffect === 'BURN') {
           e.burnTickTimer -= dt;
           if (e.burnTickTimer <= 0) {
-            e.burnTickTimer = 0.5;
-            e.hp -= 14;
+            e.burnTickTimer = COMBAT_RULES.burnTickSec;
+            e.hp -= e.def.isBoss
+              ? Math.round(COMBAT_RULES.burnTickFlat * this.playerAtkMult)
+              : Math.round(COMBAT_RULES.burnTickFlat * this.playerAtkMult + e.maxHp * COMBAT_RULES.burnTickMaxHpRatio);
             if (e.hp <= 0) {
               e.active = false;
               onEnemyKilled(e);
@@ -515,7 +531,7 @@ export class EnemyAI {
               Collision.checkSegmentCircle(e.x, e.y, endX, endY, player.x, player.y, player.radius + 10)
             ) {
               this.bossLaserTickTimer = 0.45;
-              this.resolvePlayerStrike(player, 22, onJustDodge, onPlayerHit);
+              this.resolvePlayerStrike(player, 22, onJustDodge, onPlayerHit, e.x, e.y);
               break;
             }
           }
@@ -738,7 +754,7 @@ export class EnemyAI {
           }
         } else {
           p.active = false;
-          this.resolvePlayerStrike(player, p.damage, onJustDodge, onPlayerHit);
+          this.resolvePlayerStrike(player, p.damage, onJustDodge, onPlayerHit, p.x - p.vx, p.y - p.vy);
         }
       }
     }
@@ -753,7 +769,7 @@ export class EnemyAI {
         if (h.delayRemaining <= 0 && !h.isLingeringPool) {
           // Delayed blood circle detonates!
           if (Collision.checkCircleCircle(h.x, h.y, h.radius, player.x, player.y, player.radius)) {
-            this.resolvePlayerStrike(player, h.damage, onJustDodge, onPlayerHit);
+            this.resolvePlayerStrike(player, h.damage, onJustDodge, onPlayerHit, h.x, h.y);
           }
         }
       } else {
@@ -810,7 +826,7 @@ export class EnemyAI {
       onBomberExplode(e.x, e.y, blastRadius);
 
       if (Collision.checkCircleCircle(e.x, e.y, blastRadius, player.x, player.y, player.radius)) {
-        this.resolvePlayerStrike(player, e.def.damage, onJustDodge, onPlayerHit);
+        this.resolvePlayerStrike(player, e.def.damage, onJustDodge, onPlayerHit, e.x, e.y);
       }
 
       const count = grid.queryRadius(e.x, e.y, blastRadius);
@@ -970,7 +986,7 @@ export class EnemyAI {
           player.radius + e.def.radius * 0.85
         );
     if (hit) {
-      this.resolvePlayerStrike(player, e.def.damage, onJustDodge, onPlayerHit);
+      this.resolvePlayerStrike(player, e.def.damage, onJustDodge, onPlayerHit, e.x, e.y);
     }
   }
 
@@ -978,10 +994,12 @@ export class EnemyAI {
     player: PlayerController,
     damage: number,
     onJustDodge: (reflectedCount: number) => void,
-    onPlayerHit: (damage: number) => void
+    onPlayerHit: (damage: number) => void,
+    srcX = NaN,
+    srcY = NaN
   ): void {
     const scaledDamage = Math.max(1, Math.round(damage * this.enemyAtkMult));
-    const outcome = player.receiveAttack(scaledDamage);
+    const outcome = player.receiveAttack(scaledDamage, srcX, srcY);
     if (outcome === 'JUST_DODGE') {
       const reflected = this.reflectNearbyProjectiles(player);
       player.lastParryReflectedCount = reflected;

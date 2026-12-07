@@ -1,4 +1,4 @@
-import { LIGHTFOOT_DASH, PARRY_TIMING_RULES, WEAPON_PASSIVE_RULES } from '@/data/martialArts';
+import { LIGHTFOOT_DASH, PARRY_TIMING_RULES, PLAYER_FEEL_RULES, WEAPON_PASSIVE_RULES } from '@/data/martialArts';
 /**
  * Pure TS Player Controller (Mobile-First + PC Hybrid).
  * Zero PixiJS/React imports.
@@ -69,6 +69,21 @@ export class PlayerController {
   private moveDirY = 0;
   public pendingTouchDash = false;
   public pendingTouchOverdrive = false;
+  /** Shift was held last frame: a dash fires on the press only, so holding Shift can't chain dashes. */
+  private dashKeyWasDown = false;
+  /** Dash pressed during cooldown: retried every frame until this runs out (선입력 버퍼). */
+  private dashBufferRemaining = 0;
+  /** Just took a hit: a dash inside this window still parries it and refunds `lateParryRefund` HP. */
+  public lateParryRemaining = 0;
+  private lateParryRefund = 0;
+  /** I-frames that came from taking a hit (the hero blinks while > 0). */
+  public hitInvulnRemaining = 0;
+  /** Hit knockback slide velocity (px/s), decays with PLAYER_FEEL_RULES.hitKnockbackDecay. */
+  private knockVx = 0;
+  private knockVy = 0;
+  /** 자동베기 에임 보정: facing locked toward a nearby enemy for the rest of the combo (set by WeaponSystem). */
+  public aimAssistRemaining = 0;
+  public aimAssistAngle = 0;
 
   private readonly keys: Set<string> = new Set();
   public mouseScreenX = 0;
@@ -92,8 +107,31 @@ export class PlayerController {
     this.orthodoxShieldRemaining = 0;
     this.orthodoxShieldReduction = 0;
     this.overdriveRemaining = 0;
+    this.dashBufferRemaining = 0;
+    this.lateParryRemaining = 0;
+    this.hitInvulnRemaining = 0;
+    this.knockVx = 0;
+    this.knockVy = 0;
+    this.aimAssistRemaining = 0;
     this.joyX = 0;
     this.joyY = 0;
+  }
+
+  /** New run: clears gauges and queued inputs that {@link reset} keeps between chapters. */
+  public resetRun(): void {
+    this.qi = 50;
+    this.guardRemaining = 0;
+    this.guardReduction = 0;
+    this.hitThisFrame = false;
+    this.dashCooldownTotal = LIGHTFOOT_DASH.baseCooldown;
+    this.lastParryReflectedCount = 0;
+    this.pendingTouchDash = false;
+    this.pendingTouchOverdrive = false;
+    this.dashKeyWasDown = false;
+    this.dashBufferRemaining = 0;
+    this.lateParryRemaining = 0;
+    this.lateParryRefund = 0;
+    this.hitInvulnRemaining = 0;
   }
 
   public setJoystickVector(nx: number, ny: number): void {
@@ -173,7 +211,11 @@ export class PlayerController {
     this.dashCooldownRemaining = this.dashCooldownTotal;
     // 0.22 second Parry / Just Dodge (흘리기·패링) window
     this.justDodgeWindowRemaining = PARRY_TIMING_RULES.parryWindowSec;
-    this.invulnerableRemaining = Math.max(0.24, PARRY_TIMING_RULES.parryWindowSec + 0.02);
+    // Never shorten an i-frame already running (parry 0.58s / hit 0.35s).
+    this.invulnerableRemaining = Math.max(
+      this.invulnerableRemaining,
+      PARRY_TIMING_RULES.parryWindowSec + 0.02
+    );
     // 구파일방 결속 「정파호신」: 경공 시 짧은 호신강 보호막 생성
     if (this.orthodoxTier === 1) {
       this.orthodoxShieldRemaining = 2.0;
@@ -226,6 +268,12 @@ export class PlayerController {
     if (this.invulnerableRemaining > 0) {
       this.invulnerableRemaining = Math.max(0, this.invulnerableRemaining - dt);
     }
+    if (this.hitInvulnRemaining > 0) {
+      this.hitInvulnRemaining = Math.max(0, this.hitInvulnRemaining - dt);
+    }
+    if (this.lateParryRemaining > 0) {
+      this.lateParryRemaining = Math.max(0, this.lateParryRemaining - dt);
+    }
     if (this.mindEyeRemaining > 0) {
       this.mindEyeRemaining = Math.max(0, this.mindEyeRemaining - dt);
     }
@@ -236,17 +284,20 @@ export class PlayerController {
       this.orthodoxShieldRemaining = Math.max(0, this.orthodoxShieldRemaining - dt);
     }
 
-    // Check Dash input: Mobile Touch Button / Shift / Right-Click
-    if (
-      this.pendingTouchDash ||
-      this.keys.has('ShiftLeft') ||
-      this.keys.has('ShiftRight') ||
-      this.isRightMouseDown
-    ) {
-      this.pendingTouchDash = false;
-      this.isRightMouseDown = false;
+    // Check Dash input: Mobile Touch Button / Shift (on press, not while held) / Right-Click
+    const dashKeyDown = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const dashKeyPressed = dashKeyDown && !this.dashKeyWasDown;
+    this.dashKeyWasDown = dashKeyDown;
+    const dashPressed = this.pendingTouchDash || dashKeyPressed || this.isRightMouseDown;
+    this.pendingTouchDash = false;
+    this.isRightMouseDown = false;
+    if (dashPressed) this.dashBufferRemaining = PLAYER_FEEL_RULES.dashBufferSec;
+    if (this.dashBufferRemaining > 0) {
       if (this.tryDash(dashCooldownReduction)) {
+        this.dashBufferRemaining = 0;
         onDashStarted();
+      } else {
+        this.dashBufferRemaining = Math.max(0, this.dashBufferRemaining - dt);
       }
     }
 
@@ -269,7 +320,21 @@ export class PlayerController {
       this.dashTimeRemaining -= dt;
       this.x += this.dashDirX * this.dashSpeed * dt;
       this.y += this.dashDirY * this.dashSpeed * dt;
+      // a dash cancels the hit slide
+      this.knockVx = 0;
+      this.knockVy = 0;
     } else {
+      if (this.knockVx !== 0 || this.knockVy !== 0) {
+        this.x += this.knockVx * dt;
+        this.y += this.knockVy * dt;
+        const decay = Math.exp(-PLAYER_FEEL_RULES.hitKnockbackDecay * dt);
+        this.knockVx *= decay;
+        this.knockVy *= decay;
+        if (this.knockVx * this.knockVx + this.knockVy * this.knockVy < 100) {
+          this.knockVx = 0;
+          this.knockVy = 0;
+        }
+      }
       let vx = this.joyX;
       let vy = this.joyY;
       const joyMag = Math.hypot(vx, vy);
@@ -309,14 +374,19 @@ export class PlayerController {
     this.x = Math.max(margin, Math.min(arenaWidth - margin, this.x));
     this.y = Math.max(margin, Math.min(arenaHeight - margin, this.y));
 
-    // Facing (attacks go where the swordsman faces; there is no auto-aim at enemies):
+    // Facing (attacks go where the swordsman faces):
     // 1. PC: holding the left mouse button aims at the cursor
-    // 2. Otherwise face the movement direction (joystick or WASD)
-    // 3. PC: a freshly moved cursor aims at it; standing still keeps the last facing
+    // 2. 자동베기 에임 보정 lock (only set when no enemy is in the cone but one is within ±60°)
+    // 3. Otherwise face the movement direction (joystick or WASD)
+    // 4. PC: a freshly moved cursor aims at it; standing still keeps the last facing
+    if (this.aimAssistRemaining > 0) this.aimAssistRemaining = Math.max(0, this.aimAssistRemaining - dt);
     if (this.isMouseDown && this.hasMouseMoved) {
+      this.aimAssistRemaining = 0;
       const worldMouseX = this.mouseScreenX - cameraOffsetX;
       const worldMouseY = this.mouseScreenY - cameraOffsetY;
       this.facingAngle = Math.atan2(worldMouseY - this.y, worldMouseX - this.x);
+    } else if (this.aimAssistRemaining > 0) {
+      this.facingAngle = this.aimAssistAngle;
     } else if (this.moveDirX !== 0 || this.moveDirY !== 0) {
       this.facingAngle = Math.atan2(this.moveDirY, this.moveDirX);
     } else if (this.mouseAimDirty && this.hasMouseMoved) {
@@ -334,16 +404,26 @@ export class PlayerController {
   public triggerParrySuccess(reflectedCount = 0): boolean {
     if (this.justDodgeWindowRemaining <= 0) return false;
     this.justDodgeWindowRemaining = 0;
-    this.invulnerableRemaining = 0.58;
-    this.qi = Math.min(this.maxQi, this.qi + 30);
-    this.dashCooldownRemaining = 0;
+    this.invulnerableRemaining = Math.max(this.invulnerableRemaining, PARRY_TIMING_RULES.parryInvulnSec);
+    // Goes through addQi so a parry can't refill the gauge while Overdrive is running.
+    this.addQi(PARRY_TIMING_RULES.parryQiGain);
+    // Parry shortens the dash cooldown instead of zeroing it, so parry → dash → parry can't loop forever.
+    this.dashCooldownRemaining = Math.min(this.dashCooldownRemaining, PARRY_TIMING_RULES.parryDashCooldownSec);
     this.pendingCounterSlash = true;
     this.lastParryReflectedCount = reflectedCount;
-    this.mindEyeRemaining = 2.6;
+    this.mindEyeRemaining = PARRY_TIMING_RULES.mindEyeSec;
+    // Late parry (늦은 패링 유예): the hit that just landed is given back
+    if (this.lateParryRemaining > 0) {
+      this.hp = Math.min(this.maxHp, this.hp + this.lateParryRefund);
+      this.lateParryRemaining = 0;
+      this.lateParryRefund = 0;
+      this.hitInvulnRemaining = 0;
+    }
     return true;
   }
 
-  public receiveAttack(damage: number): 'JUST_DODGE' | 'INVULNERABLE' | 'HIT' {
+  /** `srcX/srcY`: where the blow came from (NaN = no knockback, e.g. a lingering pool tick). */
+  public receiveAttack(damage: number, srcX = NaN, srcY = NaN): 'JUST_DODGE' | 'INVULNERABLE' | 'HIT' {
     if (this.triggerParrySuccess(0)) {
       return 'JUST_DODGE';
     }
@@ -357,9 +437,31 @@ export class PlayerController {
       taken = Math.max(1, Math.round(taken * (1 - this.orthodoxShieldReduction)));
       this.orthodoxShieldRemaining = 0;
     }
+    const before = this.hp;
     this.hp = Math.max(0, this.hp - taken);
-    this.invulnerableRemaining = 0.35;
+    this.invulnerableRemaining = PLAYER_FEEL_RULES.hitInvulnSec;
+    this.hitInvulnRemaining = PLAYER_FEEL_RULES.hitInvulnSec;
     this.hitThisFrame = true;
+    if (srcX === srcX && srcY === srcY) {
+      // 피격 넉백: shoved away from the source (straight back from the facing if it overlaps the hero)
+      let kx = this.x - srcX;
+      let ky = this.y - srcY;
+      const len = Math.sqrt(kx * kx + ky * ky);
+      if (len < 1) {
+        kx = -Math.cos(this.facingAngle);
+        ky = -Math.sin(this.facingAngle);
+      } else {
+        kx /= len;
+        ky /= len;
+      }
+      this.knockVx = kx * PLAYER_FEEL_RULES.hitKnockback;
+      this.knockVy = ky * PLAYER_FEEL_RULES.hitKnockback;
+    }
+    // Survived hit: a dash in the next 0.07s still counts as the parry (touch-latency grace)
+    if (this.hp > 0) {
+      this.lateParryRemaining = PLAYER_FEEL_RULES.lateParryGraceSec;
+      this.lateParryRefund = before - this.hp;
+    }
     return 'HIT';
   }
 }

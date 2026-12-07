@@ -81,9 +81,42 @@ export type MartialFxKind =
  * 경공(대시) 재사용 대기시간.
  * 실제 쿨타임 = max(minCooldown, baseCooldown × (1 − 누적 쿨감)). 쿨감은 심법 증강(허공답보)으로 쌓입니다.
  */
+/** Input forgiveness & hit feedback for the hero (mobile touch latency friendly). */
+export const PLAYER_FEEL_RULES = {
+  /** A dash pressed while on cooldown is kept this long and fires as soon as the cooldown ends. */
+  dashBufferSec: 0.15,
+  /** A left click shorter than the remaining weapon cooldown is kept this long. */
+  attackBufferSec: 0.2,
+  /** Dash pressed this soon *after* being hit still counts as a parry and refunds that hit. */
+  lateParryGraceSec: 0.07,
+  /** I-frames after taking a hit, and the blink interval shown during them. */
+  hitInvulnSec: 0.5,
+  hitBlinkIntervalSec: 0.06,
+  /** Taking a hit shoves the hero away from the source (px/s, exponential decay per second ≈ 20px slide). */
+  hitKnockback: 280,
+  hitKnockbackDecay: 14,
+  /**
+   * 자동베기 에임 보정: with no enemy inside the weapon cone, the nearest enemy within ±60° of the facing
+   * pulls the swing toward it, and the hero keeps that aim for `aimAssistHoldSec` so the 3-hit combo lands.
+   */
+  aimAssistHalfAngle: Math.PI / 3,
+  aimAssistHoldSec: 0.35,
+} as const;
+
+/** navigator.vibrate patterns (ms). Muted along with sound; ignored where the Vibration API is missing (iOS). */
+export const HAPTIC_PATTERNS = {
+  parry: 25,
+  hit: 40,
+  armorBreak: [15, 30, 35] as number[],
+  bossPhase2: 80,
+};
+
 export const LIGHTFOOT_DASH = {
   baseCooldown: 1.0,
-  minCooldown: 0.2,
+  /** Floor above the dash i-frame (0.24s) + parry window so dash spam can never chain into permanent invulnerability. */
+  minCooldown: 0.45,
+  /** Total cooldown reduction cap from all sources (1.0 × (1 − 0.55) = 0.45s). */
+  maxReduction: 0.55,
 };
 
 /** Crowd control, vampirism & critical hits (data-driven so balance passes stay in one place). */
@@ -98,7 +131,41 @@ export const COMBAT_RULES = {
   statusDuration: 4.5,
   /** Internal cooldown (s) between vampirism on-kill heals so crowd kills cannot grant invincibility. */
   vampirismCooldown: 0.3,
+  /**
+   * 화풍연환 lock (s): every enemy caught in a blast can't detonate or be blasted again for this long.
+   * Without it each blast re-burned its neighbours and the next wind tick blew all of them up (damage ∝ n²).
+   */
+  synergyLockSec: 0.6,
+  /**
+   * 내상(BURN) DoT per tick = round(flat × 공격력 배율 + maxHpRatio × 적 최대 체력). Bosses take the flat part only.
+   * Was a fixed 14 per 0.5s: 31% of a chapter-1 thug's HP per second, 2.9% by chapter 11.
+   */
+  burnTickSec: 0.5,
+  burnTickFlat: 6,
+  burnTickMaxHpRatio: 0.01,
 };
+
+/**
+ * 혈마강시진 passive: on-kill corpse blast, indexed by star (index 0 unused).
+ * Internal cooldown keeps a dense crowd from chaining blasts every frame (★3 crowd DPS was ~550, top of the table).
+ * 혈화연옥 (inside a 화염독장 pool) still procs at 100% with 1.6× radius, but shares the internal cooldown.
+ */
+export const CORPSE_NOVA_PASSIVE = {
+  procChance: [0, 0.2, 0.25, 0.4],
+  damageMult: [0, 0.6, 0.85, 1.2],
+  radius: [0, 105, 122, 150],
+  inPoolRadiusMult: 1.6,
+  internalCooldownSec: 0.25,
+} as const;
+
+/** Fusion & finisher-linked tuning (자전매화뇌 · 매화검법). */
+export const FUSION_TUNING = {
+  /** 이십사수매화검법 finisher bloom damage multiplier (was always the 1.25× Harmony bonus). */
+  plumFinisherDamageMult: 1.0,
+  /** 자전매화뇌: purple bolts per bloom and their share of the bloom damage (was 2 × 0.85). */
+  plumThunderBolts: 1,
+  plumThunderDamageMult: 0.5,
+} as const;
 
 /** Data-driven tuning constants for the 3 Primary Weapon passive personalities (패키지 A). */
 export const WEAPON_PASSIVE_RULES = {
@@ -143,6 +210,12 @@ export const PARRY_TIMING_RULES = {
   parryCounterRadius: 155,
   parryCounterPostureStunSec: 1.1,
   parryHitStop: 0.075,
+  /** Hero i-frames, Qi gain and Mind Eye (심안) duration granted by a successful parry. */
+  parryInvulnSec: 0.58,
+  parryQiGain: 30,
+  mindEyeSec: 2.6,
+  /** After a parry the dash cooldown drops to at most this (was a full reset → parry/dash infinite loop). */
+  parryDashCooldownSec: 0.35,
   /** Brief breath (s) between Parry deflect and automatic 파갑 일섬 so both beats read clearly. */
   parryToArmorBreakGapSec: 0.22,
   /** Pure primary-weapon 파갑 일섬 reach & guaranteed crit multipliers. */
@@ -155,9 +228,15 @@ export const PARRY_TIMING_RULES = {
   /** Harmony Art (주무기 3타 마무리 / 파갑 일섬 적중 후 1.4초 이내 자연 시전 무공) damage multiplier. */
   harmonyAuxDamageMult: 1.25,
   harmonyWindowSec: 1.4,
+  /** A 3rd-hit finisher opens the Harmony window at most once per this many seconds (fast weapons hit it every swing). */
+  harmonyFinisherMinGapSec: 2.0,
   /** Cooldown refunds (s) on all equipped auxiliary skills for active timing play. */
   parryCooldownRefundSec: 1.5,
-  finisherCooldownRefundSec: 0.75,
+  /**
+   * 3rd-hit finisher refund = this × the weapon's base cooldown (도 0.75s · 창 0.5s · 권 0.26s), so every weapon
+   * gets the same aux cooldown speed-up (was a flat 0.75s: 권 ×2.07 vs 도 ×1.375).
+   */
+  finisherCooldownRefundRatio: 0.375,
   armorBreakCooldownRefundSec: 1.4,
 };
 
@@ -361,10 +440,15 @@ export const HIT_FEEL_RULES = {
   knockbackDecay: 12,
   /** Slide speed for hits without their own knockback (보조 무공·검강·반격): ≈ 11 px total. */
   defaultKnockback: 130,
-  /** Bosses slide this fraction and are never staggered (they only flash). */
-  bossKnockbackScale: 0,
+  /** Bosses slide this fraction (a slight nudge that sells the hit) and are never staggered. */
+  bossKnockbackScale: 0.15,
   /** Crit swings freeze at least this long. */
   critHitStop: 0.045,
+  /** 파갑 일섬 freeze: the decisive 2nd beat gets the longest stop of any primary hit. */
+  armorBreakHitStop: 0.12,
+  /** With this many enemies on screen, ordinary primary hit-stops are scaled down so a mob fight doesn't stutter. */
+  crowdHitStopEnemyCount: 20,
+  crowdHitStopScale: 0.5,
   /** Just Dodge counter wave: freeze, knockback, stagger. */
   counterHitStop: 0.04,
   counterKnockback: 520,
@@ -492,7 +576,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     behavior: 'FINISHER_BURST',
     description: '주무기 마무리 일격(3타)이 적중하면 그 자리에서 매화 검기가 흩날리며 폭발해 내상을 남깁니다.',
     evolutionDesc: '★3 초식 진화: 만개한 매화나무 환영과 함께 꽃보라가 두 번 연쇄 폭발합니다.',
-    cooldown: 1.8,
+    cooldown: 2.4,
     damage: 31,
     range: 130,
     projectileSpeed: 0,
@@ -513,7 +597,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     element: 'WIND',
     behavior: 'MOVE_LINE',
     description: '이동하는 방향으로 공간을 가르는 수묵 섬광을 날려 일직선의 적을 꿰뚫어 벱니다.',
-    evolutionDesc: '★3 초식 진화: 앞뒤 좌우로 십자(十) 참격이 뻗어 모든 적을 관통합니다 (뒤·옆 섬광은 절반 위력).',
+    evolutionDesc: '★3 초식 진화: 전방 쌍섬(2줄)과 함께 앞뒤 좌우로 십자(十) 참격이 뻗어 모든 적을 관통합니다 (뒤·옆 섬광은 절반 위력).',
     cooldown: 4.2,
     damage: 33,
     range: 520,
@@ -537,7 +621,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     description: '태극 검기가 몸 주위를 휘돌며 다가오는 적을 베고 밀어냅니다.',
     evolutionDesc: '★3 초식 진화: 회전 반경이 넓어지고 기류막이 적의 투사체를 튕겨 냅니다.',
     cooldown: 3.2,
-    damage: 6,
+    damage: 12,
     range: 120,
     projectileSpeed: 0,
     count: 1,
@@ -580,7 +664,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     behavior: 'REACTIVE_NOVA',
     description: '적이 바짝 붙거나 피격당하면 얼음 방패와 서리 파동이 터져 나가 주변을 결빙시킵니다.',
     evolutionDesc: '★3 초식 진화: 발밑에 현무 결빙진이 깔려 적을 속박하고, 3초간 받는 피해가 40% 줄어듭니다.',
-    cooldown: 6.8,
+    cooldown: 5.2,
     damage: 54,
     range: 150,
     projectileSpeed: 0,
@@ -668,8 +752,8 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     behavior: 'CHAIN_PULL',
     description: '가까운 적에게 자줏빛 철쇄를 던져 결빙과 함께 1.2초 속박하고 주변 적을 끌어당깁니다.',
     evolutionDesc: '★3 초식 진화: 철쇄 3줄기를 동시 투척해 1.8초간 속박하고 결빙 범위를 넓힙니다.',
-    cooldown: 5.4,
-    damage: 42,
+    cooldown: 4.4,
+    damage: 60,
     range: 320,
     projectileSpeed: 0,
     count: 1,
@@ -710,8 +794,8 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     faction: 'BLOOD_SECT',
     element: 'BURN',
     behavior: 'CORPSE_SEAL',
-    description: '적 무리에 붉은 혈인을 새겨 폭발시키며, 적 처치 시에도 40% 확률로 시체가 화염 폭발합니다.',
-    evolutionDesc: '★3 초식 진화: 폭발 반경 +40% 및 시체 폭발 발동 확률이 75%로 대폭 상승합니다.',
+    description: '적 무리에 붉은 혈인을 새겨 폭발시키며, 적 처치 시에도 20%(★2 25%) 확률로 시체가 화염 폭발합니다.',
+    evolutionDesc: '★3 초식 진화: 폭발 반경 +40% 및 시체 폭발 발동 확률이 40%로 상승합니다.',
     cooldown: 4.4,
     damage: 48,
     range: 340,
@@ -772,7 +856,7 @@ export const SYNERGY_RULES: SynergyRule[] = [
     hanja: '火風連環',
     statusTrigger: 'BURN',
     incomingTrigger: 'WIND',
-    bonusMultiplier: 2.1,
+    bonusMultiplier: 1.6,
     aoeRadius: 150,
     color: 0xd94814,
     description: 'BURN + WIND: 반경 150px 화염 폭발 피해 및 범위 내 모든 적에게 내상(內傷) 전이!',
@@ -873,7 +957,7 @@ export const SECT_FUSIONS: readonly SectFusionDef[] = [
     skillB: 'lightning_step',
     minStar: 2,
     color: '#7b4b94',
-    description: '이십사수매화검법 폭발 시 범위 내 적들에게 자색 낙뢰가 연쇄 기폭되어 뇌화폭렬을 자동 유도합니다.',
+    description: '이십사수매화검법 폭발 시 범위 내 가장 가까운 적에게 자색 낙뢰가 기폭되어 뇌화폭렬을 자동 유도합니다.',
   },
   {
     id: 'venom_swords',

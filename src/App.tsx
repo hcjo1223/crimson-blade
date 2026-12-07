@@ -4,7 +4,7 @@ import { GameLoop } from '@/core/GameLoop';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
 import { TextureFactory } from '@/core/TextureFactory';
 import { PlayerController } from '@/systems/PlayerController';
-import { EnemyAI } from '@/systems/EnemyAI';
+import { EnemyAI, EnemyInstance } from '@/systems/EnemyAI';
 import {
   HitVisualEvent,
   EffectVisualEvent,
@@ -24,6 +24,8 @@ import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
 import {
   AUXILIARY_SKILLS,
   COMBAT_RULES,
+  PLAYER_FEEL_RULES,
+  HAPTIC_PATTERNS,
   DEFAULT_PRIMARY_WEAPON,
   PARRY_TIMING_RULES,
   PRIMARY_WEAPONS,
@@ -31,9 +33,11 @@ import {
 import type { ElementType, MartialFxKind } from '@/data/martialArts';
 import { BOSS_CUTIN_META } from '@/data/enemies';
 import { getFactionBondTier, getWaveHanjiTheme, HanjiThemeId } from '@/data/factions';
+import { WAVE_CLEAR_COINS } from '@/data/waves';
 import { BossAnimator } from '@/effects/BossAnimator';
 import { EnemyAnimator } from '@/effects/EnemyAnimator';
 import { SoundSynth } from '@/effects/SoundSynth';
+import { Haptics } from '@/effects/Haptics';
 import { resolveFinalBossForRun, useGameStore } from '@/store/useGameStore';
 import { CombatHUD } from '@/ui/CombatHUD';
 import { TavernOverlay } from '@/ui/TavernOverlay';
@@ -68,7 +72,7 @@ export const App: React.FC = () => {
 
     const player = playerRef.current;
     const enemyAI = new EnemyAI(256);
-    const grid = new SpatialHashGrid(ARENA_WIDTH, ARENA_HEIGHT, 120, 32, 256);
+    const grid = new SpatialHashGrid(ARENA_WIDTH, ARENA_HEIGHT, 120, 64, 256);
     const weaponSystem = new WeaponSystem();
     const waveSpawner = new WaveSpawner();
     const arenaGimmicks = new ArenaGimmickSystem();
@@ -88,15 +92,46 @@ export const App: React.FC = () => {
     let hudSyncCounter = 0;
     let lastSyncedParryHint = false;
     let synergyBannerTimeout: number | null = null;
+    /**
+     * Banner priority (one banner slot is shared): a banner never replaces a higher-priority one that is
+     * still showing, so a routine 파갑 일섬 / 오행상생 call-out can't wipe an ambush or phase-2 warning.
+     * 3 = 경고 (난입·혼전·보스 강림·2페이즈), 2 = 전장 사건 (기믹), 1 = 전투 연출 (파갑·상생·심법 개방).
+     */
+    let bannerPriority = 0;
+    /** 파갑 일섬 banner is a tutorial cue: shown once per run. */
+    let armorBreakBannerShown = false;
+    const showBanner = (text: string, priority: number, durationMs: number, playSound: boolean) => {
+      if (priority < bannerPriority) return;
+      if (playSound) SoundSynth.playSynergy();
+      bannerPriority = priority;
+      useGameStore.getState().triggerSynergyBanner(text);
+      if (synergyBannerTimeout !== null) window.clearTimeout(synergyBannerTimeout);
+      synergyBannerTimeout = window.setTimeout(() => {
+        bannerPriority = 0;
+        synergyBannerTimeout = null;
+        useGameStore.getState().triggerSynergyBanner('');
+      }, durationMs);
+    };
+    /** Warnings from the wave spawner (ambush / 혼전의 밤) and boss arrivals. Hoisted: no per-frame closure. */
+    const showWaveEventBanner = (text: string) => showBanner(text, 3, 2600, true);
     let bossPhase2Timeout: number | null = null;
     let impactFlashTimeout: number | null = null;
     const effectiveStats = { ...useGameStore.getState().stats };
     let cameraShakeTime = 0;
+    let cameraShakeTotal = 0;
     let cameraShakeIntensity = 0;
 
+    /**
+     * Shakes decay linearly to zero over their duration. A new shake keeps whichever is stronger *right now*
+     * (the old shake's decayed amplitude or the new one), so a big hit never leaves every later shake stuck at its size.
+     */
     const triggerCameraShake = (duration: number, intensity: number) => {
+      const currentAmp = cameraShakeTime > 0 && cameraShakeTotal > 0
+        ? cameraShakeIntensity * (cameraShakeTime / cameraShakeTotal)
+        : 0;
+      cameraShakeIntensity = Math.max(currentAmp, intensity);
       cameraShakeTime = Math.max(cameraShakeTime, duration);
-      cameraShakeIntensity = Math.max(cameraShakeIntensity, intensity);
+      cameraShakeTotal = cameraShakeTime;
     };
 
     const initPixi = async () => {
@@ -227,11 +262,269 @@ export const App: React.FC = () => {
       /** Zero-GC internal cooldown (s) between vampirism on-kill heals. */
       let vampCooldown = 0;
 
+      // ── Per-frame state the hoisted callbacks read (Zero-GC: no closures are created inside onUpdate) ──
+      let store = useGameStore.getState();
+      let weaponDef = PRIMARY_WEAPONS[store.primaryWeaponId] || PRIMARY_WEAPONS[DEFAULT_PRIMARY_WEAPON];
+      let coinsEarned = 0;
+      let killsEarned = 0;
+
+      const handleDashStarted = () => {
+        SoundSynth.playDash();
+        swordsmanAnimator.triggerDash(player.facingAngle);
+        inkPool.spawnBurst(
+          player.x,
+          player.y,
+          0x1a1817,
+          10,
+          player.facingAngle + Math.PI,
+          0.9,
+          70,
+          210,
+          false
+        );
+      };
+
+      const handleOverdriveStarted = () => {
+        const style = resolveOverdriveStyle(store.primaryWeaponId);
+        const theme = OVERDRIVE_THEMES[style];
+        SoundSynth.playOverdrive(store.primaryWeaponId);
+        swordsmanAnimator.triggerSkillCast();
+        gameLoop?.triggerHitStop(0.085);
+        triggerCameraShake(0.3, 9);
+        showImpactFlash('overdrive', style, theme.sealHanja);
+        overdriveFx.spawnActivation(store.primaryWeaponId, player.x, player.y);
+        inkPool.spawnBurst(player.x, player.y, theme.primaryColor, 28, 0, Math.PI * 2, 130, 400, false);
+        inkPool.spawnBurst(player.x, player.y, theme.accentColor, 16, 0, Math.PI * 2, 110, 340, false);
+        showBanner(theme.banner, 1, 2600, true);
+      };
+
+      const handleEnemyKilled = (enemy: { def: { coinDrop: number }; bonusCoins?: number }) => {
+        coinsEarned += enemy.def.coinDrop + (enemy.bonusCoins ?? 0);
+        killsEarned += 1;
+        if (player.hp > 0 && store.stats.vampirism > 0 && !store.stats.vampirismBlocked && vampCooldown <= 0) {
+          player.hp = Math.min(player.maxHp, player.hp + store.stats.vampirism);
+          vampCooldown = COMBAT_RULES.vampirismCooldown;
+        }
+      };
+
+      const gimmickCbs: GimmickTriggerCallbacks = {
+        onKegExplode: (kx, ky, kr) => {
+          SoundSynth.playSynergy();
+          gameLoop?.triggerHitStop(0.05);
+          triggerCameraShake(0.26, 9);
+          arenaGimmickFx.spawnKegExplosion(kx, ky, kr);
+          inkPool.spawnBurst(kx, ky, 0xd94814, 28, 0, Math.PI * 2, 140, 410, true);
+          inkPool.spawnBurst(kx, ky, 0x1a1817, 18, 0, Math.PI * 2, 90, 280, true);
+        },
+        onGoldArrayActivated: (gx, gy) => {
+          SoundSynth.playJustDodge();
+          triggerCameraShake(0.14, 4);
+          arenaGimmickFx.spawnGoldArrayBurst(gx, gy);
+          inkPool.spawnBurst(gx, gy, 0xffca3a, 28, 0, Math.PI * 2, 110, 360, false);
+          showBanner('【 금빛 진법석 】 6초간 공격속도 +25% · 진기 +25 회복!', 2, 2600, true);
+        },
+        onCartDestroyed: (cx, cy, bonusCoins, healHp) => {
+          coinsEarned += bonusCoins;
+          SoundSynth.playCoin();
+          gameLoop?.triggerHitStop(0.04);
+          triggerCameraShake(0.2, 7);
+          arenaGimmickFx.spawnCartShatter(cx, cy);
+          inkPool.spawnBurst(cx, cy, 0xb983ff, 22, 0, Math.PI * 2, 100, 320, false);
+          inkPool.spawnBurst(cx, cy, 0xffca3a, 18, 0, Math.PI * 2, 110, 340, false);
+          showBanner(`【 황실 군수 수레 탈취 】 엽전 +${bonusCoins}냥 · 혈기 +${healHp}!`, 2, 2600, true);
+        },
+        onEnemyKilled: handleEnemyKilled,
+      };
+
+      const handleSlashVisual = (ev: SlashVisualEvent) => {
+        if (ev.kind === 'PRIMARY' || ev.kind === 'ARMOR_BREAK') {
+          arenaGimmicks.onPrimarySlash(
+            ev.x,
+            ev.y,
+            ev.angle,
+            ev.radius,
+            ev.arcAngle,
+            Math.round(weaponDef.damage * store.stats.attackMultiplier),
+            player,
+            enemyAI,
+            grid,
+            store.stats.attackMultiplier,
+            gimmickCbs
+          );
+        }
+        if (ev.kind === 'COUNTER') {
+          // Weapon-specific Sumi-e Dry-Brush Parry VFX (검 X자 / 권 금강 파열 / 창 360° 회전+관통)
+          swordsmanAnimator.triggerSlash(ev.angle, 2);
+          overdriveFx.spawnParryCounter(ev.weaponId, ev.x, ev.y, ev.angle);
+          return;
+        }
+        if (ev.kind === 'AURA') {
+          // Overdrive 0.095s Infinite Omni-Directional Weapon Flurry (수묵 붓터치 + 픽셀 평타 난무!)
+          overdriveFx.spawnFlurryStrike(ev.weaponId, ev.x, ev.y, ev.angle, ev.radius, ev.comboStep);
+          martialFx.spawnSlash('PRIMARY', ev.weaponId, ev.x, ev.y, ev.angle, ev.radius * 0.92, ev.comboStep);
+          return;
+        }
+        if (ev.kind === 'ARMOR_BREAK') {
+          SoundSynth.playFinisher();
+          Haptics.pulse(HAPTIC_PATTERNS.armorBreak);
+          swordsmanAnimator.triggerSlash(ev.angle, 2);
+          // Bold sumi-ink + crimson brush stroke + weapon-specific dry-brush finisher for 파갑 일섬 (破甲一閃)
+          overdriveFx.spawnFlurryStrike(ev.weaponId, ev.x, ev.y, ev.angle, ev.radius * 1.15, 2);
+          swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius * 1.06, ev.arcAngle, 0x1a1817, ev.duration);
+          swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius * 0.94, ev.arcAngle, 0xd91c12, ev.duration * 0.92);
+          inkPool.spawnBurst(ev.x, ev.y, 0xd91c12, 16, ev.angle, ev.arcAngle * 0.7, 150, 420, true);
+          useGameStore.getState().incrementArmorBreak();
+          if (!armorBreakBannerShown) {
+            armorBreakBannerShown = true;
+            showBanner('【 파갑 일섬 (破甲一閃) 】 방패 관통 확정 치명타!', 1, 2600, true);
+          }
+          return;
+        }
+        SoundSynth.playSlash();
+        if (ev.arcAngle >= Math.PI * 1.95) {
+          swordsmanAnimator.triggerSkillCast();
+        } else {
+          swordsmanAnimator.triggerSlash(ev.angle, ev.kind === 'PRIMARY' ? ev.comboStep : -1);
+        }
+        // weapon swings and the counter are pixelfx arcs; the overdrive aura keeps its brush trail
+        if (!martialFx.spawnSlash(ev.kind, ev.weaponId, ev.x, ev.y, ev.angle, ev.radius, ev.comboStep)) {
+          swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius, ev.arcAngle, ev.color, ev.duration);
+        }
+      };
+
+      const handleEffectVisual = (ev: EffectVisualEvent) => {
+        martialFx.spawnEffect(ev.kind, ev.x, ev.y, ev.x2, ev.y2, ev.radius);
+      };
+
+      const handleSkillCast = (ev: SkillCastVisualEvent) => {
+        if (ev.isBurst && !ev.isEcho) {
+          SoundSynth.playSlash();
+          swordsmanAnimator.triggerSkillCast();
+        }
+        martialFx.spawnCast(
+          ev.fx,
+          ev.x,
+          ev.y,
+          ev.angle,
+          ev.radius,
+          ev.star,
+          ev.color,
+          ev.accentColor,
+          ev.duration,
+          ev.isEcho
+        );
+      };
+
+      const handleHitVisual = (ev: HitVisualEvent) => {
+        if (ev.isFinisher) {
+          SoundSynth.playFinisher();
+        } else {
+          SoundSynth.playHit(ev.isCrit);
+        }
+        martialFx.spawnHit(ev.x, ev.y, ev.angle, ev.element, ev.isCrit || ev.isFinisher, ev.fx);
+        inkPool.spawnBurst(ev.x, ev.y, 0xb81d13, 6, ev.angle, Math.PI * 0.55, 80, 260, true);
+        inkPool.spawnBurst(ev.x, ev.y, 0x1a1817, 4, ev.angle, Math.PI * 0.7, 60, 200, true);
+        if (ev.isFinisher) {
+          // 마무리 일격: a long blood spray along the push direction
+          inkPool.spawnBurst(ev.x, ev.y, 0xb81d13, 10, ev.angle, Math.PI * 0.35, 180, 420, true);
+        }
+        if (ev.isKill) {
+          inkPool.spawnBurst(ev.x, ev.y, 0xb81d13, 14, ev.angle, Math.PI, 100, 340, true);
+        }
+      };
+
+      const handleHeavyHitStop = (duration: number, shakeDuration: number, shakeIntensity: number) => {
+        gameLoop?.triggerHitStop(duration);
+        if (shakeDuration > 0) triggerCameraShake(shakeDuration, shakeIntensity);
+      };
+
+      const handleSynergyTriggered = (ev: SynergyBurstEvent) => {
+        SoundSynth.playSynergy();
+        swordsmanAnimator.triggerSkillCast();
+        triggerCameraShake(0.18, 7);
+        inkPool.spawnBurst(
+          ev.x,
+          ev.y,
+          ev.rule.color,
+          22,
+          ev.angle,
+          Math.PI * 2,
+          120,
+          380,
+          true
+        );
+        martialFx.spawnSynergy(
+          ev.rule.id,
+          ev.x,
+          ev.y,
+          ev.angle,
+          ev.rule.aoeRadius,
+          ev.rule.color
+        );
+
+        showBanner(`【 오행상생 】 ${ev.rule.hanja} (${ev.rule.name}) 폭발!`, 1, 1200, false);
+      };
+
+      const handleJustDodge = (reflectedCount: number) => {
+        const style = resolveOverdriveStyle(store.primaryWeaponId);
+        SoundSynth.playParryClang(reflectedCount);
+        Haptics.pulse(HAPTIC_PATTERNS.parry);
+        swordsmanAnimator.triggerSlash(player.facingAngle);
+        gameLoop?.triggerHitStop(PARRY_TIMING_RULES.parryHitStop);
+        triggerCameraShake(0.22, 9);
+        showImpactFlash('parry', style, '破招');
+        useGameStore
+          .getState()
+          .triggerJustDodgeBanner(
+            reflectedCount > 0
+              ? `破招反擊 · 탄막 반사 ×${reflectedCount}! 심안 개방 (+30% 진기)`
+              : '破招反擊 · 패링 성공! 심안 개방 (+30% 진기)'
+          );
+        inkPool.spawnBurst(player.x, player.y, 0xffca3a, 24, 0, Math.PI * 2, 140, 380, false);
+        inkPool.spawnBurst(player.x, player.y, 0xd91c12, 12, 0, Math.PI * 2, 110, 300, false);
+      };
+
+      const handlePlayerHit = () => {
+        SoundSynth.playHit(false);
+        Haptics.pulse(HAPTIC_PATTERNS.hit);
+        swordsmanAnimator.triggerHurt();
+        gameLoop?.triggerHitStop(0.04);
+        triggerCameraShake(0.2, 8);
+        useGameStore.getState().markWaveDamaged();
+        inkPool.spawnBurst(player.x, player.y, 0xb81d13, 14, 0, Math.PI * 2, 90, 250, true);
+      };
+
+      const handleBomberExplode = (bx: number, by: number, bradius: number) => {
+        SoundSynth.playSynergy();
+        triggerCameraShake(0.2, 7);
+        swordTrail.spawnSlash(bx, by, 0, bradius, Math.PI * 2, 0xb81d13, 0.25);
+        inkPool.spawnBurst(bx, by, 0xb81d13, 24, 0, Math.PI * 2, 110, 350, true);
+      };
+
+      const handleBossPhase2 = (boss: EnemyInstance) => {
+        const meta = BOSS_CUTIN_META[boss.def.id];
+        const accentColor = meta?.accentColor ?? 0xb81d13;
+        const accentHex = meta?.accentHex ?? '#b81d13';
+        SoundSynth.playBossPhase2();
+        Haptics.pulse(HAPTIC_PATTERNS.bossPhase2);
+        gameLoop?.triggerHitStop(0.12);
+        triggerCameraShake(0.38, 11);
+        swordTrail.spawnSlash(boss.x, boss.y, 0, 210, Math.PI * 2, accentColor, 0.42);
+        inkPool.spawnBurst(boss.x, boss.y, accentColor, 36, 0, Math.PI * 2, 150, 460, true);
+        inkPool.spawnBurst(boss.x, boss.y, 0x1a1817, 22, 0, Math.PI * 2, 100, 320, true);
+        showWaveEventBanner(meta?.phase2Quote ?? `【 2페이즈 각성 】 ${boss.def.name}의 살기가 폭발합니다!`);
+        useGameStore.getState().setBossPhase2Accent(accentHex);
+        if (bossPhase2Timeout !== null) window.clearTimeout(bossPhase2Timeout);
+        bossPhase2Timeout = window.setTimeout(() => {
+          useGameStore.getState().setBossPhase2Accent(null);
+        }, 1800);
+      };
+
       const onUpdate = (dt: number) => {
-        const store = useGameStore.getState();
+        store = useGameStore.getState();
         // Repaint the hero when the primary weapon changes (no-op otherwise). Picking happens on the
         // title / tavern screens, so the one-off repaint never lands mid-fight.
-        const weaponDef = PRIMARY_WEAPONS[store.primaryWeaponId] || PRIMARY_WEAPONS[DEFAULT_PRIMARY_WEAPON];
+        weaponDef = PRIMARY_WEAPONS[store.primaryWeaponId] || PRIMARY_WEAPONS[DEFAULT_PRIMARY_WEAPON];
         swordsmanAnimator.setWeapon(weaponDef.heroStyle);
         if (store.phase !== 'COMBAT' || store.paused || store.bossCutinId !== null) {
           // Outside combat (tavern, title, result): force a full arena reload when combat resumes,
@@ -254,18 +547,8 @@ export const App: React.FC = () => {
 
         if (cameraShakeTime > 0) {
           cameraShakeTime = Math.max(0, cameraShakeTime - dt);
+          if (cameraShakeTime === 0) cameraShakeIntensity = 0;
         }
-
-        const showWaveEventBanner = (text: string) => {
-          SoundSynth.playSynergy();
-          useGameStore.getState().triggerSynergyBanner(text);
-          if (synergyBannerTimeout !== null) {
-            window.clearTimeout(synergyBannerTimeout);
-          }
-          synergyBannerTimeout = window.setTimeout(() => {
-            useGameStore.getState().triggerSynergyBanner('');
-          }, 2600);
-        };
 
         // Check if wave changed or game restarted
         if (store.currentWave !== lastLoadedWave) {
@@ -276,7 +559,11 @@ export const App: React.FC = () => {
           enemyAI.spawnHpMult = store.waveMods.enemyHpMult;
           enemyAI.statusDecayRate = 1 / Math.max(0.5, store.stats.statusDurationMultiplier);
           if (store.currentWave === 1 && store.kills === 0) {
+            // Fresh run: nothing from the previous run (Qi, cooldowns, guards, queued inputs) may carry over.
             inkPool.clearDecals();
+            player.resetRun();
+            weaponSystem.resetRun();
+            armorBreakBannerShown = false;
           }
           enemyAnimator.clearCorpses();
           bossAnimator.clear();
@@ -335,9 +622,10 @@ export const App: React.FC = () => {
 
         let shakeX = 0;
         let shakeY = 0;
-        if (cameraShakeTime > 0) {
-          shakeX = (Math.random() - 0.5) * 2 * cameraShakeIntensity;
-          shakeY = (Math.random() - 0.5) * 2 * cameraShakeIntensity;
+        if (cameraShakeTime > 0 && cameraShakeTotal > 0) {
+          const amp = cameraShakeIntensity * (cameraShakeTime / cameraShakeTotal);
+          shakeX = (Math.random() - 0.5) * 2 * amp;
+          shakeY = (Math.random() - 0.5) * 2 * amp;
         }
         cameraOffsetX = screenW * 0.5 - player.x * worldScale + shakeX;
         cameraOffsetY = screenH * 0.5 - player.y * worldScale + shakeY;
@@ -350,209 +638,12 @@ export const App: React.FC = () => {
           ARENA_HEIGHT,
           cameraOffsetX,
           cameraOffsetY,
-          () => {
-            SoundSynth.playDash();
-            swordsmanAnimator.triggerDash(player.facingAngle);
-            inkPool.spawnBurst(
-              player.x,
-              player.y,
-              0x1a1817,
-              10,
-              player.facingAngle + Math.PI,
-              0.9,
-              70,
-              210,
-              false
-            );
-          },
-          () => {
-            const style = resolveOverdriveStyle(store.primaryWeaponId);
-            const theme = OVERDRIVE_THEMES[style];
-            SoundSynth.playOverdrive(store.primaryWeaponId);
-            swordsmanAnimator.triggerSkillCast();
-            gameLoop?.triggerHitStop(0.085);
-            triggerCameraShake(0.3, 9);
-            showImpactFlash('overdrive', style, theme.sealHanja);
-            overdriveFx.spawnActivation(store.primaryWeaponId, player.x, player.y);
-            inkPool.spawnBurst(player.x, player.y, theme.primaryColor, 28, 0, Math.PI * 2, 130, 400, false);
-            inkPool.spawnBurst(player.x, player.y, theme.accentColor, 16, 0, Math.PI * 2, 110, 340, false);
-            showWaveEventBanner(theme.banner);
-          }
+          handleDashStarted,
+          handleOverdriveStarted
         );
 
-        let coinsEarned = 0;
-        let killsEarned = 0;
-
-        const handleEnemyKilled = (enemy: { def: { coinDrop: number }; bonusCoins?: number }) => {
-          coinsEarned += enemy.def.coinDrop + (enemy.bonusCoins ?? 0);
-          killsEarned += 1;
-          if (store.stats.vampirism > 0 && !store.stats.vampirismBlocked && vampCooldown <= 0) {
-            player.hp = Math.min(player.maxHp, player.hp + store.stats.vampirism);
-            vampCooldown = COMBAT_RULES.vampirismCooldown;
-          }
-        };
-
-        const gimmickCbs: GimmickTriggerCallbacks = {
-          onKegExplode: (kx, ky, kr) => {
-            SoundSynth.playSynergy();
-            gameLoop?.triggerHitStop(0.05);
-            triggerCameraShake(0.26, 9);
-            arenaGimmickFx.spawnKegExplosion(kx, ky, kr);
-            inkPool.spawnBurst(kx, ky, 0xd94814, 28, 0, Math.PI * 2, 140, 410, true);
-            inkPool.spawnBurst(kx, ky, 0x1a1817, 18, 0, Math.PI * 2, 90, 280, true);
-          },
-          onGoldArrayActivated: (gx, gy) => {
-            SoundSynth.playJustDodge();
-            triggerCameraShake(0.14, 4);
-            arenaGimmickFx.spawnGoldArrayBurst(gx, gy);
-            inkPool.spawnBurst(gx, gy, 0xffca3a, 28, 0, Math.PI * 2, 110, 360, false);
-            showWaveEventBanner('【 금빛 진법석 】 6초간 공격속도 +25% · 진기 +25 회복!');
-          },
-          onCartDestroyed: (cx, cy, bonusCoins, healHp) => {
-            coinsEarned += bonusCoins;
-            SoundSynth.playCoin();
-            gameLoop?.triggerHitStop(0.04);
-            triggerCameraShake(0.2, 7);
-            arenaGimmickFx.spawnCartShatter(cx, cy);
-            inkPool.spawnBurst(cx, cy, 0xb983ff, 22, 0, Math.PI * 2, 100, 320, false);
-            inkPool.spawnBurst(cx, cy, 0xffca3a, 18, 0, Math.PI * 2, 110, 340, false);
-            showWaveEventBanner(`【 황실 군수 수레 탈취 】 엽전 +${bonusCoins}냥 · 혈기 +${healHp}!`);
-          },
-          onEnemyKilled: handleEnemyKilled,
-        };
-
-        const handleSlashVisual = (ev: SlashVisualEvent) => {
-          if (ev.kind === 'PRIMARY' || ev.kind === 'ARMOR_BREAK') {
-            arenaGimmicks.onPrimarySlash(
-              ev.x,
-              ev.y,
-              ev.angle,
-              ev.radius,
-              ev.arcAngle,
-              Math.round(weaponDef.damage * store.stats.attackMultiplier),
-              player,
-              enemyAI,
-              grid,
-              store.stats.attackMultiplier,
-              gimmickCbs
-            );
-          }
-          if (ev.kind === 'COUNTER') {
-            // Weapon-specific Sumi-e Dry-Brush Parry VFX (검 X자 / 권 금강 파열 / 창 360° 회전+관통)
-            swordsmanAnimator.triggerSlash(ev.angle, 2);
-            overdriveFx.spawnParryCounter(ev.weaponId, ev.x, ev.y, ev.angle);
-            return;
-          }
-          if (ev.kind === 'AURA') {
-            // Overdrive 0.095s Infinite Omni-Directional Weapon Flurry (수묵 붓터치 + 픽셀 평타 난무!)
-            overdriveFx.spawnFlurryStrike(ev.weaponId, ev.x, ev.y, ev.angle, ev.radius, ev.comboStep);
-            martialFx.spawnSlash('PRIMARY', ev.weaponId, ev.x, ev.y, ev.angle, ev.radius * 0.92, ev.comboStep);
-            return;
-          }
-          if (ev.kind === 'ARMOR_BREAK') {
-            SoundSynth.playFinisher();
-            swordsmanAnimator.triggerSlash(ev.angle, 2);
-            // Bold sumi-ink + crimson brush stroke + weapon-specific dry-brush finisher for 파갑 일섬 (破甲一閃)
-            overdriveFx.spawnFlurryStrike(ev.weaponId, ev.x, ev.y, ev.angle, ev.radius * 1.15, 2);
-            swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius * 1.06, ev.arcAngle, 0x1a1817, ev.duration);
-            swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius * 0.94, ev.arcAngle, 0xd91c12, ev.duration * 0.92);
-            inkPool.spawnBurst(ev.x, ev.y, 0xd91c12, 16, ev.angle, ev.arcAngle * 0.7, 150, 420, true);
-            useGameStore.getState().incrementArmorBreak();
-            showWaveEventBanner('【 파갑 일섬 (破甲一閃) 】 방패 관통 확정 치명타!');
-            return;
-          }
-          SoundSynth.playSlash();
-          if (ev.arcAngle >= Math.PI * 1.95) {
-            swordsmanAnimator.triggerSkillCast();
-          } else {
-            swordsmanAnimator.triggerSlash(ev.angle, ev.kind === 'PRIMARY' ? ev.comboStep : -1);
-          }
-          // weapon swings and the counter are pixelfx arcs; the overdrive aura keeps its brush trail
-          if (!martialFx.spawnSlash(ev.kind, ev.weaponId, ev.x, ev.y, ev.angle, ev.radius, ev.comboStep)) {
-            swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius, ev.arcAngle, ev.color, ev.duration);
-          }
-        };
-
-        const handleEffectVisual = (ev: EffectVisualEvent) => {
-          martialFx.spawnEffect(ev.kind, ev.x, ev.y, ev.x2, ev.y2, ev.radius);
-        };
-
-        const handleSkillCast = (ev: SkillCastVisualEvent) => {
-          if (ev.isBurst && !ev.isEcho) {
-            SoundSynth.playSlash();
-            swordsmanAnimator.triggerSkillCast();
-          }
-          martialFx.spawnCast(
-            ev.fx,
-            ev.x,
-            ev.y,
-            ev.angle,
-            ev.radius,
-            ev.star,
-            ev.color,
-            ev.accentColor,
-            ev.duration,
-            ev.isEcho
-          );
-        };
-
-        const handleHitVisual = (ev: HitVisualEvent) => {
-          if (ev.isFinisher) {
-            SoundSynth.playFinisher();
-          } else {
-            SoundSynth.playHit(ev.isCrit);
-          }
-          martialFx.spawnHit(ev.x, ev.y, ev.angle, ev.element, ev.isCrit || ev.isFinisher, ev.fx);
-          inkPool.spawnBurst(ev.x, ev.y, 0xb81d13, 6, ev.angle, Math.PI * 0.55, 80, 260, true);
-          inkPool.spawnBurst(ev.x, ev.y, 0x1a1817, 4, ev.angle, Math.PI * 0.7, 60, 200, true);
-          if (ev.isFinisher) {
-            // 마무리 일격: a long blood spray along the push direction
-            inkPool.spawnBurst(ev.x, ev.y, 0xb81d13, 10, ev.angle, Math.PI * 0.35, 180, 420, true);
-          }
-          if (ev.isKill) {
-            inkPool.spawnBurst(ev.x, ev.y, 0xb81d13, 14, ev.angle, Math.PI, 100, 340, true);
-          }
-        };
-
-        const handleHeavyHitStop = (duration: number, shakeDuration: number, shakeIntensity: number) => {
-          gameLoop?.triggerHitStop(duration);
-          if (shakeDuration > 0) triggerCameraShake(shakeDuration, shakeIntensity);
-        };
-
-        const handleSynergyTriggered = (ev: SynergyBurstEvent) => {
-          SoundSynth.playSynergy();
-          swordsmanAnimator.triggerSkillCast();
-          triggerCameraShake(0.18, 7);
-          inkPool.spawnBurst(
-            ev.x,
-            ev.y,
-            ev.rule.color,
-            22,
-            ev.angle,
-            Math.PI * 2,
-            120,
-            380,
-            true
-          );
-          martialFx.spawnSynergy(
-            ev.rule.id,
-            ev.x,
-            ev.y,
-            ev.angle,
-            ev.rule.aoeRadius,
-            ev.rule.color
-          );
-
-          useGameStore
-            .getState()
-            .triggerSynergyBanner(`【 오행상생 】 ${ev.rule.hanja} (${ev.rule.name}) 폭발!`);
-          if (synergyBannerTimeout !== null) {
-            window.clearTimeout(synergyBannerTimeout);
-          }
-          synergyBannerTimeout = window.setTimeout(() => {
-            useGameStore.getState().triggerSynergyBanner('');
-          }, 1200);
-        };
+        coinsEarned = 0;
+        killsEarned = 0;
 
         // Zero-GC effective stats copy (applies 금빛 진법석 +25% attack speed buff cleanly)
         Object.assign(effectiveStats, store.stats);
@@ -594,55 +685,11 @@ export const App: React.FC = () => {
           dt,
           player,
           grid,
-          (reflectedCount) => {
-            const style = resolveOverdriveStyle(store.primaryWeaponId);
-            SoundSynth.playParryClang(reflectedCount);
-            swordsmanAnimator.triggerSlash(player.facingAngle);
-            gameLoop?.triggerHitStop(PARRY_TIMING_RULES.parryHitStop);
-            triggerCameraShake(0.22, 9);
-            showImpactFlash('parry', style, '破招');
-            useGameStore
-              .getState()
-              .triggerJustDodgeBanner(
-                reflectedCount > 0
-                  ? `破招反擊 · 탄막 반사 ×${reflectedCount}! 심안 개방 (+30% 진기)`
-                  : '破招反擊 · 패링 성공! 심안 개방 (+30% 진기)'
-              );
-            inkPool.spawnBurst(player.x, player.y, 0xffca3a, 24, 0, Math.PI * 2, 140, 380, false);
-            inkPool.spawnBurst(player.x, player.y, 0xd91c12, 12, 0, Math.PI * 2, 110, 300, false);
-          },
-          () => {
-            SoundSynth.playHit(false);
-            swordsmanAnimator.triggerHurt();
-            gameLoop?.triggerHitStop(0.04);
-            triggerCameraShake(0.2, 8);
-            useGameStore.getState().markWaveDamaged();
-            inkPool.spawnBurst(player.x, player.y, 0xb81d13, 14, 0, Math.PI * 2, 90, 250, true);
-          },
+          handleJustDodge,
+          handlePlayerHit,
           handleEnemyKilled,
-          (bx, by, bradius) => {
-            SoundSynth.playSynergy();
-            triggerCameraShake(0.2, 7);
-            swordTrail.spawnSlash(bx, by, 0, bradius, Math.PI * 2, 0xb81d13, 0.25);
-            inkPool.spawnBurst(bx, by, 0xb81d13, 24, 0, Math.PI * 2, 110, 350, true);
-          },
-          (boss) => {
-            const meta = BOSS_CUTIN_META[boss.def.id];
-            const accentColor = meta?.accentColor ?? 0xb81d13;
-            const accentHex = meta?.accentHex ?? '#b81d13';
-            SoundSynth.playBossPhase2();
-            gameLoop?.triggerHitStop(0.12);
-            triggerCameraShake(0.38, 11);
-            swordTrail.spawnSlash(boss.x, boss.y, 0, 210, Math.PI * 2, accentColor, 0.42);
-            inkPool.spawnBurst(boss.x, boss.y, accentColor, 36, 0, Math.PI * 2, 150, 460, true);
-            inkPool.spawnBurst(boss.x, boss.y, 0x1a1817, 22, 0, Math.PI * 2, 100, 320, true);
-            showWaveEventBanner(meta?.phase2Quote ?? `【 2페이즈 각성 】 ${boss.def.name}의 살기가 폭발합니다!`);
-            useGameStore.getState().setBossPhase2Accent(accentHex);
-            if (bossPhase2Timeout !== null) window.clearTimeout(bossPhase2Timeout);
-            bossPhase2Timeout = window.setTimeout(() => {
-              useGameStore.getState().setBossPhase2Accent(null);
-            }, 1800);
-          }
+          handleBomberExplode,
+          handleBossPhase2
         );
 
         // Update 2.5D Nameless Swordsman multi-frame animation
@@ -660,6 +707,12 @@ export const App: React.FC = () => {
           player.facingAngle
         );
         swordsmanAnimator.root.zIndex = player.y;
+        // 피격 무적 중 깜빡임 (PLAYER_FEEL_RULES.hitBlinkIntervalSec)
+        swordsmanAnimator.root.alpha =
+          player.hitInvulnRemaining > 0 &&
+          Math.floor(player.hitInvulnRemaining / PLAYER_FEEL_RULES.hitBlinkIntervalSec) % 2 === 0
+            ? 0.35
+            : 1;
         arenaGimmickFx.update(dt);
         overdriveFx.update(dt, store.primaryWeaponId, player.x, player.y, player.overdriveRemaining);
 
@@ -708,7 +761,7 @@ export const App: React.FC = () => {
             player.overdriveRemaining > 0,
             dashRatio,
             0,
-            store.coins + coinsEarned + 25,
+            store.coins + coinsEarned + WAVE_CLEAR_COINS,
             store.kills + killsEarned,
             null,
             0,
@@ -1023,6 +1076,43 @@ export const App: React.FC = () => {
           dynamicGfx.circle(player.x, player.y, 440);
           dynamicGfx.stroke({ width: 140, color: 0x133326, alpha: 0.34 });
         }
+
+        // 5. 잔당 소탕 방향 표시: once the chapter timer is up, point at the nearest straggler off screen
+        if (waveSpawner.timeRemaining <= 0 && enemyAI.activeCount > 0 && useGameStore.getState().phase === 'COMBAT') {
+          let bestD = Infinity;
+          let bestX = 0;
+          let bestY = 0;
+          for (let i = 0; i < enemyAI.maxEnemies; i++) {
+            const e = enemyAI.pool[i];
+            if (!e.active) continue;
+            const dx = e.x - player.x;
+            const dy = e.y - player.y;
+            const d = dx * dx + dy * dy;
+            if (d < bestD) {
+              bestD = d;
+              bestX = dx;
+              bestY = dy;
+            }
+          }
+          // Only when it is outside ~80% of the half screen (in world units)
+          const halfView = (Math.min(pixiApp.screen.width, pixiApp.screen.height) * 0.5 * 0.8) / worldScale;
+          if (bestD < Infinity && bestD > halfView * halfView) {
+            const d = Math.sqrt(bestD);
+            const ux = bestX / d;
+            const uy = bestY / d;
+            const pulse = 0.65 + 0.35 * Math.sin(nowSec * 7);
+            const tipX = player.x + ux * 118;
+            const tipY = player.y + uy * 118;
+            const baseX = player.x + ux * 92;
+            const baseY = player.y + uy * 92;
+            overlayGfx.moveTo(tipX, tipY);
+            overlayGfx.lineTo(baseX - uy * 13, baseY + ux * 13);
+            overlayGfx.lineTo(baseX + uy * 13, baseY - ux * 13);
+            overlayGfx.closePath();
+            overlayGfx.fill({ color: 0xd91c12, alpha: 0.9 * pulse });
+            overlayGfx.stroke({ width: 2, color: 0x1a1817, alpha: 0.85 * pulse });
+          }
+        }
       };
 
       gameLoop = new GameLoop(onUpdate, onRender);
@@ -1049,7 +1139,13 @@ export const App: React.FC = () => {
         }
         return;
       }
-      if (useGameStore.getState().paused) return;
+      const st = useGameStore.getState();
+      if (st.paused) return;
+      if (st.phase === 'COMBAT' && (e.code === 'Space' || e.code === 'Enter')) {
+        // A button focused by an earlier click (e.g. pause) would otherwise be "pressed" by Space and re-pause.
+        e.preventDefault();
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      }
       player.onKeyDown(e.code);
       if (e.code === 'Digit1') useGameStore.getState().setPrimaryWeapon('saber');
       if (e.code === 'Digit2') useGameStore.getState().setPrimaryWeapon('fist');

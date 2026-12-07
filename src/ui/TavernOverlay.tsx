@@ -40,7 +40,8 @@ import { useMetaStore } from "@/store/useMetaStore";
 
 const FACTION_ORDER: FactionId[] = ["ORTHODOX", "BLOOD_SECT", "OUTLAND", "IMPERIAL"];
 
-type TavernTab = "augment" | "skills" | "envoys";
+/** 심법 깨달음 and the skill shop share one tab ("skills") so a visit needs fewer taps. */
+type TavernTab = "skills" | "envoys";
 
 export const TavernOverlay: React.FC = () => {
   const {
@@ -90,11 +91,14 @@ export const TavernOverlay: React.FC = () => {
   // Departing without taking the free augment needs a second tap, so it can't be skipped by accident
   const [confirmSkip, setConfirmSkip] = useState(false);
 
-  // Reset cut-in and choose the smartest landing tab whenever a new tavern visit opens
+  // New tavern visit: the arrival cut-in plays on the opening visit and whenever a 기연 event waits;
+  // on later routine visits it is skipped (the 주모 button reopens it, and her line stays in the header).
   useEffect(() => {
     if (phase === "TAVERN") {
-      setShowCutin(true);
-      setActiveTab(currentWave === 0 ? "skills" : "augment");
+      const s = useGameStore.getState();
+      const hasEvent = s.tavernEvent !== null && !s.tavernEventResolved;
+      setShowCutin(currentWave === 0 || hasEvent);
+      setActiveTab("skills");
       setConfirmSkip(false);
     }
   }, [phase, currentWave]);
@@ -402,8 +406,6 @@ export const TavernOverlay: React.FC = () => {
 
   const handleSelectAugment = (aug: (typeof augmentChoices)[number]) => {
     selectAugment(aug);
-    // Smoothly advance to the skill shop tab so the player flows straight into spending coins
-    window.setTimeout(() => setActiveTab("skills"), 220);
   };
 
   return (
@@ -447,25 +449,12 @@ export const TavernOverlay: React.FC = () => {
               <button
                 type="button"
                 role="tab"
-                aria-selected={activeTab === "augment"}
-                className={`tavern-tab-btn ${activeTab === "augment" ? "active" : ""} ${confirmSkip && !hasChosenAugment ? "pulse-alert" : ""}`}
-                onClick={() => setActiveTab("augment")}
-              >
-                <span>심법 깨달음</span>
-                {hasChosenAugment ? (
-                  <span className="tab-done-mark">✓</span>
-                ) : (
-                  <span className="tab-alert-dot" aria-label="미선택" />
-                )}
-              </button>
-              <button
-                type="button"
-                role="tab"
                 aria-selected={activeTab === "skills"}
-                className={`tavern-tab-btn ${activeTab === "skills" ? "active" : ""}`}
+                className={`tavern-tab-btn ${activeTab === "skills" ? "active" : ""} ${confirmSkip && !hasChosenAugment ? "pulse-alert" : ""}`}
                 onClick={() => setActiveTab("skills")}
               >
-                <span>비급 상점</span>
+                <span>심법 · 비급</span>
+                {!hasChosenAugment && <span className="tab-alert-dot" aria-label="심법 미선택" />}
                 <span className="tab-count-badge">
                   {equippedSkills.length}/{MAX_AUX_SLOTS}
                 </span>
@@ -507,8 +496,14 @@ export const TavernOverlay: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 1: 3택 1 무료 심법 */}
-          {!isOpening && activeTab === "augment" && (
+          {/* TAB 1 (top): 3택 1 무료 심법 — collapses to one line once chosen */}
+          {!isOpening && activeTab === "skills" && hasChosenAugment && (
+            <div className="tavern-section-title augment-done-line">
+              <span>【 운기조식 심법 】</span>
+              <span style={{ fontSize: "0.8rem", color: "#b81d13" }}>수련 완료 ✓</span>
+            </div>
+          )}
+          {!isOpening && activeTab === "skills" && !hasChosenAugment && (
             <div className={`tavern-section ${confirmSkip ? "needs-choice" : ""}`}>
               <div className="tavern-section-title">
                 <span>【 운기조식 심법 (3택 1 무료) 】</span>
@@ -540,7 +535,7 @@ export const TavernOverlay: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 2: 4슬롯 비급 자유 조합 상점 (also default on Opening Wave 0) */}
+          {/* TAB 1 (below): 4슬롯 비급 자유 조합 상점 (also default on Opening Wave 0) */}
           {(isOpening || activeTab === "skills") && (
             <div className="tavern-section">
               {isOpening && (
@@ -572,7 +567,7 @@ export const TavernOverlay: React.FC = () => {
                       );
                     }
                     const fac = FACTIONS[def.faction];
-                    const refund = 18 * eq.count;
+                    const refund = SHOP_ECONOMY.discardRefundPerCopy * (eq.paid ?? 0);
                     return (
                       <div
                         key={eq.skillId}
@@ -587,10 +582,14 @@ export const TavernOverlay: React.FC = () => {
                             <button
                               type="button"
                               className="slot-discard-btn"
-                              title={`${def.name} 비급 교체 (+${refund}냥 환급)`}
+                              title={
+                                refund > 0
+                                  ? `${def.name} 비급 교체 (+${refund}냥 환급 · ${fac.name} 평판 -${eq.paid ?? 0})`
+                                  : `${def.name} 비급 교체 (무상으로 얻은 비급이라 환급 없음)`
+                              }
                               onClick={() => discardSkill(eq.skillId)}
                             >
-                              × +{refund}냥
+                              {refund > 0 ? `× +${refund}냥` : "× 폐기"}
                             </button>
                           )}
                         </div>
@@ -914,7 +913,7 @@ export const TavernOverlay: React.FC = () => {
             className={`ink-btn crimson tavern-depart-btn ${confirmSkip ? "confirm-skip" : ""}`}
             onClick={() => {
               if (!hasChosenAugment && !confirmSkip) {
-                setActiveTab("augment");
+                setActiveTab("skills");
                 setConfirmSkip(true);
                 return;
               }

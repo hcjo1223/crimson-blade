@@ -6,6 +6,7 @@ export interface AugmentDef {
   statKey:
     | 'attackMultiplier'
     | 'attackSpeedMultiplier'
+    | 'primaryAttackSpeedBonus'
     | 'moveSpeedMultiplier'
     | 'maxHpBonus'
     | 'dashCooldownReduction'
@@ -15,6 +16,9 @@ export interface AugmentDef {
     | 'dodgeSkillReset'
     | 'mindEyeStatusApply';
   value: number;
+  /** Optional second stat granted with every stack (심안개안: 치명 배율). */
+  extraStatKey?: 'critMultiplierBonus';
+  extraValue?: number;
   /** How many times this augment can be taken in one run. */
   maxStacks: number;
 }
@@ -24,6 +28,8 @@ export const SHOP_ECONOMY = {
   /** Compound price multiplier applied after every ★1 scroll purchase (`cost × 1.2^purchases`). */
   skillPriceGrowthPerPurchase: 0.2,
   rerollCost: 12,
+  /** Refund per *paid* ★1 copy when a scroll is discarded (free copies — starter, envoy gifts — refund nothing). */
+  discardRefundPerCopy: 18,
   meditateCost: 20,
   meditateHealRatio: 0.4,
   priceGrowthPerWave: 0.12,
@@ -70,10 +76,10 @@ export const AUGMENT_POOL: AugmentDef[] = [
     id: 'aug_shadow_dash',
     name: '허공답보',
     hanja: '虛空踏步',
-    description: '경공(대시) 쿨타임이 0.2초 감소합니다 (최대 4회 · 최소 0.2초).',
+    description: '경공(대시) 쿨타임이 0.2초 감소합니다 (최대 2회 · 최소 0.45초).',
     statKey: 'dashCooldownReduction',
     value: 0.2,
-    maxStacks: 4,
+    maxStacks: 2,
   },
   {
     id: 'aug_five_elements',
@@ -88,9 +94,11 @@ export const AUGMENT_POOL: AugmentDef[] = [
     id: 'aug_mind_eye',
     name: '심안개안',
     hanja: '心眼開眼',
-    description: '주무기·보조 무공의 치명타 확률이 +15% 증가합니다 (치명타 시 1.8배 피해).',
+    description: '주무기·보조 무공의 치명타 확률이 +25%, 치명타 피해 배율이 +0.15 증가합니다 (1.8배 → 1.95배).',
     statKey: 'critChance',
-    value: 0.15,
+    value: 0.25,
+    extraStatKey: 'critMultiplierBonus',
+    extraValue: 0.15,
     maxStacks: 2,
   },
   {
@@ -115,9 +123,9 @@ export const AUGMENT_POOL: AugmentDef[] = [
     id: 'aug_flowing_water',
     name: '유수행운',
     hanja: '流水行雲',
-    description: '공격 속도가 +25% 증가합니다.',
-    statKey: 'attackSpeedMultiplier',
-    value: 0.25,
+    description: '주무기 공격 속도가 +30% 증가합니다 (보조 무공 쿨타임에는 적용되지 않음).',
+    statKey: 'primaryAttackSpeedBonus',
+    value: 0.3,
     maxStacks: 2,
   },
   {

@@ -4,6 +4,7 @@ import {
   AuxiliarySkillDef,
   DEFAULT_PRIMARY_WEAPON,
   FactionId,
+  LIGHTFOOT_DASH,
   PRIMARY_WEAPONS,
   SECT_FUSIONS,
   computeFusionMask,
@@ -12,6 +13,7 @@ import {
 import {
   ENVOY_DEALS,
   EnvoyDealDef,
+  ENVOY_STAR_FALLBACK_COINS,
   FACTION_RIVALS,
   FactionBondTier,
   INITIAL_REPUTATION,
@@ -43,11 +45,15 @@ export interface EquippedSkill {
   skillId: string;
   star: 1 | 2 | 3;
   count: number; // number of 1-star copies accumulated (1 -> ★1, 2 -> ★2, 4 -> ★3 Evolution)
+  /** Copies paid for in coins (shop / 암시장 밀상). Each also gave +1 reputation; discarding refunds & reverts only these. */
+  paid?: number;
 }
 
 export interface PlayerStats {
   attackMultiplier: number;
   attackSpeedMultiplier: number;
+  /** 유수행운: additive attack speed for the primary weapon only (보조 무공 쿨타임 미적용). */
+  primaryAttackSpeedBonus: number;
   moveSpeedMultiplier: number;
   maxHpBonus: number;
   dashCooldownReduction: number;
@@ -267,6 +273,7 @@ interface GameStoreState {
 const INITIAL_STATS: PlayerStats = {
   attackMultiplier: 1.0,
   attackSpeedMultiplier: 1.0,
+  primaryAttackSpeedBonus: 0,
   moveSpeedMultiplier: 1.0,
   maxHpBonus: 0,
   dashCooldownReduction: 0,
@@ -480,7 +487,7 @@ function rollEnvoyOffers(count = 2, equippedCount = 1): EnvoyDealDef[] {
     const faction = factions.splice(fIdx, 1)[0];
     const deals = ENVOY_DEALS.filter((d) => {
       if (d.faction !== faction) return false;
-      // 동창 비급 하사(즉시 ★3 승급)는 보유 비급이 2종 이상일 때부터 등장
+      // 동창 비급 하사(즉시 한 단계 승급)는 보유 비급이 2종 이상일 때부터 등장
       if (d.id === 'imperial_instant_evolve' && equippedCount < 2) return false;
       return true;
     });
@@ -804,6 +811,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const item = { ...updated[existingIdx] };
       if (item.star >= 3) return;
       item.count += 1;
+      item.paid = (item.paid ?? 0) + 1;
       if (item.count >= 4) {
         item.star = 3;
       } else if (item.count >= 2) {
@@ -811,7 +819,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       }
       updated[existingIdx] = item;
     } else {
-      updated.push({ skillId: skill.id, star: 1, count: 1 });
+      updated.push({ skillId: skill.id, star: 1, count: 1, paid: 1 });
     }
 
     const meta = useMetaStore.getState();
@@ -852,14 +860,23 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (state.phase !== 'TAVERN' || state.equippedSkills.length <= 1) return;
     const target = state.equippedSkills.find((s) => s.skillId === skillId);
     if (!target) return;
-    const refund = 18 * target.count;
+    // Only coin-bought copies refund, and the +1 reputation each of them gave is taken back, so buying and
+    // discarding can't farm coins or push a faction bond / final-boss branch. No free shop reroll either.
+    const paid = target.paid ?? 0;
+    const refund = SHOP_ECONOMY.discardRefundPerCopy * paid;
     const updated = state.equippedSkills.filter((s) => s.skillId !== skillId);
+    const def = AUXILIARY_SKILLS.find((a) => a.id === skillId);
+    let nextRep = state.reputation;
+    if (def && paid > 0) {
+      nextRep = { ...state.reputation };
+      nextRep[def.faction] = Math.max(0, (nextRep[def.faction] ?? 0) - paid);
+    }
     SoundSynth.playCoin();
     set({
       coins: state.coins + refund,
       equippedSkills: updated,
-      // Refresh shop offers if the counter had only owned skills (when slots were full)
-      shopSkills: state.equippedSkills.length >= MAX_AUX_SLOTS ? rollShopSkills(updated) : state.shopSkills,
+      reputation: nextRep,
+      stats: syncBondTiers(state.stats, nextRep),
     });
   },
 
@@ -897,24 +914,30 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       newMaxHp += r.maxHpBonus;
       newHp = Math.min(newMaxHp, newHp + r.maxHpBonus);
     }
-    if (r.dashCdr) newStats.dashCooldownReduction = Math.min(0.45, newStats.dashCooldownReduction + r.dashCdr);
+    if (r.dashCdr) {
+      // Never lowers a reduction already above the cap (e.g. 허공답보 stacks); only adds up to it.
+      newStats.dashCooldownReduction = Math.max(
+        newStats.dashCooldownReduction,
+        Math.min(LIGHTFOOT_DASH.maxReduction, newStats.dashCooldownReduction + r.dashCdr)
+      );
+    }
     if (r.synergyMult) newStats.synergyDamageMultiplier += r.synergyMult;
     if (r.critChance) newStats.critChance += r.critChance;
     if (r.vampirism && !newStats.vampirismBlocked) newStats.vampirism += r.vampirism;
     if (r.statusDurationMult) newStats.statusDurationMultiplier += r.statusDurationMult;
 
     let extraRewardNote = '';
-    if (r.instantMaxStar) {
+    if (r.instantStarUp) {
       const candidates = updatedSkills.filter((eq) => eq.star < 3);
       if (candidates.length > 0) {
         const target = candidates[Math.floor(Math.random() * candidates.length)];
-        target.star = 3;
-        target.count = 4;
+        target.star = target.star === 1 ? 2 : 3;
+        target.count = target.star === 2 ? Math.max(2, target.count) : 4;
         const def = AUXILIARY_SKILLS.find((a) => a.id === target.skillId);
-        extraRewardNote = ` · ${def?.name ?? target.skillId} ★3 승급!`;
+        extraRewardNote = ` · ${def?.name ?? target.skillId} ★${target.star} 승급!`;
       } else {
-        newCoins += 65;
-        extraRewardNote = ' · 엽전 +65냥 대체 지급';
+        newCoins += ENVOY_STAR_FALLBACK_COINS.starUp;
+        extraRewardNote = ` · 엽전 +${ENVOY_STAR_FALLBACK_COINS.starUp}냥 대체 지급`;
       }
     } else if (r.upgradeRandomOwnedStar) {
       const candidates = updatedSkills.filter((eq) => eq.star < 3);
@@ -925,8 +948,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         const def = AUXILIARY_SKILLS.find((a) => a.id === target.skillId);
         extraRewardNote = ` · ${def?.name ?? target.skillId} ★${target.star} 수련!`;
       } else {
-        newCoins += 35;
-        extraRewardNote = ' · 엽전 +35냥';
+        newCoins += ENVOY_STAR_FALLBACK_COINS.upgradeRandom;
+        extraRewardNote = ` · 엽전 +${ENVOY_STAR_FALLBACK_COINS.upgradeRandom}냥`;
       }
     }
 
@@ -1085,8 +1108,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         const item = updated[idx];
         item.count = Math.min(4, item.count + 1);
         item.star = item.count >= 4 ? 3 : item.count >= 2 ? 2 : 1;
+        item.paid = (item.paid ?? 0) + 1;
       } else {
-        updated.push({ skillId: chosen.id, star: 1, count: 1 });
+        updated.push({ skillId: chosen.id, star: 1, count: 1, paid: 1 });
       }
       meta.recordSkillDiscovery(chosen.id);
       nextRep[chosen.faction] = (nextRep[chosen.faction] ?? 0) + 1;
@@ -1141,6 +1165,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (!(aug.statKey === 'vampirism' && newStats.vampirismBlocked)) {
       newStats[aug.statKey] += aug.value;
     }
+    if (aug.extraStatKey) newStats[aug.extraStatKey] += aug.extraValue ?? 0;
     if (aug.statKey === 'maxHpBonus') {
       nextMaxHp += aug.value;
       nextHp = Math.min(nextMaxHp, nextHp + aug.value);
@@ -1172,6 +1197,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     } else {
       newStats[aug.statKey] += aug.value;
     }
+    if (aug.extraStatKey) newStats[aug.extraStatKey] += aug.extraValue ?? 0;
 
     let newMaxHp = state.maxHp;
     let newHp = state.hp;

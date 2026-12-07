@@ -22,6 +22,9 @@ export interface SynergyBurstEvent {
  * 4. 빙풍한파 (CHILL + WIND): Frontal cone frost blast + refreshes CHILL duration on hit enemies.
  */
 export class SynergyResolver {
+  /** Reused for every burst (Zero-GC): handlers must read it synchronously and not keep the reference. */
+  private static readonly burstEvent: SynergyBurstEvent = { rule: SYNERGY_RULES[0], x: 0, y: 0, angle: 0 };
+
   public static applyElementAndCheckSynergy(
     target: EnemyInstance,
     incomingElement: ElementType,
@@ -51,16 +54,18 @@ export class SynergyResolver {
     for (let r = 0; r < SYNERGY_RULES.length; r++) {
       const rule = SYNERGY_RULES[r];
       if (rule.statusTrigger === currentStatus && rule.incomingTrigger === incomingElement) {
+        // 화풍연환 lock: a target caught in a blast moments ago keeps its BURN and doesn't detonate yet
+        if (rule.id === 'fire_wind_chain' && target.synergyLockTimer > 0) return;
         // Consume status effect
         target.statusEffect = 'NONE';
         target.statusTimer = 0;
 
-        onSynergyTriggered({
-          rule,
-          x: target.x,
-          y: target.y,
-          angle: hitAngle,
-        });
+        const ev = SynergyResolver.burstEvent;
+        ev.rule = rule;
+        ev.x = target.x;
+        ev.y = target.y;
+        ev.angle = hitAngle;
+        onSynergyTriggered(ev);
 
         const baseSynergyDmg = Math.round(baseDamage * rule.bonusMultiplier * synergyMultiplier);
 
@@ -70,7 +75,7 @@ export class SynergyResolver {
             const count = grid.queryRadius(target.x, target.y, rule.aoeRadius);
             for (let i = 0; i < count; i++) {
               const neighbor = enemyAI.pool[grid.queryResult[i]];
-              if (!neighbor.active) continue;
+              if (!neighbor.active || neighbor.synergyLockTimer > 0) continue;
               if (
                 Collision.checkCircleCircle(
                   target.x,
@@ -82,6 +87,7 @@ export class SynergyResolver {
                 )
               ) {
                 neighbor.hp -= baseSynergyDmg;
+                neighbor.synergyLockTimer = COMBAT_RULES.synergyLockSec;
                 // spread 내상 to the others only: re-burning the detonated target would let every
                 // following wind hit set off another blast (an endless chain)
                 if (neighbor.index !== target.index) {
@@ -185,8 +191,12 @@ export class SynergyResolver {
                 )
               ) {
                 neighbor.hp -= baseSynergyDmg;
-                neighbor.statusEffect = 'CHILL';
-                neighbor.statusTimer = 5.0;
+                // Refresh CHILL on the others only: the cone always contains the detonated target itself
+                // (distance 0), and re-chilling it made every following wind hit re-trigger 빙풍한파 forever.
+                if (neighbor.index !== target.index) {
+                  neighbor.statusEffect = 'CHILL';
+                  neighbor.statusTimer = 5.0;
+                }
                 neighbor.hitFlashTimer = 0.14;
                 if (neighbor.hp <= 0) {
                   neighbor.active = false;
