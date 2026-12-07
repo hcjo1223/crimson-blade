@@ -452,7 +452,8 @@ export const App: React.FC = () => {
           if (ev.kind === 'ARMOR_BREAK') {
             SoundSynth.playFinisher();
             swordsmanAnimator.triggerSlash(ev.angle, 2);
-            // Bold sumi-ink + crimson brush stroke for 파갑 일섬 (破甲一閃)
+            // Bold sumi-ink + crimson brush stroke + weapon-specific dry-brush finisher for 파갑 일섬 (破甲一閃)
+            overdriveFx.spawnFlurryStrike(ev.weaponId, ev.x, ev.y, ev.angle, ev.radius * 1.15, 2);
             swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius * 1.06, ev.arcAngle, 0x1a1817, ev.duration);
             swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius * 0.94, ev.arcAngle, 0xd91c12, ev.duration * 0.92);
             inkPool.spawnBurst(ev.x, ev.y, 0xd91c12, 16, ev.angle, ev.arcAngle * 0.7, 150, 420, true);
@@ -575,26 +576,6 @@ export const App: React.FC = () => {
           handleSkillCast,
           handleEffectVisual
         );
-
-        // Consume instant Counter Art banner (triggered on Parry or 파갑 일섬 hit)
-        if (weaponSystem.lastCounterArtLabel) {
-          const artLabel = weaponSystem.lastCounterArtLabel;
-          weaponSystem.lastCounterArtLabel = null;
-          if (weaponSystem.lastCounterArtFromArmorBreak) {
-            useGameStore
-              .getState()
-              .triggerJustDodgeBanner(`破甲連擊 · 파갑 일섬 → 극(極) ${artLabel} 즉발!`);
-          } else {
-            const rc = player.lastParryReflectedCount;
-            useGameStore
-              .getState()
-              .triggerJustDodgeBanner(
-                rc > 0
-                  ? `破招反擊 · 탄막 반사 ×${rc} → 극(極) ${artLabel} 즉발!`
-                  : `破招反擊 · 패링 반격 → 극(極) ${artLabel} 즉발!`
-              );
-          }
-        }
 
         arenaGimmicks.update(
           dt,
