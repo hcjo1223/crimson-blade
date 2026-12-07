@@ -181,8 +181,11 @@ export type EffectVisualKind =
   /** 만천화우: poison needle landing (radius); x2 = 1 when it paralyses (★3) */
   | 'VENOM'
   | 'ROOT'
+  /** 금의위 철쇄: violet shadow arms hold the snared enemy (x2 = seconds) */
+  | 'SHACKLE'
   /** lightning hop (x, y) → (x2, y2); radius = look: 0 violet, 1 백보신권 punch (first hop), 2 백보신권 blue hop */
   | 'CHAIN'
+  /** round blast (radius); x2 = 1 화염독장 landing, 2 a frost blast (천산설연 ★3), 0 other */
   | 'ORB_BLAST'
   /** 구천뇌격: bolt from (x, y) in the sky down to (x2, y2) */
   | 'SKY_BOLT'
@@ -955,11 +958,12 @@ export class WeaponSystem {
       const tx = target.x;
       const ty = target.y;
       this.emitEffect('CHAIN', player.x, player.y - 18, tx, ty, 0);
-      this.emitEffect('ROOT', tx, ty, 0, 0, target.def.radius);
       const hitAngle = Math.atan2(ty - player.y, tx - player.x);
       this.damageEnemy(target, damage, 'CHILL', hitAngle, false, false, 0, 0.15);
       if (target.active) {
-        target.rootTimer = Math.max(target.rootTimer, WeaponSystem.ccFor(target, rootDur));
+        const holdFor = WeaponSystem.ccFor(target, rootDur);
+        target.rootTimer = Math.max(target.rootTimer, holdFor);
+        this.emitEffect('SHACKLE', tx, ty, holdFor, 0, target.def.radius);
       }
       // Pull surrounding enemies within 115px gently toward the snared target
       const pullR = s3 ? 145 : 115;
@@ -1742,7 +1746,7 @@ export class WeaponSystem {
 
   /** Round explosion damaging everything inside (orb blast / lob impact). */
   private blastAt(x: number, y: number, r: number, dmg: number, element: ElementType): void {
-    this.emitEffect('ORB_BLAST', x, y, element === 'BURN' ? 1 : 0, 0, r);
+    this.emitEffect('ORB_BLAST', x, y, element === 'BURN' ? 1 : element === 'CHILL' ? 2 : 0, 0, r);
     const buf = this.acquireScratchB();
     if (!buf) return;
     const count = this.query(x, y, r, buf);

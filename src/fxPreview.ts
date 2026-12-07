@@ -273,6 +273,20 @@ const simStep = (dt: number) => {
     repeat = { every: def.cooldown / (star === 3 ? 1.35 : star === 2 ? 1.15 : 1), next: 0, cast };
     repeat.next = repeat.every;
   },
+  /** pixelfx pieces added for 금의위 철쇄 · 혈마강시진 · 천산설연 ★3 · 패링 성공, all at once */
+  newfx() {
+    repeat = null;
+    const chain = skill('imperial_chain');
+    fx.spawnCast('IMPERIAL_CHAIN', heroX, heroY, Math.atan2(foes[0].y - heroY, foes[0].x - heroX), 22, 3, chain.color, chain.accentColor);
+    for (const f of foes.slice(0, 3)) {
+      fx.spawnEffect('CHAIN', heroX, heroY - 18, f.x, f.y, 0);
+      fx.spawnEffect('SHACKLE', f.x, f.y, 1.8, 0, 16);
+    }
+    const seal = skill('blood_corpse_nova');
+    fx.spawnCast('BLOOD_SEAL', foes[4].x, foes[4].y, 0, 155, 2, seal.color, seal.accentColor);
+    fx.spawnEffect('ORB_BLAST', foes[3].x, foes[3].y - 40, 2, 0, 115);
+    fx.spawnParryClash(heroX, heroY);
+  },
   /** baked pixelfx atlas pixels per key (texture memory ≈ pixels × 4 bytes) */
   atlas(keys: string[]) {
     const bank = (fx as any).pixel;

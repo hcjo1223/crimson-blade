@@ -187,6 +187,7 @@ const ALWAYS_PIXEL: readonly PixelFxKey[] = [
   'thrustSteel',
   'punchBlood',
   'spinCounter',
+  'parryClash',
 ];
 
 // Visual-only palette (not balance data)
@@ -536,6 +537,9 @@ export class MartialArtFX {
       if (k === 'FIREBALL') this.ensurePalmFx();
       if (k === 'LIGHTNING_BOLT') this.pixel.get('skyStrike');
       if (k === 'THUNDER_ORB') this.pixel.get('plasmaBlast');
+      if (k === 'IMPERIAL_CHAIN') this.pixel.get('shackleHands');
+      if (k === 'BLOOD_SEAL') this.pixel.get('bloodSigil');
+      if (k === 'FROST_LOTUS') this.pixel.get('jadeSnowBurst');
     }
     if (has('BURN') && has('WIND')) this.pixel.prepare(['fireTornado', 'fireRing']);
     if (has('CHILL') && has('THUNDER')) this.pixel.get('iceShatter');
@@ -643,8 +647,10 @@ export class MartialArtFX {
       }
 
       case 'BLOOD_SEAL': {
-        // 혈마강시진: 붉은 혈인 폭발 충격파 + 먹불꽃 비산
+        // 혈마강시진: 붉은 혈인 폭발 충격파 + 먹불꽃 비산, 그 위로 주홍 혈인(血印) 부적이 타오르다 부서진다
         this.spawnBurst(B_SCORCH, x, y, 0, Math.max(40, radius * 0.72), star, 0xa81b12, 0xff6b35, 0.48, false);
+        const sigil = this.pixel.get('bloodSigil');
+        this.pixel.play('bloodSigil', x, y - radius * 0.35, (radius * 1.5) / sigil.width, 0.85);
         const count = big ? 18 : 13;
         for (let i = 0; i < count; i++) {
           const a = (i * TAU) / count + (Math.random() - 0.5) * 0.35;
@@ -752,6 +758,11 @@ export class MartialArtFX {
       this.pixel.play('critHit', ex, ey, 1.1, 0.4);
     }
     return true;
+  }
+
+  /** 패링 성공: 금빛 칼날이 X자로 맞부딪혀 사방 별빛과 불티가 튄다 (follows the hero for its short life). */
+  public spawnParryClash(x: number, y: number): void {
+    this.pixel.play('parryClash', x, y - 26, 1.9, 0.55, 0, false, true, x, y);
   }
 
   /** ★3 side effects: freeze, root, chain lightning, orb blast. */
@@ -863,6 +874,12 @@ export class MartialArtFX {
         }
         return;
       }
+      case 'SHACKLE': {
+        // 금의위 철쇄: 자줏빛 그림자 손이 웅덩이에서 솟아 속박된 적을 움켜쥐고 버틴다 (x2 = seconds)
+        const hands = this.pixel.get('shackleHands');
+        this.pixel.play('shackleHands', x, y, Math.max(0.55, (radius * 5.2) / hands.width), Math.max(0.8, x2 + 0.35));
+        break;
+      }
       case 'ROOT':
         // ice spikes clamp round the feet for as long as the root holds (x2 = seconds), then shatter
         this.spawnBurst(B_ICE_ROOT, x, y, 0, radius, 3, FROST_WHITE, ICE_BLUE, Math.max(0.5, x2), false);
@@ -889,6 +906,12 @@ export class MartialArtFX {
               0
             );
           }
+          break;
+        }
+        if (x2 === 2) {
+          // 천산설연 ★3: 비취 서리 눈꽃이 터져 흩날린다
+          const snow = this.pixel.get('jadeSnowBurst');
+          this.pixel.play('jadeSnowBurst', x, y - radius * 0.2, (radius * 2.1) / snow.width, 0.8);
           break;
         }
         const fx = this.pixel.get('plasmaBlast');

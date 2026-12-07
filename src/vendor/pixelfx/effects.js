@@ -25,3 +25,7 @@ export * as spinSlash from "./fx/melee/spin-slash.js";
 export * as freeze from "./fx/ice/freeze.js";
 export * as iceSpikes from "./fx/ice/ice-spikes.js";
 export * as plasmaExplosion from "./fx/explosions/plasma-explosion.js";
+export * as graspingHands from "./fx/shadow/grasping-hands.js";
+export * as hexSigil from "./fx/shadow/hex-sigil.js";
+export * as snowflakeBurst from "./fx/ice/snowflake-burst.js";
+export * as parry from "./fx/impacts/parry.js";
