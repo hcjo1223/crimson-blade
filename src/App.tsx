@@ -20,7 +20,7 @@ import { MartialArtFX } from '@/effects/MartialArtFX';
 import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
 import { AUXILIARY_SKILLS, COMBAT_RULES, DEFAULT_PRIMARY_WEAPON, PRIMARY_WEAPONS } from '@/data/martialArts';
 import type { ElementType, MartialFxKind } from '@/data/martialArts';
-import { getWaveHanjiTheme, HanjiThemeId } from '@/data/factions';
+import { getFactionBondTier, getWaveHanjiTheme, HanjiThemeId } from '@/data/factions';
 import { BossAnimator } from '@/effects/BossAnimator';
 import { EnemyAnimator } from '@/effects/EnemyAnimator';
 import { SoundSynth } from '@/effects/SoundSynth';
@@ -242,6 +242,7 @@ export const App: React.FC = () => {
           enemyAnimator.clearCorpses();
           bossAnimator.clear();
           player.reset(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5, store.maxHp, store.hp);
+          player.orthodoxTier = getFactionBondTier(store.reputation.ORTHODOX ?? 0);
           weaponSystem.clearProjectiles();
           martialFx.clear();
           const wave12Boss =

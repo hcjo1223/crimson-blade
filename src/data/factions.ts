@@ -227,6 +227,83 @@ export function getDominantFaction(rep: Record<FactionId, number>): FactionId | 
   return bestVal >= 2 ? best : null;
 }
 
+export type FactionBondTier = 0 | 1 | 2;
+
+export const FACTION_BOND_THRESHOLDS = {
+  tier1: 3,
+  tier2: 6,
+} as const;
+
+export interface FactionBondDef {
+  faction: FactionId;
+  name: string;
+  shortLabel: string;
+  hanja: string;
+  tier1Desc: string;
+  tier2Desc: string;
+}
+
+export const FACTION_BONDS: Record<FactionId, FactionBondDef> = {
+  ORTHODOX: {
+    faction: 'ORTHODOX',
+    name: '정파호신',
+    shortLabel: '정파',
+    hanja: '正派護身',
+    tier1Desc: '경공 시 2초 호신강(다음 피격 -35%)',
+    tier2Desc: '경공 시 2.5초 호신강(-50%) · 진기 자연 회복 +35%',
+  },
+  BLOOD_SECT: {
+    faction: 'BLOOD_SECT',
+    name: '혈마광폭',
+    shortLabel: '혈천',
+    hanja: '血魔狂暴',
+    tier1Desc: '잃은 체력 10%당 공격력 +5% (최대 +35%)',
+    tier2Desc: '잃은 체력 10%당 공격력 +8% (최대 +55%) · 치명타 +10%',
+  },
+  OUTLAND: {
+    faction: 'OUTLAND',
+    name: '새외독전',
+    shortLabel: '새외',
+    hanja: '塞外毒傳',
+    tier1Desc: '상태이상 적 처치 시 반경 120px 화상/결빙 전이',
+    tier2Desc: '반경 165px 상태이상 전이 + 주변 독폭발 추가 피해',
+  },
+  IMPERIAL: {
+    faction: 'IMPERIAL',
+    name: '황실암살',
+    shortLabel: '황실',
+    hanja: '皇室暗殺',
+    tier1Desc: '치명타 처치 시 엽전 +2냥 · 정예/보스 피해 +15%',
+    tier2Desc: '치명타 처치 시 엽전 +4냥 · 정예/보스 피해 +28%',
+  },
+};
+
+export function getFactionBondTier(repValue: number): FactionBondTier {
+  if (repValue >= FACTION_BOND_THRESHOLDS.tier2) return 2;
+  if (repValue >= FACTION_BOND_THRESHOLDS.tier1) return 1;
+  return 0;
+}
+
+export interface ActiveFactionBond {
+  def: FactionBondDef;
+  tier: 1 | 2;
+  rep: number;
+}
+
+export function getActiveFactionBonds(rep: Record<FactionId, number>): ActiveFactionBond[] {
+  const order: FactionId[] = ['ORTHODOX', 'BLOOD_SECT', 'OUTLAND', 'IMPERIAL'];
+  const out: ActiveFactionBond[] = [];
+  for (let i = 0; i < order.length; i++) {
+    const fid = order[i];
+    const score = rep[fid] ?? 0;
+    const tier = getFactionBondTier(score);
+    if (tier !== 0) {
+      out.push({ def: FACTION_BONDS[fid], tier, rep: score });
+    }
+  }
+  return out;
+}
+
 /** Static ink-wash portrait and backdrop paths served from `public/tavern/`. */
 export const TAVERN_ART = {
   scene: './tavern/tavern-scene.webp',

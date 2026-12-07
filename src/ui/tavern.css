@@ -3405,6 +3405,149 @@ div.pause-weapon {
   line-height: 1.38;
 }
 
+/* =========================================================================
+   v2.2 Stage 1: Tavern Serendipity (객잔 기연) & 4-Faction Bond Passives
+   ========================================================================= */
+.event-cutin-card {
+  box-shadow:
+    0 20px 52px rgba(0, 0, 0, 0.82),
+    6px 6px 0 #c8861c;
+}
+
+.cutin-headline-pill.event-pill {
+  background: linear-gradient(90deg, rgba(132, 24, 14, 0.94), rgba(154, 107, 22, 0.94));
+  border-color: #ffdf8c;
+  color: #fff8e8;
+}
+
+.event-choice-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 14px 14px;
+}
+
+.event-choice-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 12px !important;
+  text-align: left;
+  line-height: 1.3;
+}
+
+.event-choice-main {
+  font-size: 0.88rem;
+  font-weight: 900;
+}
+
+.event-choice-sub {
+  font-size: 0.74rem;
+  font-weight: 700;
+  opacity: 0.88;
+}
+
+.event-pass-btn {
+  width: 100%;
+  padding: 9px 12px;
+  background: rgba(255, 250, 240, 0.9);
+  color: #3a332e;
+  border: 1.5px solid #524c46;
+  font-size: 0.8rem;
+}
+
+.event-result-banner {
+  margin-bottom: 10px;
+  padding: 8px 11px;
+  background: linear-gradient(90deg, rgba(154, 107, 22, 0.18), rgba(184, 74, 20, 0.14));
+  border: 2px solid #9a6b16;
+  color: #593a06;
+  font-size: 0.82rem;
+  font-weight: 900;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.reputation-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.reputation-panel-head .reputation-panel-title {
+  margin-bottom: 0;
+}
+
+.reputation-threshold-hint {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #6b5e54;
+}
+
+.rep-tier-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  background: currentColor;
+  color: #fff;
+  font-size: 0.64rem;
+  font-weight: 900;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+.rep-tier-tag {
+  background: #1a1817;
+  color: #ffdf8c;
+}
+
+.bond-empty-hint {
+  margin-top: 7px;
+  font-size: 0.73rem;
+  color: #5b524a;
+  line-height: 1.4;
+}
+
+.bond-status-list {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.bond-status-item {
+  padding: 5px 8px;
+  background: rgba(255, 252, 245, 0.92);
+  border-left: 3px solid #1a1817;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: #241f1c;
+}
+
+.bond-preview-grid {
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(26, 24, 23, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bond-preview-line {
+  font-size: 0.71rem;
+  color: #5a5048;
+  line-height: 1.35;
+}
+
+.hud-fusion-pill.bond-pill {
+  font-weight: 900;
+}
+
+
 
 
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MAX_AUX_SLOTS, useGameStore } from '@/store/useGameStore';
 import { AUXILIARY_SKILLS, FACTIONS, getActiveFusions } from '@/data/martialArts';
+import { getActiveFactionBonds } from '@/data/factions';
 import { WAVE_DEFS } from '@/data/waves';
 
 export interface JoystickVectorCallback {
@@ -32,6 +33,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
     coins,
     kills,
     equippedSkills,
+    reputation,
     bossName,
     bossHp,
     bossMaxHp,
@@ -105,6 +107,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
   const showJustDodge = Date.now() - justDodgeBannerTimer < 1100;
   const overdriveReady = qi >= maxQi && !overdriveActive;
   const activeFusions = getActiveFusions(equippedSkills);
+  const activeBonds = getActiveFactionBonds(reputation);
   const auxCds = [auxCd0, auxCd1, auxCd2, auxCd3];
 
   return (
@@ -270,8 +273,21 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
               );
             })}
           </div>
-          {activeFusions.length > 0 && (
+          {(activeFusions.length > 0 || activeBonds.length > 0) && (
             <div className="hud-fusion-strip">
+              {activeBonds.map((b) => {
+                const f = FACTIONS[b.def.faction];
+                return (
+                  <span
+                    key={b.def.faction}
+                    className="hud-fusion-pill bond-pill"
+                    style={{ borderColor: f.color, color: f.color, background: f.bg }}
+                    title={`${b.def.name} (${b.tier === 2 ? b.def.tier2Desc : b.def.tier1Desc})`}
+                  >
+                    印 {b.def.shortLabel} {b.tier === 2 ? 'II' : 'I'}
+                  </span>
+                );
+              })}
               {activeFusions.map((f) => (
                 <span
                   key={f.id}

@@ -50,6 +50,14 @@ export interface CombatStatModifiers {
   vampirism: number;
   dodgeSkillReset?: number;
   mindEyeStatusApply?: number;
+  /** 대장장이 벼리기 영구 개조 배율 */
+  weaponRangeMult?: number;
+  finisherDamageMult?: number;
+  critMultiplierBonus?: number;
+  /** 4대 진영 결속 단계 (0=없음, 1=결속, 2=극의) */
+  bloodBondTier?: 0 | 1 | 2;
+  outlandBondTier?: 0 | 1 | 2;
+  imperialBondTier?: 0 | 1 | 2;
 }
 
 export interface ProjectileInstance {
@@ -261,6 +269,9 @@ export class WeaponSystem {
    */
   private readonly scratchA = new Int32Array(512);
   private readonly scratchB = new Int32Array(512);
+  /** Pre-allocated neighbor buffer for 새외 결속 status spread on kill (Zero-GC). */
+  private readonly scratchC = new Int32Array(128);
+  private outlandSpreading = false;
 
   // Per-frame context (set at the top of update, so helpers need no long parameter lists)
   private player!: PlayerController;
@@ -496,7 +507,7 @@ export class WeaponSystem {
     const weapon = PRIMARY_WEAPONS[primaryWeaponId] || PRIMARY_WEAPONS[DEFAULT_PRIMARY_WEAPON];
     let shouldAttack = player.isMouseDown;
     if (!shouldAttack && player.autoAttackEnabled && this.primaryCooldown <= 0) {
-      const reach = weapon.range + 35;
+      const reach = weapon.range * (stats.weaponRangeMult ?? 1.0) + 35;
       const cosHalfCone = Math.cos(Math.max(weapon.arcAngle * 0.5, Math.PI / 10));
       const fx = Math.cos(player.facingAngle);
       const fy = Math.sin(player.facingAngle);
@@ -647,8 +658,10 @@ export class WeaponSystem {
           p.hitIds[p.hitCount % HIT_MEMORY] = idx;
           p.hitCount++;
           const hitAngle = Math.atan2(p.vy, p.vx);
-          const isCrit = Math.random() < stats.critChance;
-          const dmg = isCrit ? Math.round(p.damage * COMBAT_RULES.critMultiplier) : p.damage;
+          const isCrit = Math.random() < stats.critChance + ((stats.bloodBondTier ?? 0) >= 2 ? 0.1 : 0);
+          const dmg = isCrit
+            ? Math.round(p.damage * (COMBAT_RULES.critMultiplier + (stats.critMultiplierBonus ?? 0)))
+            : p.damage;
           const ex = enemy.x;
           const ey = enemy.y;
           // 어검술's swords splash ink instead of the plain spark
@@ -967,9 +980,10 @@ export class WeaponSystem {
     p.arcU = 1;
     let paralysed = false;
     if (target.active) {
-      const isCrit = Math.random() < this.stats.critChance;
+      const isCrit = Math.random() < this.stats.critChance + ((this.stats.bloodBondTier ?? 0) >= 2 ? 0.1 : 0);
       this.hitFx = p.fx;
-      this.damageEnemy(target, isCrit ? Math.round(p.damage * COMBAT_RULES.critMultiplier) : p.damage, p.element, Math.atan2(p.vy, p.vx), isCrit, true);
+      const critMult = COMBAT_RULES.critMultiplier + (this.stats.critMultiplierBonus ?? 0);
+      this.damageEnemy(target, isCrit ? Math.round(p.damage * critMult) : p.damage, p.element, Math.atan2(p.vy, p.vx), isCrit, true);
       this.hitFx = null;
       if (p.freeze > 0 && target.active) {
         target.stunTimer = Math.max(target.stunTimer, WeaponSystem.ccFor(target, p.freeze));
@@ -991,6 +1005,8 @@ export class WeaponSystem {
     if (found < n) found = this.pickNearest(player.x, player.y, range, n, false, found);
     if (found === 0) return;
     // copy: damage can run synergy queries that reuse nothing here, but chains reuse chainPicked
+    const skyCritChance = this.stats.critChance + ((this.stats.bloodBondTier ?? 0) >= 2 ? 0.1 : 0);
+    const skyCritMult = COMBAT_RULES.critMultiplier + (this.stats.critMultiplierBonus ?? 0);
     for (let t = 0; t < found; t++) {
       const idx = this.pickIdx[t];
       const target = this.enemyAI.pool[idx];
@@ -998,10 +1014,10 @@ export class WeaponSystem {
       const tx = target.x;
       const ty = target.y;
       this.emitEffect('SKY_BOLT', tx + 30, ty - 300, tx, ty, target.def.radius);
-      const isCrit = Math.random() < this.stats.critChance;
+      const isCrit = Math.random() < skyCritChance;
       this.damageEnemy(
         target,
-        isCrit ? Math.round(damage * COMBAT_RULES.critMultiplier) : damage,
+        isCrit ? Math.round(damage * skyCritMult) : damage,
         'THUNDER',
         Math.PI / 2,
         isCrit,
@@ -1203,12 +1219,12 @@ export class WeaponSystem {
       if (!enemy.active) continue;
       if (!Collision.checkCircleCircle(cx, cy, range, enemy.x, enemy.y, enemy.def.radius)) continue;
       const angle = Math.atan2(enemy.y - cy, enemy.x - cx);
-      const isCrit = Math.random() < this.stats.critChance;
+      const isCrit = Math.random() < this.stats.critChance + ((this.stats.bloodBondTier ?? 0) >= 2 ? 0.1 : 0);
       // ★3 knockback3 (px) becomes an extra slide of the same total distance
       const slide = HIT_FEEL_RULES.defaultKnockback + knock * HIT_FEEL_RULES.knockbackDecay;
       this.damageEnemy(
         enemy,
-        isCrit ? Math.round(damage * COMBAT_RULES.critMultiplier) : damage,
+        isCrit ? Math.round(damage * (COMBAT_RULES.critMultiplier + (this.stats.critMultiplierBonus ?? 0))) : damage,
         def.element,
         angle,
         isCrit,
@@ -1496,8 +1512,12 @@ export class WeaponSystem {
     const feel = PRIMARY_HIT_FEEL[weapon.id] || PRIMARY_HIT_FEEL[DEFAULT_PRIMARY_WEAPON];
     const knock = isArmorBreak ? feel.finisherKnockback * 1.25 : isFinisher ? feel.finisherKnockback : feel.knockback;
     const stagger = isArmorBreak ? Math.max(0.28, feel.finisherStagger) : isFinisher ? feel.finisherStagger : feel.stagger;
-    const reach = isArmorBreak ? weapon.range * 1.45 : weapon.range;
+    const rangeMult = stats.weaponRangeMult ?? 1.0;
+    const reach = (isArmorBreak ? weapon.range * 1.45 : weapon.range) * rangeMult;
     const arc = isArmorBreak ? Math.min(Math.PI * 1.35, weapon.arcAngle * 1.35) : weapon.arcAngle;
+    const finisherBonus = isFinisher ? (stats.finisherDamageMult ?? 1.0) : 1.0;
+    const critMultBonus = stats.critMultiplierBonus ?? 0;
+    const bloodCritBonus = (stats.bloodBondTier ?? 0) >= 2 ? 0.1 : 0;
 
     this.slashEvent.comboStep = step;
     this.emitSlash(
@@ -1567,13 +1587,13 @@ export class WeaponSystem {
         hits++;
 
         // 창법 고유 패시브 「일점돌파」: 180px+ 끝자락 스윗스팟 타격 시 치명 +25%, 철갑 방패 관통 (+35% 피해)
-        let critBonus = 0;
+        let critBonus = bloodCritBonus;
         let shieldPierceMult = 1.0;
         let pierceShield = isArmorBreak;
         if (weapon.id === 'spear') {
           const dist = Math.hypot(enemy.x - player.x, enemy.y - player.y);
           if (dist >= WEAPON_PASSIVE_RULES.spearSweetSpotRange) {
-            critBonus = WEAPON_PASSIVE_RULES.spearSweetSpotCritBonus;
+            critBonus += WEAPON_PASSIVE_RULES.spearSweetSpotCritBonus;
             if (enemy.def.frontShieldReduction) {
               shieldPierceMult = WEAPON_PASSIVE_RULES.spearShieldBonusMult;
               pierceShield = true;
@@ -1583,9 +1603,19 @@ export class WeaponSystem {
 
         const isCrit = isArmorBreak || Math.random() < stats.critChance + critBonus;
         if (isCrit) hitCrit = true;
-        const critMult = isArmorBreak ? 2.0 : isCrit ? COMBAT_RULES.critMultiplier : 1.0;
+        const critMult = isArmorBreak
+          ? 2.0 + critMultBonus
+          : isCrit
+            ? COMBAT_RULES.critMultiplier + critMultBonus
+            : 1.0;
         const dmg = Math.round(
-          weapon.damage * steps[step] * stats.attackMultiplier * critMult * saberCleaveMult * shieldPierceMult
+          weapon.damage *
+            steps[step] *
+            stats.attackMultiplier *
+            critMult *
+            finisherBonus *
+            saberCleaveMult *
+            shieldPierceMult
         );
         // 심안파갑 · 오행 심법: 파갑 일섬 적중 시 강제 내상/결빙 부여
         const elem: ElementType =
@@ -1675,11 +1705,25 @@ export class WeaponSystem {
     const player = this.player;
     let finalDamage = damage;
 
+    // 혈천교 결속 「혈마광폭」: 잃은 체력 비례 피해 증폭 (모든 공격 적용)
+    const bloodTier = this.stats.bloodBondTier ?? 0;
+    if (bloodTier > 0) {
+      const missingRatio = Math.max(0, 1 - player.hp / Math.max(1, player.maxHp));
+      const bonus = bloodTier >= 2 ? Math.min(0.55, missingRatio * 0.8) : Math.min(0.35, missingRatio * 0.5);
+      finalDamage = Math.round(finalDamage * (1 + bonus));
+    }
+
+    // 황실 그림자 결속 「황실암살」: 정예/보스 피해 증가
+    const impTier = this.stats.imperialBondTier ?? 0;
+    if (impTier > 0 && (enemy.def.isBoss || enemy.isEliteAmbush)) {
+      finalDamage = Math.round(finalDamage * (impTier >= 2 ? 1.28 : 1.15));
+    }
+
     // ENM_SHIELD (철갑 역졸): Frontal 120-degree projectile damage reduced by 70% (ignored by 파갑 일섬)
     if (!ignoreShield && isProjectile && enemy.def.frontShieldReduction) {
       const incomingToEnemyFacing = Math.abs(Collision.normalizeAngle(hitAngle + Math.PI - enemy.facingAngle));
       if (incomingToEnemyFacing <= Math.PI / 3) {
-        finalDamage = Math.max(1, Math.round(damage * (1 - enemy.def.frontShieldReduction)));
+        finalDamage = Math.max(1, Math.round(finalDamage * (1 - enemy.def.frontShieldReduction)));
       }
     }
     // 파갑 일섬 (ignoreShield) also shatters ENM_SHIELD's posture for extra stun
@@ -1721,9 +1765,45 @@ export class WeaponSystem {
 
     const killed = enemy.active && enemy.hp <= 0;
     if (killed) {
+      // 황실 그림자 결속: 치명타 처치 시 추가 엽전 드랍
+      if (isCrit && impTier > 0) {
+        enemy.bonusCoins += impTier >= 2 ? 4 : 2;
+      }
+      const prevStatus = enemy.statusEffect;
+      const deadX = enemy.x;
+      const deadY = enemy.y;
       enemy.active = false;
       player.addQi(3.5);
       this.onEnemyKilled(enemy);
+
+      // 새외무림 결속 「새외독전」: 상태이상 적 처치 시 주변 적에게 화상/결빙 전이 (+2단계 독폭발)
+      const outlandTier = this.stats.outlandBondTier ?? 0;
+      if (outlandTier > 0 && !this.outlandSpreading && (prevStatus === 'BURN' || prevStatus === 'CHILL')) {
+        this.outlandSpreading = true;
+        const spreadR = outlandTier >= 2 ? 165 : 120;
+        const nCount = this.grid.queryRadius(deadX, deadY, spreadR);
+        const cap = Math.min(nCount, this.scratchC.length);
+        for (let k = 0; k < cap; k++) this.scratchC[k] = this.grid.queryResult[k];
+        const popDmg = outlandTier >= 2 ? Math.round(28 * this.stats.attackMultiplier) : 0;
+        for (let k = 0; k < cap; k++) {
+          const nb = this.enemyAI.pool[this.scratchC[k]];
+          if (!nb.active) continue;
+          const dx = nb.x - deadX;
+          const dy = nb.y - deadY;
+          if (dx * dx + dy * dy > spreadR * spreadR) continue;
+          nb.statusEffect = prevStatus;
+          nb.statusTimer = Math.max(nb.statusTimer, COMBAT_RULES.statusDuration);
+          if (popDmg > 0) {
+            nb.hp -= popDmg;
+            nb.hitFlashTimer = 0.08;
+            if (nb.hp <= 0) {
+              nb.active = false;
+              this.onEnemyKilled(nb);
+            }
+          }
+        }
+        this.outlandSpreading = false;
+      }
     }
 
     const hit = this.hitEvent;
