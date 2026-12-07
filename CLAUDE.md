@@ -10,7 +10,7 @@
 * **세계관:** 스승도 소속 문파도 없는 이단아가 **4대 진영(구파일방 · 혈천교 · 새외무림 · 황실 그림자)**의 밀사와 위험한 밀약을 맺고 금기 비급을 훔쳐 섞으며 생존하는 서사 (구 제목: 무명검록 / 혈검행)
 * **장르:** 실시간 탑다운 무협 탄막·액션 로그라이크 (Top-Down Wuxia Arena Action Roguelike)
 * **플랫폼:** **모바일 웹 브라우저 메인 (Mobile-First Touch UI/UX: 좌측 플로팅 가상 조이스틱 + 바라보는 방향 자동 초식 베기 + 우측 엄지 경공·패링/심법 인장 버튼)** 및 PC 웹 브라우저 호환 (60FPS 타겟)
-* **핵심 컨셉:** 전투 화면의 모든 캐릭터·이펙트·사운드를 **순수 코드(프로시저럴 캔버스 텍스처, 2.5D 골격 리그 도트, 픽셀아트 무공 아틀라스, `MeshRope` 검기 궤적, `zzfx` 신디사이저)**로 생성해 한지 위 네 가지 먹빛(금빛·주홍·비취·자주)의 대비를 구현하는 10분 컷 고밀도 아레나 액션 로그라이크. 전투 외 UI 오버레이(타이틀·객잔·기연·보스 컷인)에만 `public/`의 수묵화 일러스트를 사용합니다.
+* **핵심 컨셉:** 전투 화면의 모든 캐릭터·이펙트·사운드를 **순수 코드(프로시저럴 캔버스 텍스처, 2.5D 골격 리그 도트, 픽셀아트 무공 아틀라스, `MeshRope` 검기 궤적, `zzfx` 신디사이저)**로 생성해 한지 위 네 가지 먹빛(금빛·주홍·비취·자주)의 대비를 구현하는 10분 컷 고밀도 아레나 액션 로그라이크. React DOM UI 레이어(타이틀 배경·전투 HUD 초상화·객잔·기연·보스 컷인)에만 `public/`의 수묵화 일러스트를 사용합니다.
 
 ---
 
@@ -33,10 +33,12 @@ blood-blade/
 ├── docs/
 │   ├── balance-sheet.md             # 전투 밸런스 데이터 시트 (src/data 수치 변경 시 함께 동기화)
 │   └── concept/                     # 캐릭터 컨셉아트 원본 (참고 전용, 코드에서 import 금지)
-├── public/                          # UI 오버레이 전용 수묵화 일러스트 (전투 렌더링에는 사용 금지)
-│   ├── title-bg.gif · title-bg-pixel.png · hero-portrait.webp   # 타이틀 배경 및 주인공 초상화
-│   ├── tavern/                      # 객잔 배경·주모·4대 진영 밀사·기연 4종 초상화 (WebP)
-│   └── bosses/                      # 보스 4종 컷인 초상화 (WebP)
+├── public/                          # React DOM UI 전용 일러스트 (PixiJS 전투 캔버스에서 사용 금지)
+│   ├── title-bg-pixel.png           # 타이틀 배경 (TitleOverlay)
+│   ├── title-bg.gif                 # 구 타이틀 배경 (현재 코드에서 미참조)
+│   ├── hero-portrait.webp           # 전투 HUD 주인공 초상화 (CombatHUD)
+│   ├── tavern/                      # 객잔 배경·주모·4대 진영 밀사·기연 4종 초상화 WebP (factions.ts TAVERN_ART, events.ts)
+│   └── bosses/                      # 보스 4종 컷인 초상화 WebP (enemies.ts BOSS_CUTIN_META → BossCutinOverlay)
 ├── .agent/
 │   ├── rules/
 │   │   ├── master-gdd.md            # Antigravity IDE 마스터 GDD 규칙
@@ -173,7 +175,11 @@ blood-blade/
 
 ## 6. AI 에이전트 코딩 컨벤션 & 성능 제약 (Strict Rules)
 1. **Zero-GC in Update Loop:** Ticker 매 프레임 루프 내부에서 `new`, 배열/객체 리터럴, 클로저 생성을 금지합니다. 모든 투사체·적·파티클·전장 기믹·융합 비트마스크는 사전 할당 풀 및 스칼라 필드로 처리합니다.
-2. **에셋 규칙:** 전투 화면의 캐릭터·적·이펙트·사운드에는 `.png`, `.jpg`, `.mp3`, `.wav` 등 바이너리 에셋을 추가하지 않고 Canvas 프로시저럴 텍스처 및 `zzfx` 합성을 사용합니다. 예외는 전투 외 React 오버레이(타이틀·객잔·기연·보스 컷인)용 수묵화 일러스트로, `public/` 하위에 경량 WebP로만 둡니다.
+2. **에셋 규칙:**
+   * **PixiJS 전투 캔버스 (금지):** 캐릭터·적·보스·무공 이펙트·지형·전장 기믹 텍스처는 바이너리 이미지를 로드하지 않고 Canvas 프로시저럴 텍스처·픽셀아트 베이크로만 생성합니다 (`Assets.load`, `Texture.from(url)` 등 사용 금지).
+   * **사운드 (금지):** `.mp3`, `.wav`, `.ogg` 등 오디오 파일은 추가하지 않고 `zzfx` 합성(`SoundSynth`)만 사용합니다.
+   * **React DOM UI 일러스트 (허용):** 타이틀 배경, 전투 HUD 주인공 초상화, 객잔·밀사·기연 초상화, 보스 컷인처럼 React 컴포넌트가 `<img>`/CSS로 표시하는 일러스트는 `public/` 하위에 둡니다. 신규 파일은 경량 WebP(1장 ~100KB 이하)를 원칙으로 하며, 모듈 `import`로 번들하지 않고 `./tavern/...` 형태의 상대 경로 문자열로 참조합니다 (경로 상수는 `src/data/`의 `TAVERN_ART`·`TAVERN_EVENTS`·`BOSS_CUTIN_META` 등에 모읍니다).
+   * **컨셉아트 (`docs/concept/*.jpg`):** 프로시저럴 페인터 작업용 참고 자료로만 쓰며, 코드에서 import·경로 참조하지 않습니다.
 3. **데이터 주도 밸런싱 (Data-Driven):** 밸런스 수치는 `src/data/*.ts` 상수 테이블에서 참조하며, 수치를 바꾸면 `docs/balance-sheet.md`도 함께 동기화합니다.
 4. **단계별 검증 명령어:** 기능 구현 후 반드시 `npm run typecheck` (`tsc --noEmit`) 및 `npm run build`가 0건 오류로 통과하는지 확인합니다.
 5. **모바일 우선 (Mobile-First):** 모든 UI·HUD·오버레이·연출은 휴대폰 세로 화면(`375×812`) 기준으로 먼저 설계하고 검증합니다.
