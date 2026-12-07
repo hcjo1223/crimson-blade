@@ -20,7 +20,13 @@ import { SwordTrail } from '@/effects/SwordTrail';
 import { MartialArtFX } from '@/effects/MartialArtFX';
 import { renderArenaGimmicks } from '@/effects/ArenaGimmickFX';
 import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
-import { AUXILIARY_SKILLS, COMBAT_RULES, DEFAULT_PRIMARY_WEAPON, PRIMARY_WEAPONS } from '@/data/martialArts';
+import {
+  AUXILIARY_SKILLS,
+  COMBAT_RULES,
+  DEFAULT_PRIMARY_WEAPON,
+  PARRY_TIMING_RULES,
+  PRIMARY_WEAPONS,
+} from '@/data/martialArts';
 import type { ElementType, MartialFxKind } from '@/data/martialArts';
 import { BOSS_CUTIN_META } from '@/data/enemies';
 import { getFactionBondTier, getWaveHanjiTheme, HanjiThemeId } from '@/data/factions';
@@ -79,6 +85,7 @@ export const App: React.FC = () => {
 
     let lastLoadedWave = 0;
     let hudSyncCounter = 0;
+    let lastSyncedParryHint = false;
     let synergyBannerTimeout: number | null = null;
     let bossPhase2Timeout: number | null = null;
     const effectiveStats = { ...useGameStore.getState().stats };
@@ -525,6 +532,26 @@ export const App: React.FC = () => {
           handleEffectVisual
         );
 
+        // Consume instant Counter Art banner (triggered on Parry or 파갑 일섬 hit)
+        if (weaponSystem.lastCounterArtLabel) {
+          const artLabel = weaponSystem.lastCounterArtLabel;
+          weaponSystem.lastCounterArtLabel = null;
+          if (weaponSystem.lastCounterArtFromArmorBreak) {
+            useGameStore
+              .getState()
+              .triggerJustDodgeBanner(`破甲連擊 · 파갑 일섬 → 극(極) ${artLabel} 즉발!`);
+          } else {
+            const rc = player.lastParryReflectedCount;
+            useGameStore
+              .getState()
+              .triggerJustDodgeBanner(
+                rc > 0
+                  ? `破招反擊 · 탄막 반사 ×${rc} → 극(極) ${artLabel} 즉발!`
+                  : `破招反擊 · 패링 반격 → 극(極) ${artLabel} 즉발!`
+              );
+          }
+        }
+
         arenaGimmicks.update(
           dt,
           player,
@@ -537,17 +564,25 @@ export const App: React.FC = () => {
           gimmickCbs
         );
 
+        enemyAI.playerAtkMult = store.stats.attackMultiplier;
         enemyAI.update(
           dt,
           player,
           grid,
-          () => {
-            SoundSynth.playJustDodge();
+          (reflectedCount) => {
+            SoundSynth.playParryClang(reflectedCount);
             swordsmanAnimator.triggerSlash(player.facingAngle);
-            gameLoop?.triggerHitStop(0.04);
-            triggerCameraShake(0.18, 6);
-            useGameStore.getState().triggerJustDodgeBanner();
-            inkPool.spawnBurst(player.x, player.y, 0xd97724, 18, 0, Math.PI * 2, 120, 320, false);
+            gameLoop?.triggerHitStop(PARRY_TIMING_RULES.parryHitStop);
+            triggerCameraShake(0.2, 8);
+            useGameStore
+              .getState()
+              .triggerJustDodgeBanner(
+                reflectedCount > 0
+                  ? `破招反擊 · 탄막 반사 ×${reflectedCount}! 심안 개방 (+30% 진기)`
+                  : '破招反擊 · 패링 성공! 심안 개방 (+30% 진기)'
+              );
+            inkPool.spawnBurst(player.x, player.y, 0xffca3a, 24, 0, Math.PI * 2, 140, 380, false);
+            inkPool.spawnBurst(player.x, player.y, 0xd91c12, 12, 0, Math.PI * 2, 110, 300, false);
           },
           () => {
             SoundSynth.playHit(false);
@@ -656,8 +691,10 @@ export const App: React.FC = () => {
         }
 
         hudSyncCounter++;
-        if (coinsEarned > 0 || killsEarned > 0 || hudSyncCounter >= 4) {
+        const parryHintChanged = enemyAI.parryHintActive !== lastSyncedParryHint;
+        if (coinsEarned > 0 || killsEarned > 0 || parryHintChanged || hudSyncCounter >= 4) {
           hudSyncCounter = 0;
+          lastSyncedParryHint = enemyAI.parryHintActive;
           const boss = waveSpawner.activeBoss;
           const bossActive = boss && boss.active;
           const eqs = store.equippedSkills;
@@ -682,7 +719,8 @@ export const App: React.FC = () => {
             cd0,
             cd1,
             cd2,
-            cd3
+            cd3,
+            enemyAI.parryHintActive
           );
         }
       };
@@ -733,18 +771,37 @@ export const App: React.FC = () => {
           if (!e.active) continue;
 
           if (e.state === 'TELEGRAPH') {
+            const inParryFlash = e.stateTimer <= PARRY_TIMING_RULES.parryTelegraphFlashSec;
             if (e.def.isBomber) {
               dynamicGfx.circle(e.x, e.y, 110);
-              dynamicGfx.fill({ color: 0xb81d13, alpha: 0.22 });
-              dynamicGfx.stroke({ width: 2, color: 0xe03226, alpha: 0.85 });
+              dynamicGfx.fill({ color: inParryFlash ? 0xffca3a : 0xb81d13, alpha: inParryFlash ? 0.28 : 0.22 });
+              dynamicGfx.stroke({ width: inParryFlash ? 3.2 : 2, color: inParryFlash ? 0xffca3a : 0xe03226, alpha: 0.92 });
             } else if (!e.def.isBloodMage) {
               dynamicGfx.moveTo(e.x, e.y);
               dynamicGfx.lineTo(e.dashTargetX, e.dashTargetY);
-              dynamicGfx.stroke({ width: e.def.radius * 1.1, color: 0xb81d13, alpha: 0.28 });
+              dynamicGfx.stroke({
+                width: e.def.radius * 1.1,
+                color: inParryFlash ? 0xffca3a : 0xb81d13,
+                alpha: inParryFlash ? 0.36 : 0.28,
+              });
 
               dynamicGfx.moveTo(e.x, e.y);
               dynamicGfx.lineTo(e.dashTargetX, e.dashTargetY);
-              dynamicGfx.stroke({ width: 2.5, color: 0xe03226, alpha: 0.85 });
+              dynamicGfx.stroke({
+                width: inParryFlash ? 3.5 : 2.5,
+                color: inParryFlash ? 0xfff5d6 : 0xe03226,
+                alpha: 0.92,
+              });
+            }
+            // Golden 4-point parry star cue (지금 패링!)
+            if (inParryFlash) {
+              const starY = e.y - e.def.radius - 14;
+              const sLen = 15;
+              dynamicGfx.circle(e.x, starY, 10);
+              dynamicGfx.stroke({ width: 2.2, color: 0xffca3a, alpha: 0.95 });
+              dynamicGfx.moveTo(e.x - sLen, starY).lineTo(e.x + sLen, starY);
+              dynamicGfx.moveTo(e.x, starY - sLen).lineTo(e.x, starY + sLen);
+              dynamicGfx.stroke({ width: 2.8, color: 0xfff8dc, alpha: 0.98 });
             }
           }
 
@@ -803,14 +860,33 @@ export const App: React.FC = () => {
           }
         }
 
-        // 1.5 Draw Enemy Projectiles
+        // 1.5 Draw Enemy Projectiles (golden parryable halo near hero & blazing reflected gold streaks!)
         for (let i = 0; i < enemyAI.maxEnemyProjectiles; i++) {
           const ep = enemyAI.enemyProjectiles[i];
           if (!ep.active) continue;
 
-          dynamicGfx.circle(ep.x, ep.y, ep.radius);
-          dynamicGfx.fill({ color: ep.color, alpha: 0.92 });
-          dynamicGfx.stroke({ width: 1.5, color: 0x1a1817 });
+          if (ep.reflected) {
+            const spd = Math.hypot(ep.vx, ep.vy) || 1;
+            const tailX = ep.x - (ep.vx / spd) * 34;
+            const tailY = ep.y - (ep.vy / spd) * 34;
+            dynamicGfx.moveTo(tailX, tailY).lineTo(ep.x, ep.y);
+            dynamicGfx.stroke({ width: 7, color: 0xffca3a, alpha: 0.72, cap: 'round' });
+            dynamicGfx.moveTo(tailX + (ep.vx / spd) * 8, tailY + (ep.vy / spd) * 8).lineTo(ep.x, ep.y);
+            dynamicGfx.stroke({ width: 3, color: 0xfff8dc, alpha: 0.96, cap: 'round' });
+            dynamicGfx.circle(ep.x, ep.y, ep.radius);
+            dynamicGfx.fill({ color: 0xffd54f, alpha: 0.96 });
+            dynamicGfx.stroke({ width: 2, color: 0xb81d13 });
+          } else {
+            const pdx = ep.x - player.x;
+            const pdy = ep.y - player.y;
+            if (pdx * pdx + pdy * pdy <= 135 * 135) {
+              dynamicGfx.circle(ep.x, ep.y, ep.radius + 5);
+              dynamicGfx.stroke({ width: 2, color: 0xffca3a, alpha: 0.85 });
+            }
+            dynamicGfx.circle(ep.x, ep.y, ep.radius);
+            dynamicGfx.fill({ color: ep.color, alpha: 0.92 });
+            dynamicGfx.stroke({ width: 1.5, color: 0x1a1817 });
+          }
         }
 
         // 2. Player projectiles are rendered by MartialArtFX (per-skill sprites & trails)

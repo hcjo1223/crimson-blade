@@ -3696,6 +3696,27 @@ div.pause-weapon {
   }
 }
 
+/* =========================================================================
+   v2.3: Parry Timing Cue Glow on Mobile [경공·패링] Seal Button
+   ========================================================================= */
+.mobile-seal-btn.dash-btn.parry-hint-pulse {
+  border-color: #ffca3a !important;
+  box-shadow:
+    0 0 0 3px rgba(255, 202, 58, 0.85),
+    0 0 22px rgba(255, 202, 58, 0.78),
+    3px 4px 0 #1a1817 !important;
+  animation: parryCuePulse 0.34s ease-in-out infinite alternate;
+}
+
+@keyframes parryCuePulse {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.06);
+  }
+}
+
 
 
 

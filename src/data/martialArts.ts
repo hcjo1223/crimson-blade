@@ -117,6 +117,44 @@ export const WEAPON_PASSIVE_RULES = {
 };
 
 /**
+ * Data-driven Parry (흘리기·패링) & Martial-Art Timing Rework rules (v2.3):
+ * - Passive auto-cast aux skills deal 0.70× (-30%) so running in circles doesn't overshadow active play.
+ * - Timing triggers (Parry, Armor Break, Primary 3-hit Finisher) refund aux cooldowns and unleash
+ *   empowered Counter Arts (1.60×) or Harmony Arts (1.25×), plus reflect enemy projectiles!
+ */
+export const PARRY_TIMING_RULES = {
+  /** Just Dodge / Parry window when activating Lightfoot Dash (s). */
+  parryWindowSec: 0.22,
+  /** Final telegraph seconds where enemy flashes gold (parry timing cue & proactive deflect). */
+  parryTelegraphFlashSec: 0.26,
+  /** Radius (px) around hero where an incoming enemy projectile can be proactively parried. */
+  parryProjTriggerRadius: 78,
+  /** Radius (px) around hero where ALL enemy projectiles are reflected back at enemies on parry. */
+  parryReflectRadius: 165,
+  /** Reflected enemy projectile velocity multiplier & damage multiplier. */
+  parryReflectSpeedMult: 1.75,
+  parryReflectDamageMult: 3.2,
+  parryReflectMinDamage: 65,
+  parryReflectStunSec: 0.45,
+  /** Parry melee counter shockwave radius, base damage, stagger, and clang hit-stop. */
+  parryCounterRadius: 155,
+  parryCounterBaseDamage: 95,
+  parryCounterPostureStunSec: 0.75,
+  parryHitStop: 0.075,
+  /** Passive auto-cast auxiliary martial art damage multiplier (-30%). */
+  autoAuxDamageMult: 0.7,
+  /** Empowered Counter Art (패링·파갑 일섬 즉발 반격 무공) damage multiplier (1.6× base = 2.28× auto!). */
+  counterAuxDamageMult: 1.6,
+  /** Harmony Art (주무기 3타 마무리 적중 후 1.4초 이내 무공 발동) damage multiplier. */
+  harmonyAuxDamageMult: 1.25,
+  harmonyWindowSec: 1.4,
+  /** Cooldown refunds (s) on all equipped auxiliary skills for active timing play. */
+  parryCooldownRefundSec: 1.5,
+  finisherCooldownRefundSec: 0.75,
+  armorBreakCooldownRefundSec: 1.4,
+};
+
+/**
  * ★3 초식 진화 (and a few always-on traits) per auxiliary martial art. Anything left out uses the
  * generic star scaling in WeaponSystem (damage ×1.35/×1.95, range ×1.15/×1.38, +1/+3 projectiles,
  * pierce 1/2/4, cooldown ÷1.12/÷1.28).

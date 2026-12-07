@@ -1,5 +1,5 @@
 import { ENEMY_DEFS, EnemyArchetypeId, EnemyDef } from '@/data/enemies';
-import { HIT_FEEL_RULES } from '@/data/martialArts';
+import { COMBAT_RULES, HIT_FEEL_RULES, PARRY_TIMING_RULES } from '@/data/martialArts';
 import { Collision } from '@/core/Collision';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
 import { PlayerController } from './PlayerController';
@@ -57,6 +57,8 @@ export interface EnemyProjectile {
   damage: number;
   color: number;
   life: number;
+  /** True after being deflected back at enemies by a Parry (흘리기·패링). */
+  reflected: boolean;
 }
 
 export interface BloodHazardZone {
@@ -72,7 +74,7 @@ export interface BloodHazardZone {
 
 /**
  * 4-stage State Machine Enemy AI (CHASE -> TELEGRAPH -> EXECUTE -> RECOVER)
- * Supports 6 Sect Enemy Archetypes + 2 Bosses with zero-allocation object pools.
+ * Supports 6 Sect Enemy Archetypes + 4 Bosses with zero-allocation object pools.
  */
 export class EnemyAI {
   public readonly pool: EnemyInstance[] = [];
@@ -98,6 +100,10 @@ export class EnemyAI {
   public enemySpeedMult = 1.0;
   public spawnHpMult = 1.0;
   public statusDecayRate = 1.0;
+  /** Player attack multiplier forwarded from host for reflected projectile damage scaling. */
+  public playerAtkMult = 1.0;
+  /** True when an enemy attack or projectile is inside the golden parry timing cue near the hero. */
+  public parryHintActive = false;
 
   constructor(maxEnemies = 256) {
     this.maxEnemies = maxEnemies;
@@ -147,6 +153,7 @@ export class EnemyAI {
         damage: 14,
         color: 0xb81d13,
         life: 0,
+        reflected: false,
       });
     }
 
@@ -247,8 +254,85 @@ export class EnemyAI {
       p.damage = damage;
       p.color = color;
       p.life = life;
+      p.reflected = false;
       return;
     }
+  }
+
+  /**
+   * Reflects all enemy projectiles within parryReflectRadius back toward enemies at high speed,
+   * and posture-breaks nearby attacking enemies (Zero-GC). Returns count of reflected projectiles.
+   */
+  public reflectNearbyProjectiles(player: PlayerController): number {
+    const rSq = PARRY_TIMING_RULES.parryReflectRadius * PARRY_TIMING_RULES.parryReflectRadius;
+    let reflected = 0;
+
+    for (let i = 0; i < this.maxEnemyProjectiles; i++) {
+      const p = this.enemyProjectiles[i];
+      if (!p.active || p.reflected) continue;
+      const dx = p.x - player.x;
+      const dy = p.y - player.y;
+      if (dx * dx + dy * dy > rSq) continue;
+
+      p.reflected = true;
+      reflected++;
+      const spd = Math.max(320, Math.hypot(p.vx, p.vy)) * PARRY_TIMING_RULES.parryReflectSpeedMult;
+
+      // Aim reflected projectile at the nearest active enemy within 560px (else exact reverse)
+      let bestTarget: EnemyInstance | null = null;
+      let bestD2 = 560 * 560;
+      for (let eIdx = 0; eIdx < this.maxEnemies; eIdx++) {
+        const e = this.pool[eIdx];
+        if (!e.active) continue;
+        const ex = e.x - p.x;
+        const ey = e.y - p.y;
+        const d2 = ex * ex + ey * ey;
+        if (d2 < bestD2) {
+          bestD2 = d2;
+          bestTarget = e;
+        }
+      }
+
+      if (bestTarget && bestD2 > 1) {
+        const dist = Math.sqrt(bestD2);
+        p.vx = ((bestTarget.x - p.x) / dist) * spd;
+        p.vy = ((bestTarget.y - p.y) / dist) * spd;
+      } else {
+        const curSpd = Math.hypot(p.vx, p.vy) || 1;
+        p.vx = (-p.vx / curSpd) * spd;
+        p.vy = (-p.vy / curSpd) * spd;
+      }
+
+      p.damage = Math.max(
+        PARRY_TIMING_RULES.parryReflectMinDamage,
+        Math.round(p.damage * PARRY_TIMING_RULES.parryReflectDamageMult * this.playerAtkMult)
+      );
+      p.color = 0xffd54f;
+      p.radius = Math.min(14, p.radius + 3);
+      p.life = 1.8;
+    }
+
+    // Posture-break nearby melee/telegraphing attackers
+    const postureRSq = PARRY_TIMING_RULES.parryCounterRadius * PARRY_TIMING_RULES.parryCounterRadius;
+    for (let i = 0; i < this.maxEnemies; i++) {
+      const e = this.pool[i];
+      if (!e.active) continue;
+      if (e.state !== 'TELEGRAPH' && e.state !== 'EXECUTE') continue;
+      const dx = e.x - player.x;
+      const dy = e.y - player.y;
+      if (dx * dx + dy * dy > postureRSq) continue;
+      const stun = e.def.isBoss
+        ? PARRY_TIMING_RULES.parryCounterPostureStunSec * COMBAT_RULES.bossCcMultiplier
+        : PARRY_TIMING_RULES.parryCounterPostureStunSec;
+      e.stunTimer = Math.max(e.stunTimer, stun);
+      e.hitFlashTimer = 0.16;
+      if (e.state === 'TELEGRAPH' && !e.def.isBoss) {
+        e.state = 'RECOVER';
+        e.stateTimer = Math.max(0.45, e.def.recoverTime);
+      }
+    }
+
+    return reflected;
   }
 
   public spawnHazardZone(
@@ -279,7 +363,7 @@ export class EnemyAI {
     dt: number,
     player: PlayerController,
     grid: SpatialHashGrid,
-    onJustDodge: () => void,
+    onJustDodge: (reflectedCount: number) => void,
     onPlayerHit: (damage: number) => void,
     onEnemyKilled: (enemy: EnemyInstance) => void,
     onBomberExplode: (x: number, y: number, radius: number) => void,
@@ -288,12 +372,54 @@ export class EnemyAI {
     grid.clear();
     this.activeCount = 0;
     this.bossLaserActive = false;
+    this.parryHintActive = false;
+
+    const projHintRSq = 135 * 135;
+    const projParryRSq = PARRY_TIMING_RULES.parryProjTriggerRadius * PARRY_TIMING_RULES.parryProjTriggerRadius;
+    let canProactiveParry = false;
 
     for (let i = 0; i < this.maxEnemies; i++) {
       const e = this.pool[i];
       if (!e.active) continue;
       this.activeCount++;
       grid.insert(i, e.x, e.y);
+
+      // Golden parry cue & proactive melee parry detection
+      if (
+        (e.state === 'TELEGRAPH' && e.stateTimer <= PARRY_TIMING_RULES.parryTelegraphFlashSec) ||
+        e.state === 'EXECUTE'
+      ) {
+        const dx = e.x - player.x;
+        const dy = e.y - player.y;
+        const maxR = Math.min(240, e.def.attackRange + 55);
+        if (dx * dx + dy * dy <= maxR * maxR) {
+          this.parryHintActive = true;
+          canProactiveParry = true;
+        }
+      }
+    }
+
+    // Check nearby incoming enemy projectiles for parry hint & proactive parry
+    for (let i = 0; i < this.maxEnemyProjectiles; i++) {
+      const p = this.enemyProjectiles[i];
+      if (!p.active || p.reflected) continue;
+      const dx = p.x - player.x;
+      const dy = p.y - player.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= projHintRSq) {
+        this.parryHintActive = true;
+        if (dSq <= projParryRSq) {
+          canProactiveParry = true;
+        }
+      }
+    }
+
+    // Proactive Parry: pressing 경공·패링 inside the golden cue immediately deflects & counters!
+    if (player.justDodgeWindowRemaining > 0 && canProactiveParry) {
+      const reflected = this.reflectNearbyProjectiles(player);
+      if (player.triggerParrySuccess(reflected)) {
+        onJustDodge(reflected);
+      }
     }
 
     for (let i = 0; i < this.maxEnemies; i++) {
@@ -552,18 +678,55 @@ export class EnemyAI {
       const p = this.enemyProjectiles[i];
       if (!p.active) continue;
 
-      p.life -= projDt;
+      const stepDt = p.reflected ? dt : projDt;
+      p.life -= stepDt;
       if (p.life <= 0) {
         p.active = false;
         continue;
       }
 
-      p.x += p.vx * projDt;
-      p.y += p.vy * projDt;
+      p.x += p.vx * stepDt;
+      p.y += p.vy * stepDt;
+
+      if (p.reflected) {
+        // Reflected golden projectile shreds enemies & stuns on impact!
+        const hitCount = grid.queryRadius(p.x, p.y, p.radius + 36);
+        for (let k = 0; k < hitCount; k++) {
+          const enemy = this.pool[grid.queryResult[k]];
+          if (!enemy.active) continue;
+          if (Collision.checkCircleCircle(p.x, p.y, p.radius + 4, enemy.x, enemy.y, enemy.def.radius)) {
+            enemy.hp -= p.damage;
+            enemy.hitFlashTimer = 0.14;
+            const stun = enemy.def.isBoss
+              ? PARRY_TIMING_RULES.parryReflectStunSec * COMBAT_RULES.bossCcMultiplier
+              : PARRY_TIMING_RULES.parryReflectStunSec;
+            enemy.stunTimer = Math.max(enemy.stunTimer, stun);
+            const sp = Math.hypot(p.vx, p.vy) || 1;
+            const kb = enemy.def.isBoss ? 70 : 210;
+            enemy.knockVx = (p.vx / sp) * kb;
+            enemy.knockVy = (p.vy / sp) * kb;
+            p.active = false;
+            if (enemy.hp <= 0) {
+              enemy.active = false;
+              onEnemyKilled(enemy);
+            }
+            break;
+          }
+        }
+        continue;
+      }
 
       if (Collision.checkCircleCircle(p.x, p.y, p.radius, player.x, player.y, player.radius)) {
-        p.active = false;
-        this.resolvePlayerStrike(player, p.damage, onJustDodge, onPlayerHit);
+        if (player.justDodgeWindowRemaining > 0) {
+          // Direct projectile parry: keep it alive so reflectNearbyProjectiles turns it back!
+          const reflected = this.reflectNearbyProjectiles(player);
+          if (player.triggerParrySuccess(reflected)) {
+            onJustDodge(reflected);
+          }
+        } else {
+          p.active = false;
+          this.resolvePlayerStrike(player, p.damage, onJustDodge, onPlayerHit);
+        }
       }
     }
 
@@ -598,7 +761,7 @@ export class EnemyAI {
     e: EnemyInstance,
     player: PlayerController,
     grid: SpatialHashGrid,
-    onJustDodge: () => void,
+    onJustDodge: (reflectedCount: number) => void,
     onPlayerHit: (damage: number) => void,
     onEnemyKilled: (enemy: EnemyInstance) => void,
     onBomberExplode: (x: number, y: number, radius: number) => void
@@ -790,13 +953,15 @@ export class EnemyAI {
   private resolvePlayerStrike(
     player: PlayerController,
     damage: number,
-    onJustDodge: () => void,
+    onJustDodge: (reflectedCount: number) => void,
     onPlayerHit: (damage: number) => void
   ): void {
     const scaledDamage = Math.max(1, Math.round(damage * this.enemyAtkMult));
     const outcome = player.receiveAttack(scaledDamage);
     if (outcome === 'JUST_DODGE') {
-      onJustDodge();
+      const reflected = this.reflectNearbyProjectiles(player);
+      player.lastParryReflectedCount = reflected;
+      onJustDodge(reflected);
     } else if (outcome === 'HIT') {
       onPlayerHit(scaledDamage);
     }

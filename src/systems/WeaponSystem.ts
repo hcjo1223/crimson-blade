@@ -7,6 +7,7 @@ import {
   FUSION_BITS,
   HIT_FEEL_RULES,
   MartialFxKind,
+  PARRY_TIMING_RULES,
   PRIMARY_COMBO,
   PRIMARY_HIT_FEEL,
   PRIMARY_WEAPONS,
@@ -326,6 +327,14 @@ export class WeaponSystem {
     comboStep: 0,
   };
   private readonly effectEvent: EffectVisualEvent = { kind: 'VENOM', x: 0, y: 0, x2: 0, y2: 0, radius: 0 };
+  /** Active window (s) after Primary 3rd-hit Finisher where the next auto aux cast upgrades to 1.25× 합격! */
+  private harmonyWindowRemaining = 0;
+  /** Cycles equipped skills so each Parry / Armor Break showcases a fresh Counter Art. */
+  private counterCycleIndex = 0;
+  /** Short banner label set whenever Parry or Armor Break unleashes an instant Counter Art (consumed by App.tsx). */
+  public lastCounterArtLabel: string | null = null;
+  /** True when the latest Counter Art came from Armor Break (파갑 연계) rather than Parry (패링 반격). */
+  public lastCounterArtFromArmorBreak = false;
 
   constructor() {
     for (let i = 0; i < this.maxProjectiles; i++) {
@@ -399,6 +408,8 @@ export class WeaponSystem {
       this.pools[i].active = false;
     }
     this.auraFusionTick = 0;
+    this.harmonyWindowRemaining = 0;
+    this.lastCounterArtLabel = null;
   }
 
   public update(
@@ -433,31 +444,18 @@ export class WeaponSystem {
     if (this.primaryCooldown > 0) {
       this.primaryCooldown -= dt;
     }
+    if (this.harmonyWindowRemaining > 0) {
+      this.harmonyWindowRemaining = Math.max(0, this.harmonyWindowRemaining - dt);
+    }
 
-    // 0. Just Dodge 120px Counter Sword Wave (반격 검기 방출 + 0.04s 히트스톱)
+    // 0. Parry (흘리기·패링) 155px Counter Wave + Cooldown Refund + Instant 1.6× Counter Art!
     if (player.pendingCounterSlash) {
       player.pendingCounterSlash = false;
-      // 능파미보 · 반격 심법: 흘리기 성공 시 가장 긴 보조 무공 1개 쿨타임 즉시 초기화
-      if ((stats.dodgeSkillReset ?? 0) > 0 && equippedSkills.length > 0) {
-        let bestId: string | null = null;
-        let bestCd = 0;
-        for (let s = 0; s < equippedSkills.length; s++) {
-          const id = equippedSkills[s].skillId;
-          const cd = this.auxCooldowns.get(id) ?? 0;
-          if (cd > bestCd) {
-            bestCd = cd;
-            bestId = id;
-          }
-        }
-        if (bestId !== null) {
-          this.auxCooldowns.set(bestId, 0);
-        }
-      }
-      const counterRadius = 120;
-      const counterDmg = Math.round(65 * stats.attackMultiplier);
+      const counterRadius = PARRY_TIMING_RULES.parryCounterRadius;
+      const counterDmg = Math.round(PARRY_TIMING_RULES.parryCounterBaseDamage * stats.attackMultiplier);
 
-      this.emitSlash(onSlashVisual, 'COUNTER', primaryWeaponId, player.facingAngle, counterRadius, Math.PI * 2, 0xd97724, 0.28);
-      onHeavyHitStop(HIT_FEEL_RULES.counterHitStop, 0.12, 5);
+      this.emitSlash(onSlashVisual, 'COUNTER', primaryWeaponId, player.facingAngle, counterRadius, Math.PI * 2, 0xffca3a, 0.32);
+      onHeavyHitStop(PARRY_TIMING_RULES.parryHitStop, 0.16, 8);
 
       const count = this.query(player.x, player.y, counterRadius + 30, this.scratchA);
       for (let i = 0; i < count; i++) {
@@ -472,11 +470,20 @@ export class WeaponSystem {
             hitAngle,
             true,
             false,
-            HIT_FEEL_RULES.counterKnockback,
-            HIT_FEEL_RULES.counterStagger,
+            HIT_FEEL_RULES.counterKnockback * 1.15,
+            HIT_FEEL_RULES.counterStagger * 1.35,
             true
           );
         }
+      }
+
+      // Refund cooldowns across all equipped skills & immediately unleash 1 (or 2 with 능파미보) 1.6× Counter Art!
+      this.refundAllAuxCooldowns(PARRY_TIMING_RULES.parryCooldownRefundSec);
+      const counterCount = 1 + ((stats.dodgeSkillReset ?? 0) > 0 ? 1 : 0);
+      const triggered = this.unleashCounterArts(counterCount, player.x, player.y);
+      if (triggered) {
+        this.lastCounterArtLabel = triggered;
+        this.lastCounterArtFromArmorBreak = false;
       }
     }
 
@@ -743,11 +750,67 @@ export class WeaponSystem {
     return def.cooldown / (spd * starSpeedBonus);
   }
 
-  private castAuxiliarySkill(def: AuxiliarySkillDef, star: 1 | 2 | 3): void {
+  /** Shaves `seconds` off every equipped auxiliary skill's cooldown (active timing reward). */
+  private refundAllAuxCooldowns(seconds: number): void {
+    const eqs = this.equipped;
+    for (let s = 0; s < eqs.length; s++) {
+      const id = eqs[s].skillId;
+      const cur = this.auxCooldowns.get(id) ?? 0;
+      if (cur > 0) {
+        this.auxCooldowns.set(id, Math.max(0, cur - seconds));
+      }
+    }
+  }
+
+  /**
+   * Immediately unleashes `count` equipped auxiliary skills at 1.60× Counter Art damage!
+   * Cycles cleanly across slots so every equipped martial art shines on Parry / Armor Break.
+   */
+  private unleashCounterArts(count: number, focusX: number, focusY: number): string | null {
+    const eqs = this.equipped;
+    const len = eqs.length;
+    if (len === 0 || count <= 0) return null;
+
+    const toFire = Math.min(count, len);
+    let label = '';
+    for (let k = 0; k < toFire; k++) {
+      const idx = (this.counterCycleIndex + k) % len;
+      const eq = eqs[idx];
+      const def = AUX_SKILL_BY_ID[eq.skillId];
+      if (!def) continue;
+
+      if (def.behavior === 'FINISHER_BURST') {
+        this.castSingleFinisherBurst(def, eq.star, focusX, focusY, PARRY_TIMING_RULES.counterAuxDamageMult);
+      } else {
+        this.castAuxiliarySkill(def, eq.star, 'COUNTER');
+      }
+      // Set a 35% shorter recovery cooldown so active timing builds momentum cleanly
+      this.auxCooldowns.set(def.id, this.auxCooldownFor(def, eq.star) * 0.65);
+      label = label ? `${label} · ${def.shortName}` : def.name;
+    }
+    this.counterCycleIndex = (this.counterCycleIndex + toFire) % len;
+    return label || null;
+  }
+
+  private castAuxiliarySkill(
+    def: AuxiliarySkillDef,
+    star: 1 | 2 | 3,
+    mode: 'AUTO' | 'COUNTER' | 'HARMONY' = 'AUTO'
+  ): void {
     const s3 = star === 3;
     const starDmgMult = s3 ? 1.95 : star === 2 ? 1.35 : 1.0;
     const starRangeMult = s3 ? 1.38 : star === 2 ? 1.15 : 1.0;
-    const damage = Math.round(def.damage * this.stats.attackMultiplier * starDmgMult);
+    let timingMult = PARRY_TIMING_RULES.autoAuxDamageMult;
+    if (mode === 'COUNTER') {
+      timingMult = PARRY_TIMING_RULES.counterAuxDamageMult;
+    } else if (mode === 'HARMONY') {
+      timingMult = PARRY_TIMING_RULES.harmonyAuxDamageMult;
+    } else if (this.harmonyWindowRemaining > 0) {
+      // Consumes the 3rd-hit Finisher Harmony window -> upgrades this cast from 0.70× to 1.25×!
+      this.harmonyWindowRemaining = 0;
+      timingMult = PARRY_TIMING_RULES.harmonyAuxDamageMult;
+    }
+    const damage = Math.max(1, Math.round(def.damage * this.stats.attackMultiplier * starDmgMult * timingMult));
     const range = def.range * starRangeMult;
 
     switch (def.behavior) {
@@ -955,7 +1018,7 @@ export class WeaponSystem {
 
   /**
    * 이십사수매화검법: the primary finisher (3rd swing) connected at (x, y) — every ready
-   * FINISHER_BURST art blooms there.
+   * FINISHER_BURST art blooms there with the 1.25× Harmony timing bonus!
    */
   private castFinisherLinked(x: number, y: number): void {
     const eqs = this.equipped;
@@ -965,19 +1028,32 @@ export class WeaponSystem {
       if ((this.auxCooldowns.get(def.id) ?? 0) > 0) continue;
       const star = eqs[s].star;
       this.auxCooldowns.set(def.id, this.auxCooldownFor(def, star));
-      const s3 = star === 3;
-      const damage = Math.round(def.damage * this.stats.attackMultiplier * (s3 ? 1.95 : star === 2 ? 1.35 : 1.0));
-      const range = def.range * (s3 ? 1.38 : star === 2 ? 1.15 : 1.0);
-      this.emitBurstAt(def, star, x, y, range, false);
-      this.emitEffect('PLUM', x, y, s3 ? 1 : 0, 0, range);
-      this.burstHit(def, star, damage, range, x, y);
-      // 문파 융합 — 자전매화뇌: 매화 폭발 범위 내 적들에게 자색 낙뢰 연쇄 기폭
-      if (this.fusionMask & FUSION_BITS.plum_thunder) {
-        this.triggerPlumThunder(x, y, range, damage);
-      }
-      const echo = def.evo?.echoDelay3;
-      if (s3 && echo) this.queue(3, echo, def, star, 0, damage, range * 1.25, 0, 0, x, y);
+      this.castSingleFinisherBurst(def, star, x, y, PARRY_TIMING_RULES.harmonyAuxDamageMult);
     }
+  }
+
+  private castSingleFinisherBurst(
+    def: AuxiliarySkillDef,
+    star: 1 | 2 | 3,
+    x: number,
+    y: number,
+    timingMult: number
+  ): void {
+    const s3 = star === 3;
+    const damage = Math.max(
+      1,
+      Math.round(def.damage * this.stats.attackMultiplier * (s3 ? 1.95 : star === 2 ? 1.35 : 1.0) * timingMult)
+    );
+    const range = def.range * (s3 ? 1.38 : star === 2 ? 1.15 : 1.0);
+    this.emitBurstAt(def, star, x, y, range, false);
+    this.emitEffect('PLUM', x, y, s3 ? 1 : 0, 0, range);
+    this.burstHit(def, star, damage, range, x, y);
+    // 문파 융합 — 자전매화뇌: 매화 폭발 범위 내 적들에게 자색 낙뢰 연쇄 기폭
+    if (this.fusionMask & FUSION_BITS.plum_thunder) {
+      this.triggerPlumThunder(x, y, range, damage);
+    }
+    const echo = def.evo?.echoDelay3;
+    if (s3 && echo) this.queue(3, echo, def, star, 0, damage, range * 1.25, 0, 0, x, y);
   }
 
   /** 화염독장: lob at the densest cluster in range; ★3 rains several lobs round it. */
@@ -1833,12 +1909,28 @@ export class WeaponSystem {
         player.fistHasteRemaining = WEAPON_PASSIVE_RULES.fistHasteDuration;
       }
 
-      let freeze = isArmorBreak ? 0.06 : isFinisher ? feel.finisherHitStop : feel.hitStop;
+      let freeze = isArmorBreak ? 0.065 : isFinisher ? feel.finisherHitStop : feel.hitStop;
       if (hitCrit) freeze = Math.max(freeze, HIT_FEEL_RULES.critHitStop);
       // normal swings & finisher only freeze; 파갑 일섬 adds crisp impact shake
       onHeavyHitStop(freeze, isArmorBreak ? 0.14 : 0, isArmorBreak ? 6 : 0);
-      // 이십사수매화검법: blooms where the finisher landed
-      if (isFinisher) this.castFinisherLinked(sumX / hits, sumY / hits);
+
+      const cx = sumX / hits;
+      const cy = sumY / hits;
+
+      if (isArmorBreak) {
+        // 파갑 일섬 적중: 전 무공 쿨타임 1.4초 단축 + 1.6배 강화 반격 무공 1개 즉발 연계!
+        this.refundAllAuxCooldowns(PARRY_TIMING_RULES.armorBreakCooldownRefundSec);
+        const triggered = this.unleashCounterArts(1, cx, cy);
+        if (triggered) {
+          this.lastCounterArtLabel = triggered;
+          this.lastCounterArtFromArmorBreak = true;
+        }
+      } else if (isFinisher) {
+        // 주무기 3타 마무리 적중: 전 무공 쿨타임 0.75초 단축 + 1.4초간 다음 무공 1.25배 「합격」 강화!
+        this.refundAllAuxCooldowns(PARRY_TIMING_RULES.finisherCooldownRefundSec);
+        this.harmonyWindowRemaining = PARRY_TIMING_RULES.harmonyWindowSec;
+        this.castFinisherLinked(cx, cy);
+      }
     }
   }
 

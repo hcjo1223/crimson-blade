@@ -79,6 +79,23 @@ export class SoundSynth {
   }
 
   /**
+   * Parry / 쳐내기 성공 (쇳소리 쨍! + 투사체 반사 공명음)
+   */
+  public static playParryClang(reflectedCount = 0): void {
+    if (this.muted) return;
+    try {
+      // High metallic steel clash
+      zzfx(...[0.72, 0.01, 1520, 0.004, 0.09, 0.28, 2, 1.9, -4, 0, 320, 0.04, 0, 0.35, 0, 0.1, 0.02, 0.92, 0.03]);
+      // Deep resonant parry bell
+      zzfx(...[0.52, 0.02, 740, 0.008, 0.16, 0.36, 1, 1.4, 0, 0, 180, 0.05, 0, 0, 0, 0, 0.03, 0.88, 0.04]);
+      if (reflectedCount > 0) {
+        // Extra crisp ricochet ping when enemy projectiles fly back!
+        zzfx(...[0.45, 0.02, 2100, 0.004, 0.05, 0.18, 0, 1.2, 6, 0, 480, 0.03, 0, 0, 0, 0, 0, 0.85, 0.02]);
+      }
+    } catch {}
+  }
+
+  /**
    * Elemental Synergy Explosion (오행 상생 폭발)
    */
   public static playSynergy(): void {

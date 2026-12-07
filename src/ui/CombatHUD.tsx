@@ -25,6 +25,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
     maxQi,
     overdriveActive,
     mindEyeActive,
+    parryHintActive,
     dashCooldownRatio,
     auxCd0,
     auxCd1,
@@ -39,6 +40,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
     bossMaxHp,
     bossPhase2Accent,
     justDodgeBannerTimer,
+    justDodgeBannerText,
     synergyBannerText,
     pauseGame,
     triggerMobileDash,
@@ -339,12 +341,12 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
       {/* Calligraphic Center Stamp Notifications */}
       <div className="center-banner">
         {showJustDodge && (
-          <div className="just-dodge-stamp">心眼開眼 · 흘리기 성공! 파갑 일섬 준비 (+30% 진기)</div>
+          <div className="just-dodge-stamp">{justDodgeBannerText}</div>
         )}
         {synergyBannerText && <div className="synergy-stamp">{synergyBannerText}</div>}
       </div>
 
-      {/* Right-Thumb Mobile Action Seal Buttons (경공 흘리기 & 심법 개방) */}
+      {/* Right-Thumb Mobile Action Seal Buttons (경공·패링 & 심법 개방) */}
       <div className="mobile-action-cluster">
         <button
           type="button"
@@ -369,7 +371,9 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
 
         <button
           type="button"
-          className={`mobile-seal-btn dash-btn ${dashCooldownRatio > 0 ? 'on-cooldown' : ''} ${mindEyeActive ? 'mind-eye-btn' : ''}`}
+          className={`mobile-seal-btn dash-btn ${dashCooldownRatio > 0 ? 'on-cooldown' : ''} ${
+            mindEyeActive ? 'mind-eye-btn' : ''
+          } ${parryHintActive && dashCooldownRatio === 0 ? 'parry-hint-pulse' : ''}`}
           style={{ '--cd': dashCooldownRatio } as React.CSSProperties}
           onTouchStart={(e) => {
             e.preventDefault();
@@ -383,9 +387,15 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
           <span className="seal-key" aria-hidden="true">
             Shift
           </span>
-          <span className="seal-hanja">輕功</span>
-          <span className="seal-kor">{mindEyeActive ? '심안!' : '경공·흘리기'}</span>
-          <span className="seal-sub">{mindEyeActive ? '파갑 준비' : '0.15초 반격'}</span>
+          <span className="seal-hanja">{parryHintActive && dashCooldownRatio === 0 ? '破招' : '輕功'}</span>
+          <span className="seal-kor">
+            {parryHintActive && dashCooldownRatio === 0
+              ? '지금 패링!'
+              : mindEyeActive
+                ? '심안!'
+                : '경공·패링'}
+          </span>
+          <span className="seal-sub">{mindEyeActive ? '파갑 연계' : '0.22초 반사'}</span>
         </button>
       </div>
     </div>
