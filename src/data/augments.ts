@@ -122,9 +122,9 @@ export const AUGMENT_POOL: AugmentDef[] = [
   },
   {
     id: 'aug_dodge_instant_skill',
-    name: '능파미보 · 반격',
-    hanja: '凌波反擊',
-    description: '패링(흘리기) 성공 시 1.6배 강화된 반격 무공을 +1개(총 2개) 동시 즉발합니다.',
+    name: '능파미보 · 파갑',
+    hanja: '凌波破甲',
+    description: '패링 후 나가는 파갑 일섬의 피해 배율이 +0.7배(3.5배) 증가하고, 패링 시 전 무공 쿨타임이 추가로 1.5초 단축됩니다.',
     statKey: 'dodgeSkillReset',
     value: 1,
     maxStacks: 1,

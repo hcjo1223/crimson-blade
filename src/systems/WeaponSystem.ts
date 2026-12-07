@@ -328,14 +328,8 @@ export class WeaponSystem {
     comboStep: 0,
   };
   private readonly effectEvent: EffectVisualEvent = { kind: 'VENOM', x: 0, y: 0, x2: 0, y2: 0, radius: 0 };
-  /** Active window (s) after Primary 3rd-hit Finisher where the next auto aux cast upgrades to 1.25× 합격! */
+  /** Active window (s) after Primary 3rd-hit Finisher / Armor Break where the next natural aux cast upgrades to 1.25× 합격! */
   private harmonyWindowRemaining = 0;
-  /** Cycles equipped skills so each Parry / Armor Break showcases a fresh Counter Art. */
-  private counterCycleIndex = 0;
-  /** Short banner label set whenever Parry or Armor Break unleashes an instant Counter Art (consumed by App.tsx). */
-  public lastCounterArtLabel: string | null = null;
-  /** True when the latest Counter Art came from Armor Break (파갑 연계) rather than Parry (패링 반격). */
-  public lastCounterArtFromArmorBreak = false;
 
   constructor() {
     for (let i = 0; i < this.maxProjectiles; i++) {
@@ -410,7 +404,6 @@ export class WeaponSystem {
     }
     this.auraFusionTick = 0;
     this.harmonyWindowRemaining = 0;
-    this.lastCounterArtLabel = null;
   }
 
   public update(
@@ -449,13 +442,14 @@ export class WeaponSystem {
       this.harmonyWindowRemaining = Math.max(0, this.harmonyWindowRemaining - dt);
     }
 
-    // 0. Parry (흘리기·패링) 155px Counter Wave + Cooldown Refund + Instant 1.6× Counter Art!
+    // 0. Beat 1 — Parry (흘리기·패링): Pure defense/posture-break deflect (NO damage, NO instant aux-skill clutter!)
+    //    Weapon-specific sumi-e Parry VFX shines cleanly, repels & stuns nearby foes, and opens a 0.22s breath
+    //    before Beat 2 (파갑 일섬 — pure primary-weapon decisive strike).
     if (player.pendingCounterSlash) {
       player.pendingCounterSlash = false;
       const counterRadius = PARRY_TIMING_RULES.parryCounterRadius;
-      const counterDmg = Math.round(PARRY_TIMING_RULES.parryCounterBaseDamage * stats.attackMultiplier);
 
-      this.emitSlash(onSlashVisual, 'COUNTER', primaryWeaponId, player.facingAngle, counterRadius, Math.PI * 2, 0xffca3a, 0.32);
+      this.emitSlash(onSlashVisual, 'COUNTER', primaryWeaponId, player.facingAngle, counterRadius, Math.PI * 2, 0xffca3a, 0.34);
       onHeavyHitStop(PARRY_TIMING_RULES.parryHitStop, 0.16, 8);
 
       const count = this.query(player.x, player.y, counterRadius + 30, this.scratchA);
@@ -463,29 +457,29 @@ export class WeaponSystem {
         const enemy = enemyAI.pool[this.scratchA[i]];
         if (!enemy.active) continue;
         if (Collision.checkCircleCircle(player.x, player.y, counterRadius, enemy.x, enemy.y, enemy.def.radius)) {
-          const hitAngle = Math.atan2(enemy.y - player.y, enemy.x - player.x);
-          this.damageEnemy(
-            enemy,
-            counterDmg,
-            'NONE',
-            hitAngle,
-            true,
-            false,
-            HIT_FEEL_RULES.counterKnockback * 1.15,
-            HIT_FEEL_RULES.counterStagger * 1.35,
-            true
-          );
+          const away = Math.atan2(enemy.y - player.y, enemy.x - player.x);
+          const knockScale = enemy.def.isBoss ? HIT_FEEL_RULES.bossKnockbackScale : (enemy.def.knockbackScale ?? 1);
+          if (knockScale > 0) {
+            const spd = HIT_FEEL_RULES.counterKnockback * 1.25 * knockScale;
+            enemy.knockVx = Math.cos(away) * spd;
+            enemy.knockVy = Math.sin(away) * spd;
+          }
+          enemy.stunTimer = Math.max(enemy.stunTimer, WeaponSystem.ccFor(enemy, PARRY_TIMING_RULES.parryCounterPostureStunSec));
+          enemy.hitFlashTimer = 0.1;
+          if (!enemy.def.isBoss && (enemy.state === 'TELEGRAPH' || enemy.state === 'EXECUTE')) {
+            enemy.state = 'RECOVER';
+            enemy.stateTimer = 0.65;
+          }
         }
       }
 
-      // Refund cooldowns across all equipped skills & immediately unleash 1 (or 2 with 능파미보) 1.6× Counter Art!
-      this.refundAllAuxCooldowns(PARRY_TIMING_RULES.parryCooldownRefundSec);
-      const counterCount = 1 + ((stats.dodgeSkillReset ?? 0) > 0 ? 1 : 0);
-      const triggered = this.unleashCounterArts(counterCount, player.x, player.y);
-      if (triggered) {
-        this.lastCounterArtLabel = triggered;
-        this.lastCounterArtFromArmorBreak = false;
-      }
+      // Cancel any in-progress light swing & insert a crisp 0.22s breath so Parry and 파갑 일섬 read as 2 distinct beats!
+      this.comboLeft = 0;
+      this.primaryCooldown = Math.max(this.primaryCooldown, PARRY_TIMING_RULES.parryToArmorBreakGapSec);
+
+      // Refund cooldowns across all equipped skills (doubled with 능파미보 · 파갑)
+      const extraRefund = (stats.dodgeSkillReset ?? 0) > 0 ? PARRY_TIMING_RULES.parryCooldownRefundSec : 0;
+      this.refundAllAuxCooldowns(PARRY_TIMING_RULES.parryCooldownRefundSec + extraRefund);
     }
 
     // 0.5 Overdrive (심법 개방) Omni-Directional Infinite Weapon Flurry (0.095s 사방 무한 평타 난무!)
@@ -793,51 +787,19 @@ export class WeaponSystem {
     }
   }
 
-  /**
-   * Immediately unleashes `count` equipped auxiliary skills at 1.60× Counter Art damage!
-   * Cycles cleanly across slots so every equipped martial art shines on Parry / Armor Break.
-   */
-  private unleashCounterArts(count: number, focusX: number, focusY: number): string | null {
-    const eqs = this.equipped;
-    const len = eqs.length;
-    if (len === 0 || count <= 0) return null;
-
-    const toFire = Math.min(count, len);
-    let label = '';
-    for (let k = 0; k < toFire; k++) {
-      const idx = (this.counterCycleIndex + k) % len;
-      const eq = eqs[idx];
-      const def = AUX_SKILL_BY_ID[eq.skillId];
-      if (!def) continue;
-
-      if (def.behavior === 'FINISHER_BURST') {
-        this.castSingleFinisherBurst(def, eq.star, focusX, focusY, PARRY_TIMING_RULES.counterAuxDamageMult);
-      } else {
-        this.castAuxiliarySkill(def, eq.star, 'COUNTER');
-      }
-      // Set a 35% shorter recovery cooldown so active timing builds momentum cleanly
-      this.auxCooldowns.set(def.id, this.auxCooldownFor(def, eq.star) * 0.65);
-      label = label ? `${label} · ${def.shortName}` : def.name;
-    }
-    this.counterCycleIndex = (this.counterCycleIndex + toFire) % len;
-    return label || null;
-  }
-
   private castAuxiliarySkill(
     def: AuxiliarySkillDef,
     star: 1 | 2 | 3,
-    mode: 'AUTO' | 'COUNTER' | 'HARMONY' = 'AUTO'
+    mode: 'AUTO' | 'HARMONY' = 'AUTO'
   ): void {
     const s3 = star === 3;
     const starDmgMult = s3 ? 1.95 : star === 2 ? 1.35 : 1.0;
     const starRangeMult = s3 ? 1.38 : star === 2 ? 1.15 : 1.0;
     let timingMult = PARRY_TIMING_RULES.autoAuxDamageMult;
-    if (mode === 'COUNTER') {
-      timingMult = PARRY_TIMING_RULES.counterAuxDamageMult;
-    } else if (mode === 'HARMONY') {
+    if (mode === 'HARMONY') {
       timingMult = PARRY_TIMING_RULES.harmonyAuxDamageMult;
     } else if (this.harmonyWindowRemaining > 0) {
-      // Consumes the 3rd-hit Finisher Harmony window -> upgrades this cast from 0.70× to 1.25×!
+      // Consumes the 3rd-hit Finisher / Armor Break Harmony window -> upgrades this cast from 0.70× to 1.25×!
       this.harmonyWindowRemaining = 0;
       timingMult = PARRY_TIMING_RULES.harmonyAuxDamageMult;
     }
@@ -1809,14 +1771,23 @@ export class WeaponSystem {
     }
 
     const feel = PRIMARY_HIT_FEEL[weapon.id] || PRIMARY_HIT_FEEL[DEFAULT_PRIMARY_WEAPON];
-    const knock = isArmorBreak ? feel.finisherKnockback * 1.25 : isFinisher ? feel.finisherKnockback : feel.knockback;
-    const stagger = isArmorBreak ? Math.max(0.28, feel.finisherStagger) : isFinisher ? feel.finisherStagger : feel.stagger;
+    const knock = isArmorBreak ? feel.finisherKnockback * 1.35 : isFinisher ? feel.finisherKnockback : feel.knockback;
+    const stagger = isArmorBreak ? Math.max(0.35, feel.finisherStagger * 1.3) : isFinisher ? feel.finisherStagger : feel.stagger;
     const rangeMult = stats.weaponRangeMult ?? 1.0;
-    const reach = (isArmorBreak ? weapon.range * 1.45 : weapon.range) * rangeMult;
+    const reach = (isArmorBreak ? weapon.range * PARRY_TIMING_RULES.armorBreakRangeMult : weapon.range) * rangeMult;
     const arc = isArmorBreak ? Math.min(Math.PI * 1.35, weapon.arcAngle * 1.35) : weapon.arcAngle;
     const finisherBonus = isFinisher ? (stats.finisherDamageMult ?? 1.0) : 1.0;
     const critMultBonus = stats.critMultiplierBonus ?? 0;
     const bloodCritBonus = (stats.bloodBondTier ?? 0) >= 2 ? 0.1 : 0;
+    const armorBreakBonusCrit = (stats.dodgeSkillReset ?? 0) > 0 ? PARRY_TIMING_RULES.armorBreakBonusCritMult : 0;
+    // 파갑 일섬은 경타(0.45)가 아닌 무기 전력을 실은 일격으로 발동 (권·창 보정 포함)
+    const stepWeight = isArmorBreak
+      ? weapon.id === 'fist'
+        ? 1.65
+        : weapon.id === 'spear'
+          ? 1.3
+          : 1.0
+      : steps[step];
 
     this.slashEvent.comboStep = step;
     this.emitSlash(
@@ -1827,7 +1798,7 @@ export class WeaponSystem {
       reach,
       arc,
       isArmorBreak ? 0xd91c12 : weapon.color,
-      isArmorBreak ? 0.34 : 0.22
+      isArmorBreak ? 0.36 : 0.22
     );
 
     const count = this.query(player.x, player.y, reach + 45, this.scratchA);
@@ -1903,13 +1874,13 @@ export class WeaponSystem {
         const isCrit = isArmorBreak || Math.random() < stats.critChance + critBonus;
         if (isCrit) hitCrit = true;
         const critMult = isArmorBreak
-          ? 2.0 + critMultBonus
+          ? PARRY_TIMING_RULES.armorBreakCritMult + armorBreakBonusCrit + critMultBonus
           : isCrit
             ? COMBAT_RULES.critMultiplier + critMultBonus
             : 1.0;
         const dmg = Math.round(
           weapon.damage *
-            steps[step] *
+            stepWeight *
             stats.attackMultiplier *
             critMult *
             finisherBonus *
@@ -1926,6 +1897,9 @@ export class WeaponSystem {
         // push straight away from the swordsman so the crowd fans out from the blade
         const away = Math.atan2(enemy.y - player.y, enemy.x - player.x);
         this.damageEnemy(enemy, dmg, elem, away, isCrit, false, knock, stagger, pierceShield);
+        if (isArmorBreak && enemy.active && enemy.def.frontShieldReduction) {
+          enemy.stunTimer = Math.max(enemy.stunTimer, WeaponSystem.ccFor(enemy, 1.0));
+        }
       }
     }
     this.finisherActive = false;
@@ -1940,22 +1914,18 @@ export class WeaponSystem {
         player.fistHasteRemaining = WEAPON_PASSIVE_RULES.fistHasteDuration;
       }
 
-      let freeze = isArmorBreak ? 0.065 : isFinisher ? feel.finisherHitStop : feel.hitStop;
+      let freeze = isArmorBreak ? 0.075 : isFinisher ? feel.finisherHitStop : feel.hitStop;
       if (hitCrit) freeze = Math.max(freeze, HIT_FEEL_RULES.critHitStop);
       // normal swings & finisher only freeze; 파갑 일섬 adds crisp impact shake
-      onHeavyHitStop(freeze, isArmorBreak ? 0.14 : 0, isArmorBreak ? 6 : 0);
+      onHeavyHitStop(freeze, isArmorBreak ? 0.16 : 0, isArmorBreak ? 7 : 0);
 
       const cx = sumX / hits;
       const cy = sumY / hits;
 
       if (isArmorBreak) {
-        // 파갑 일섬 적중: 전 무공 쿨타임 1.4초 단축 + 1.6배 강화 반격 무공 1개 즉발 연계!
+        // Beat 2 — 파갑 일섬 적중: 순수 주무기 결정타만 발동 (보조 무공 즉발 제거, 전 무공 쿨 -1.4s + 합격 버프)
         this.refundAllAuxCooldowns(PARRY_TIMING_RULES.armorBreakCooldownRefundSec);
-        const triggered = this.unleashCounterArts(1, cx, cy);
-        if (triggered) {
-          this.lastCounterArtLabel = triggered;
-          this.lastCounterArtFromArmorBreak = true;
-        }
+        this.harmonyWindowRemaining = PARRY_TIMING_RULES.harmonyWindowSec;
       } else if (isFinisher) {
         // 주무기 3타 마무리 적중: 전 무공 쿨타임 0.75초 단축 + 1.4초간 다음 무공 1.25배 「합격」 강화!
         this.refundAllAuxCooldowns(PARRY_TIMING_RULES.finisherCooldownRefundSec);

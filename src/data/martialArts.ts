@@ -117,10 +117,11 @@ export const WEAPON_PASSIVE_RULES = {
 };
 
 /**
- * Data-driven Parry (흘리기·패링) & Martial-Art Timing Rework rules (v2.3):
- * - Passive auto-cast aux skills deal 0.70× (-30%) so running in circles doesn't overshadow active play.
- * - Timing triggers (Parry, Armor Break, Primary 3-hit Finisher) refund aux cooldowns and unleash
- *   empowered Counter Arts (1.60×) or Harmony Arts (1.25×), plus reflect enemy projectiles!
+ * Data-driven Parry (흘리기·패링) & Armor Break (파갑 일섬) 2-beat rules (v2.4):
+ * - Beat 1 (Parry): Pure defense/disrupt — weapon-specific sumi-e deflect VFX, projectile reflection,
+ *   155px posture-break stun & repel (no damage, no aux-skill clutter), +30% Qi, -1.5s aux cooldown, 2.6s Mind Eye.
+ * - Beat 2 (파갑 일섬, after 0.22s breath): Pure primary-weapon decisive strike — 1.5× reach, 2.8× guaranteed crit
+ *   (3.5× with 능파미보), full shield shatter + stun, aux cooldown refund & Harmony window (NO instant aux spam).
  */
 export const PARRY_TIMING_RULES = {
   /** Just Dodge / Parry window when activating Lightfoot Dash (s). */
@@ -138,16 +139,20 @@ export const PARRY_TIMING_RULES = {
   parryReflectDamageMult: 3.2,
   parryReflectMinDamage: 65,
   parryReflectStunSec: 0.45,
-  /** Parry melee counter shockwave radius, base damage, stagger, and clang hit-stop. */
+  /** Parry posture-break repel shockwave radius, stun duration, clang hit-stop, and clean gap before 파갑 일섬. */
   parryCounterRadius: 155,
-  parryCounterBaseDamage: 95,
-  parryCounterPostureStunSec: 0.9,
+  parryCounterPostureStunSec: 1.1,
   parryHitStop: 0.075,
+  /** Brief breath (s) between Parry deflect and automatic 파갑 일섬 so both beats read clearly. */
+  parryToArmorBreakGapSec: 0.22,
+  /** Pure primary-weapon 파갑 일섬 reach & guaranteed crit multipliers. */
+  armorBreakRangeMult: 1.5,
+  armorBreakCritMult: 2.8,
+  /** Extra 파갑 일섬 crit multiplier granted by 능파미보 · 파갑 augment. */
+  armorBreakBonusCritMult: 0.7,
   /** Passive auto-cast auxiliary martial art damage multiplier (-30%). */
   autoAuxDamageMult: 0.7,
-  /** Empowered Counter Art (패링·파갑 일섬 즉발 반격 무공) damage multiplier (1.6× base = 2.28× auto!). */
-  counterAuxDamageMult: 1.6,
-  /** Harmony Art (주무기 3타 마무리 적중 후 1.4초 이내 무공 발동) damage multiplier. */
+  /** Harmony Art (주무기 3타 마무리 / 파갑 일섬 적중 후 1.4초 이내 자연 시전 무공) damage multiplier. */
   harmonyAuxDamageMult: 1.25,
   harmonyWindowSec: 1.4,
   /** Cooldown refunds (s) on all equipped auxiliary skills for active timing play. */
