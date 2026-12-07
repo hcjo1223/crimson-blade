@@ -2,9 +2,11 @@ import {
   AUXILIARY_SKILLS,
   AuxiliarySkillDef,
   COMBAT_RULES,
+  CORPSE_NOVA_PASSIVE,
   DEFAULT_PRIMARY_WEAPON,
   ElementType,
   FUSION_BITS,
+  FUSION_TUNING,
   HIT_FEEL_RULES,
   MartialFxKind,
   PARRY_TIMING_RULES,
@@ -276,6 +278,8 @@ export class WeaponSystem {
   private readonly scratchC = new Int32Array(128);
   private outlandSpreading = false;
   private corpseDetonating = false;
+  /** 혈마강시진 passive internal cooldown (CORPSE_NOVA_PASSIVE.internalCooldownSec). */
+  private corpseNovaCooldown = 0;
 
   // Per-frame context (set at the top of update, so helpers need no long parameter lists)
   private player!: PlayerController;
@@ -408,6 +412,7 @@ export class WeaponSystem {
     this.auraFusionTick = 0;
     this.harmonyWindowRemaining = 0;
     this.harmonyFinisherGapRemaining = 0;
+    this.corpseNovaCooldown = 0;
   }
 
   /** New run: on top of {@link clearProjectiles}, drops cooldowns and combo state left over from the last run. */
@@ -460,6 +465,7 @@ export class WeaponSystem {
     if (this.harmonyFinisherGapRemaining > 0) {
       this.harmonyFinisherGapRemaining = Math.max(0, this.harmonyFinisherGapRemaining - dt);
     }
+    if (this.corpseNovaCooldown > 0) this.corpseNovaCooldown -= dt;
 
     // 0. Beat 1 — Parry (흘리기·패링): Pure defense/posture-break deflect (NO damage, NO instant aux-skill clutter!)
     //    Weapon-specific sumi-e Parry VFX shines cleanly, repels & stuns nearby foes, and opens a 0.22s breath
@@ -1032,7 +1038,7 @@ export class WeaponSystem {
 
   /**
    * 이십사수매화검법: the primary finisher (3rd swing) connected at (x, y) — every ready
-   * FINISHER_BURST art blooms there with the 1.25× Harmony timing bonus!
+   * FINISHER_BURST art blooms there (FUSION_TUNING.plumFinisherDamageMult).
    */
   private castFinisherLinked(x: number, y: number): void {
     const eqs = this.equipped;
@@ -1042,7 +1048,7 @@ export class WeaponSystem {
       if ((this.auxCooldowns.get(def.id) ?? 0) > 0) continue;
       const star = eqs[s].star;
       this.auxCooldowns.set(def.id, this.auxCooldownFor(def, star));
-      this.castSingleFinisherBurst(def, star, x, y, PARRY_TIMING_RULES.harmonyAuxDamageMult);
+      this.castSingleFinisherBurst(def, star, x, y, FUSION_TUNING.plumFinisherDamageMult);
     }
   }
 
@@ -1554,10 +1560,10 @@ export class WeaponSystem {
     }
   }
 
-  /** 문파 융합 — 자전매화뇌: 매화 폭발 범위 내 적 2명에게 자색 낙뢰 연쇄 기폭. */
+  /** 문파 융합 — 자전매화뇌: 매화 폭발 범위 내 가장 가까운 적에게 자색 낙뢰 기폭. */
   private triggerPlumThunder(x: number, y: number, range: number, baseDamage: number): void {
-    const found = this.pickNearest(x, y, range, 2, false, 0);
-    const dmg = Math.round(baseDamage * 0.85);
+    const found = this.pickNearest(x, y, range, FUSION_TUNING.plumThunderBolts, false, 0);
+    const dmg = Math.round(baseDamage * FUSION_TUNING.plumThunderDamageMult);
     for (let t = 0; t < found; t++) {
       const target = this.enemyAI.pool[this.pickIdx[t]];
       if (!target.active) continue;
@@ -2124,7 +2130,7 @@ export class WeaponSystem {
             break;
           }
         }
-        if (corpseStar > 0) {
+        if (corpseStar > 0 && this.corpseNovaCooldown <= 0) {
           let inPool = false;
           if (this.fusionMask & FUSION_BITS.blood_inferno) {
             for (let pi = 0; pi < MAX_POOLS; pi++) {
@@ -2138,14 +2144,15 @@ export class WeaponSystem {
               }
             }
           }
-          const procChance = inPool ? 1.0 : corpseStar === 3 ? 0.75 : 0.4;
+          const procChance = inPool ? 1.0 : CORPSE_NOVA_PASSIVE.procChance[corpseStar];
           if (Math.random() < procChance) {
             this.corpseDetonating = true;
+            this.corpseNovaCooldown = CORPSE_NOVA_PASSIVE.internalCooldownSec;
             const cDef = AUX_SKILL_BY_ID.blood_corpse_nova;
-            const baseR = corpseStar === 3 ? 150 : corpseStar === 2 ? 122 : 105;
-            const finalR = inPool ? Math.round(baseR * 1.6) : baseR;
+            const baseR = CORPSE_NOVA_PASSIVE.radius[corpseStar];
+            const finalR = inPool ? Math.round(baseR * CORPSE_NOVA_PASSIVE.inPoolRadiusMult) : baseR;
             const cDmg = Math.round(
-              (cDef?.damage ?? 48) * this.stats.attackMultiplier * (corpseStar === 3 ? 1.7 : corpseStar === 2 ? 1.25 : 0.9)
+              (cDef?.damage ?? 48) * this.stats.attackMultiplier * CORPSE_NOVA_PASSIVE.damageMult[corpseStar]
             );
             this.triggerBlast(deadX, deadY, finalR, cDmg, 'BURN', 0xa81b12, 0xff6b35);
             this.corpseDetonating = false;

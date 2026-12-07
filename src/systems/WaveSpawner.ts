@@ -1,4 +1,5 @@
 import { EnemyArchetypeId } from '@/data/enemies';
+import { AMBUSH_SQUAD_RULES } from '@/data/factions';
 import { FactionId } from '@/data/martialArts';
 import { BOSS_DEATH_GRACE, WAVE_CLEAR_GRACE, WAVE_DEFS, WaveDef } from '@/data/waves';
 import { EnemyAI, EnemyInstance } from './EnemyAI';
@@ -176,11 +177,11 @@ export class WaveSpawner {
         squad[i],
         x,
         y,
-        this.currentWaveDef.hpMultiplier * 1.45,
+        this.currentWaveDef.hpMultiplier * AMBUSH_SQUAD_RULES.hpMult,
         0,
         true,
         color,
-        15
+        AMBUSH_SQUAD_RULES.bonusCoins
       );
     }
   }

@@ -108,6 +108,28 @@ export const COMBAT_RULES = {
   synergyLockSec: 0.6,
 };
 
+/**
+ * 혈마강시진 passive: on-kill corpse blast, indexed by star (index 0 unused).
+ * Internal cooldown keeps a dense crowd from chaining blasts every frame (★3 crowd DPS was ~550, top of the table).
+ * 혈화연옥 (inside a 화염독장 pool) still procs at 100% with 1.6× radius, but shares the internal cooldown.
+ */
+export const CORPSE_NOVA_PASSIVE = {
+  procChance: [0, 0.2, 0.25, 0.4],
+  damageMult: [0, 0.6, 0.85, 1.2],
+  radius: [0, 105, 122, 150],
+  inPoolRadiusMult: 1.6,
+  internalCooldownSec: 0.25,
+} as const;
+
+/** Fusion & finisher-linked tuning (자전매화뇌 · 매화검법). */
+export const FUSION_TUNING = {
+  /** 이십사수매화검법 finisher bloom damage multiplier (was always the 1.25× Harmony bonus). */
+  plumFinisherDamageMult: 1.0,
+  /** 자전매화뇌: purple bolts per bloom and their share of the bloom damage (was 2 × 0.85). */
+  plumThunderBolts: 1,
+  plumThunderDamageMult: 0.5,
+} as const;
+
 /** Data-driven tuning constants for the 3 Primary Weapon passive personalities (패키지 A). */
 export const WEAPON_PASSIVE_RULES = {
   /** 도법 (패왕검기): 3타 마무리 적중 수마다 피해 +6% (최대 6명=+36%), 3명+ 적중 시 진기 +12 */
@@ -512,7 +534,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     behavior: 'FINISHER_BURST',
     description: '주무기 마무리 일격(3타)이 적중하면 그 자리에서 매화 검기가 흩날리며 폭발해 내상을 남깁니다.',
     evolutionDesc: '★3 초식 진화: 만개한 매화나무 환영과 함께 꽃보라가 두 번 연쇄 폭발합니다.',
-    cooldown: 1.8,
+    cooldown: 2.4,
     damage: 31,
     range: 130,
     projectileSpeed: 0,
@@ -730,8 +752,8 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     faction: 'BLOOD_SECT',
     element: 'BURN',
     behavior: 'CORPSE_SEAL',
-    description: '적 무리에 붉은 혈인을 새겨 폭발시키며, 적 처치 시에도 40% 확률로 시체가 화염 폭발합니다.',
-    evolutionDesc: '★3 초식 진화: 폭발 반경 +40% 및 시체 폭발 발동 확률이 75%로 대폭 상승합니다.',
+    description: '적 무리에 붉은 혈인을 새겨 폭발시키며, 적 처치 시에도 20%(★2 25%) 확률로 시체가 화염 폭발합니다.',
+    evolutionDesc: '★3 초식 진화: 폭발 반경 +40% 및 시체 폭발 발동 확률이 40%로 상승합니다.',
     cooldown: 4.4,
     damage: 48,
     range: 340,
@@ -893,7 +915,7 @@ export const SECT_FUSIONS: readonly SectFusionDef[] = [
     skillB: 'lightning_step',
     minStar: 2,
     color: '#7b4b94',
-    description: '이십사수매화검법 폭발 시 범위 내 적들에게 자색 낙뢰가 연쇄 기폭되어 뇌화폭렬을 자동 유도합니다.',
+    description: '이십사수매화검법 폭발 시 범위 내 가장 가까운 적에게 자색 낙뢰가 기폭되어 뇌화폭렬을 자동 유도합니다.',
   },
   {
     id: 'venom_swords',

@@ -13,6 +13,7 @@ import {
 import {
   ENVOY_DEALS,
   EnvoyDealDef,
+  ENVOY_STAR_FALLBACK_COINS,
   FACTION_RIVALS,
   FactionBondTier,
   INITIAL_REPUTATION,
@@ -481,7 +482,7 @@ function rollEnvoyOffers(count = 2, equippedCount = 1): EnvoyDealDef[] {
     const faction = factions.splice(fIdx, 1)[0];
     const deals = ENVOY_DEALS.filter((d) => {
       if (d.faction !== faction) return false;
-      // 동창 비급 하사(즉시 ★3 승급)는 보유 비급이 2종 이상일 때부터 등장
+      // 동창 비급 하사(즉시 한 단계 승급)는 보유 비급이 2종 이상일 때부터 등장
       if (d.id === 'imperial_instant_evolve' && equippedCount < 2) return false;
       return true;
     });
@@ -911,17 +912,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (r.statusDurationMult) newStats.statusDurationMultiplier += r.statusDurationMult;
 
     let extraRewardNote = '';
-    if (r.instantMaxStar) {
+    if (r.instantStarUp) {
       const candidates = updatedSkills.filter((eq) => eq.star < 3);
       if (candidates.length > 0) {
         const target = candidates[Math.floor(Math.random() * candidates.length)];
-        target.star = 3;
-        target.count = 4;
+        target.star = target.star === 1 ? 2 : 3;
+        target.count = target.star === 2 ? Math.max(2, target.count) : 4;
         const def = AUXILIARY_SKILLS.find((a) => a.id === target.skillId);
-        extraRewardNote = ` · ${def?.name ?? target.skillId} ★3 승급!`;
+        extraRewardNote = ` · ${def?.name ?? target.skillId} ★${target.star} 승급!`;
       } else {
-        newCoins += 65;
-        extraRewardNote = ' · 엽전 +65냥 대체 지급';
+        newCoins += ENVOY_STAR_FALLBACK_COINS.starUp;
+        extraRewardNote = ` · 엽전 +${ENVOY_STAR_FALLBACK_COINS.starUp}냥 대체 지급`;
       }
     } else if (r.upgradeRandomOwnedStar) {
       const candidates = updatedSkills.filter((eq) => eq.star < 3);
@@ -932,8 +933,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         const def = AUXILIARY_SKILLS.find((a) => a.id === target.skillId);
         extraRewardNote = ` · ${def?.name ?? target.skillId} ★${target.star} 수련!`;
       } else {
-        newCoins += 35;
-        extraRewardNote = ' · 엽전 +35냥';
+        newCoins += ENVOY_STAR_FALLBACK_COINS.upgradeRandom;
+        extraRewardNote = ` · 엽전 +${ENVOY_STAR_FALLBACK_COINS.upgradeRandom}냥`;
       }
     }
 
