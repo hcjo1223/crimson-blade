@@ -31,6 +31,8 @@ export interface EnemyDef {
   isBomber?: boolean;
   isRangedArcher?: boolean;
   isBloodMage?: boolean;
+  /** Sweep arc (radians) for melee cleave enemies (renders visible ground fan & sector hitbox). */
+  meleeArc?: number;
 }
 
 export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
@@ -42,11 +44,12 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     speed: 120,
     radius: 16,
     damage: 12,
-    attackRange: 46,
-    telegraphTime: 0.45,
-    executeTime: 0.15,
-    recoverTime: 0.4,
+    attackRange: 64,
+    telegraphTime: 0.58,
+    executeTime: 0.16,
+    recoverTime: 0.42,
     coinDrop: 3,
+    meleeArc: Math.PI * 0.62,
   },
   ENM_ASSASSIN: {
     id: 'ENM_ASSASSIN',
@@ -57,7 +60,7 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     radius: 14,
     damage: 18,
     attackRange: 150,
-    telegraphTime: 0.42,
+    telegraphTime: 0.48,
     executeTime: 0.22,
     recoverTime: 0.4,
     coinDrop: 4,
@@ -72,7 +75,7 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     radius: 15,
     damage: 14,
     attackRange: 310,
-    telegraphTime: 0.52,
+    telegraphTime: 0.54,
     executeTime: 0.15,
     recoverTime: 0.85,
     coinDrop: 4,
@@ -86,13 +89,14 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     speed: 76,
     radius: 23,
     damage: 24,
-    attackRange: 64,
-    telegraphTime: 0.6,
+    attackRange: 80,
+    telegraphTime: 0.68,
     executeTime: 0.22,
     recoverTime: 0.65,
     coinDrop: 7,
     frontShieldReduction: 0.7,
     knockbackScale: 0.45,
+    meleeArc: Math.PI * 0.72,
   },
   ENM_BOMBER: {
     id: 'ENM_BOMBER',

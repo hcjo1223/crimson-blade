@@ -335,12 +335,14 @@ html,
   font-size: 1.05rem;
   font-weight: 900;
   letter-spacing: 0.1em;
+  word-break: keep-all;
   box-shadow: 0 0 20px rgba(184, 29, 19, 0.85);
   animation: stampPop 0.22s ease-out;
 }
 
 .synergy-stamp {
   display: inline-block;
+  word-break: keep-all;
   margin-top: 6px;
   background: rgba(26, 24, 23, 0.92);
   color: #ffb74d;

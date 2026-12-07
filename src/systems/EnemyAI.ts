@@ -312,23 +312,30 @@ export class EnemyAI {
       p.life = 1.8;
     }
 
-    // Posture-break nearby melee/telegraphing attackers
-    const postureRSq = PARRY_TIMING_RULES.parryCounterRadius * PARRY_TIMING_RULES.parryCounterRadius;
+    // Posture-break & physically bounce back nearby melee/telegraphing/executing attackers
     for (let i = 0; i < this.maxEnemies; i++) {
       const e = this.pool[i];
       if (!e.active) continue;
       if (e.state !== 'TELEGRAPH' && e.state !== 'EXECUTE') continue;
       const dx = e.x - player.x;
       const dy = e.y - player.y;
-      if (dx * dx + dy * dy > postureRSq) continue;
+      const parryR = Math.max(
+        PARRY_TIMING_RULES.parryCounterRadius,
+        e.def.meleeArc ? e.def.attackRange + PARRY_TIMING_RULES.parryMeleeTriggerGrace : 0
+      );
+      if (dx * dx + dy * dy > parryR * parryR) continue;
       const stun = e.def.isBoss
         ? PARRY_TIMING_RULES.parryCounterPostureStunSec * COMBAT_RULES.bossCcMultiplier
         : PARRY_TIMING_RULES.parryCounterPostureStunSec;
       e.stunTimer = Math.max(e.stunTimer, stun);
-      e.hitFlashTimer = 0.16;
-      if (e.state === 'TELEGRAPH' && !e.def.isBoss) {
+      e.hitFlashTimer = 0.2;
+      const d = Math.hypot(dx, dy) || 1;
+      const bounce = e.def.isBoss ? 85 : 260;
+      e.knockVx = (dx / d) * bounce;
+      e.knockVy = (dy / d) * bounce;
+      if (!e.def.isBoss) {
         e.state = 'RECOVER';
-        e.stateTimer = Math.max(0.45, e.def.recoverTime);
+        e.stateTimer = Math.max(0.55, e.def.recoverTime);
       }
     }
 
@@ -384,14 +391,16 @@ export class EnemyAI {
       this.activeCount++;
       grid.insert(i, e.x, e.y);
 
-      // Golden parry cue & proactive melee parry detection
+      // Golden parry cue & proactive melee/dash parry detection
       if (
         (e.state === 'TELEGRAPH' && e.stateTimer <= PARRY_TIMING_RULES.parryTelegraphFlashSec) ||
         e.state === 'EXECUTE'
       ) {
         const dx = e.x - player.x;
         const dy = e.y - player.y;
-        const maxR = Math.min(240, e.def.attackRange + 55);
+        const maxR = e.def.meleeArc
+          ? e.def.attackRange + PARRY_TIMING_RULES.parryMeleeTriggerGrace
+          : Math.min(260, e.def.attackRange + 65);
         if (dx * dx + dy * dy <= maxR * maxR) {
           this.parryHintActive = true;
           canProactiveParry = true;
@@ -584,7 +593,11 @@ export class EnemyAI {
               e.dashTargetY = player.y;
               this.spawnHazardZone(player.x, player.y, 75, e.def.damage, 1.2, 0.25, false);
             } else {
-              const dashDist = e.def.dashSpeed ? e.def.attackRange * 1.15 : e.def.attackRange;
+              const dashDist = e.def.dashSpeed
+                ? e.def.attackRange * 1.15
+                : e.def.meleeArc
+                  ? e.def.attackRange + 14
+                  : e.def.attackRange;
               e.dashTargetX = e.x + Math.cos(e.attackAngle) * dashDist;
               e.dashTargetY = e.y + Math.sin(e.attackAngle) * dashDist;
             }
@@ -935,16 +948,27 @@ export class EnemyAI {
       }
     }
 
-    // Standard melee / dash line check
-    const hit = Collision.checkSegmentCircle(
-      e.x,
-      e.y,
-      e.dashTargetX,
-      e.dashTargetY,
-      player.x,
-      player.y,
-      player.radius + e.def.radius * 0.85
-    );
+    // Standard melee cleave (sector fan) OR dash line check
+    const hit = e.def.meleeArc
+      ? Collision.checkSectorCircle(
+          e.x,
+          e.y,
+          e.def.attackRange + 14,
+          e.attackAngle,
+          e.def.meleeArc,
+          player.x,
+          player.y,
+          player.radius
+        )
+      : Collision.checkSegmentCircle(
+          e.x,
+          e.y,
+          e.dashTargetX,
+          e.dashTargetY,
+          player.x,
+          player.y,
+          player.radius + e.def.radius * 0.85
+        );
     if (hit) {
       this.resolvePlayerStrike(player, e.def.damage, onJustDodge, onPlayerHit);
     }

@@ -126,7 +126,9 @@ export const PARRY_TIMING_RULES = {
   /** Just Dodge / Parry window when activating Lightfoot Dash (s). */
   parryWindowSec: 0.22,
   /** Final telegraph seconds where enemy flashes gold (parry timing cue & proactive deflect). */
-  parryTelegraphFlashSec: 0.26,
+  parryTelegraphFlashSec: 0.3,
+  /** Extra distance grace (px) beyond melee attackRange where proactive melee parry registers cleanly. */
+  parryMeleeTriggerGrace: 68,
   /** Radius (px) around hero where an incoming enemy projectile can be proactively parried. */
   parryProjTriggerRadius: 78,
   /** Radius (px) around hero where ALL enemy projectiles are reflected back at enemies on parry. */
@@ -139,7 +141,7 @@ export const PARRY_TIMING_RULES = {
   /** Parry melee counter shockwave radius, base damage, stagger, and clang hit-stop. */
   parryCounterRadius: 155,
   parryCounterBaseDamage: 95,
-  parryCounterPostureStunSec: 0.75,
+  parryCounterPostureStunSec: 0.9,
   parryHitStop: 0.075,
   /** Passive auto-cast auxiliary martial art damage multiplier (-30%). */
   autoAuxDamageMult: 0.7,

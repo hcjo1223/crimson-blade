@@ -177,6 +177,10 @@ export const App: React.FC = () => {
       entityLayer.sortableChildren = true;
       entityLayer.addChild(dynamicGfx);
 
+      // Above-sprite overlay graphics (golden parry stars, melee strike sweeps)
+      const overlayGfx = new Graphics();
+      slashLayer.addChild(overlayGfx);
+
       // Multi-State 2.5D Nameless Swordsman Character Animator (걷기 · 회피 · 3단 공격 · 무공)
       const swordsmanAnimator = new SwordsmanAnimator(entityLayer, afterimageLayer);
 
@@ -729,6 +733,7 @@ export const App: React.FC = () => {
         worldContainer.scale.set(worldScale);
         worldContainer.position.set(cameraOffsetX, cameraOffsetY);
         dynamicGfx.clear();
+        overlayGfx.clear();
 
         // 0.0 Draw Arena Interactive Objects (화약 술독 / 금빛 진법석 / 황실 군수 수레)
         renderArenaGimmicks(dynamicGfx, arenaGimmicks.pool, performance.now() * 0.001);
@@ -765,44 +770,106 @@ export const App: React.FC = () => {
           }
         }
 
-        // 1. Draw Enemy Telegraph Warning Lines & Enemies
+        // 1. Draw Enemy Telegraph Attack Paths (melee cleave fans, dash/ranged corridors, bomber rings) & Enemies
         for (let i = 0; i < enemyAI.maxEnemies; i++) {
           const e = enemyAI.pool[i];
           if (!e.active) continue;
 
           if (e.state === 'TELEGRAPH') {
             const inParryFlash = e.stateTimer <= PARRY_TIMING_RULES.parryTelegraphFlashSec;
+            const progress = 1 - Math.max(0, Math.min(1, e.stateTimer / Math.max(0.05, e.def.telegraphTime)));
+
             if (e.def.isBomber) {
               dynamicGfx.circle(e.x, e.y, 110);
-              dynamicGfx.fill({ color: inParryFlash ? 0xffca3a : 0xb81d13, alpha: inParryFlash ? 0.28 : 0.22 });
+              dynamicGfx.fill({ color: inParryFlash ? 0xffca3a : 0xb81d13, alpha: inParryFlash ? 0.24 : 0.16 });
               dynamicGfx.stroke({ width: inParryFlash ? 3.2 : 2, color: inParryFlash ? 0xffca3a : 0xe03226, alpha: 0.92 });
-            } else if (!e.def.isBloodMage) {
-              dynamicGfx.moveTo(e.x, e.y);
-              dynamicGfx.lineTo(e.dashTargetX, e.dashTargetY);
-              dynamicGfx.stroke({
-                width: e.def.radius * 1.1,
-                color: inParryFlash ? 0xffca3a : 0xb81d13,
-                alpha: inParryFlash ? 0.36 : 0.28,
-              });
+              dynamicGfx.circle(e.x, e.y, 110 * progress);
+              dynamicGfx.fill({ color: inParryFlash ? 0xffca3a : 0xe03226, alpha: inParryFlash ? 0.32 : 0.24 });
+            } else if (e.def.meleeArc) {
+              // 근거리 적(혈교 졸개 · 철갑 역졸): 선명한 부채꼴 베기 예고 + 차오르는 파동 + 중심 화살표
+              const reach = e.def.attackRange + 14;
+              const halfArc = e.def.meleeArc * 0.5;
+              const startA = e.attackAngle - halfArc;
+              const endA = e.attackAngle + halfArc;
+              const baseFill = inParryFlash ? 0xffca3a : 0xb81d13;
+              const rimColor = inParryFlash ? 0xffca3a : 0xe03226;
 
-              dynamicGfx.moveTo(e.x, e.y);
-              dynamicGfx.lineTo(e.dashTargetX, e.dashTargetY);
+              // Outer danger fan
+              dynamicGfx
+                .moveTo(e.x, e.y)
+                .arc(e.x, e.y, reach, startA, endA)
+                .lineTo(e.x, e.y)
+                .fill({ color: baseFill, alpha: inParryFlash ? 0.28 : 0.16 });
+              // Expanding inner charge wave (times the exact parry impact!)
+              const chargeR = Math.max(12, reach * progress);
+              dynamicGfx
+                .moveTo(e.x, e.y)
+                .arc(e.x, e.y, chargeR, startA, endA)
+                .lineTo(e.x, e.y)
+                .fill({ color: inParryFlash ? 0xffe066 : 0xe03226, alpha: inParryFlash ? 0.42 : 0.28 });
+              // Crisp fan border
+              dynamicGfx
+                .moveTo(e.x, e.y)
+                .arc(e.x, e.y, reach, startA, endA)
+                .lineTo(e.x, e.y)
+                .stroke({ width: inParryFlash ? 3.5 : 2.2, color: rimColor, alpha: 0.95 });
+              // Center strike direction arrow
+              const tipX = e.x + Math.cos(e.attackAngle) * reach;
+              const tipY = e.y + Math.sin(e.attackAngle) * reach;
+              dynamicGfx.moveTo(e.x, e.y).lineTo(tipX, tipY);
+              dynamicGfx.stroke({ width: inParryFlash ? 3 : 2, color: inParryFlash ? 0xfff8dc : 0xffdf8c, alpha: 0.85 });
+            } else if (!e.def.isBloodMage) {
+              // 돌진/원거리/보스 직선 경로 + 차오르는 진행 바 + 화살촉
+              const lx = e.dashTargetX - e.x;
+              const ly = e.dashTargetY - e.y;
+              const laneW = Math.max(18, e.def.radius * 1.15);
+              dynamicGfx.moveTo(e.x, e.y).lineTo(e.dashTargetX, e.dashTargetY);
               dynamicGfx.stroke({
-                width: inParryFlash ? 3.5 : 2.5,
-                color: inParryFlash ? 0xfff5d6 : 0xe03226,
-                alpha: 0.92,
+                width: laneW,
+                color: inParryFlash ? 0xffca3a : 0xb81d13,
+                alpha: inParryFlash ? 0.34 : 0.2,
+              });
+              // Charging progress bar sweeping toward target
+              dynamicGfx.moveTo(e.x, e.y).lineTo(e.x + lx * progress, e.y + ly * progress);
+              dynamicGfx.stroke({
+                width: laneW * 0.72,
+                color: inParryFlash ? 0xffe066 : 0xe03226,
+                alpha: inParryFlash ? 0.46 : 0.3,
+              });
+              // Center spine + arrowhead
+              dynamicGfx.moveTo(e.x, e.y).lineTo(e.dashTargetX, e.dashTargetY);
+              dynamicGfx.stroke({
+                width: inParryFlash ? 3.5 : 2.4,
+                color: inParryFlash ? 0xfff8dc : 0xe03226,
+                alpha: 0.94,
               });
             }
-            // Golden 4-point parry star cue (지금 패링!)
+
+            // Above-sprite Golden 4-point parry star cue (머리 위 황금 패링 섬광!)
             if (inParryFlash) {
-              const starY = e.y - e.def.radius - 14;
-              const sLen = 15;
-              dynamicGfx.circle(e.x, starY, 10);
-              dynamicGfx.stroke({ width: 2.2, color: 0xffca3a, alpha: 0.95 });
-              dynamicGfx.moveTo(e.x - sLen, starY).lineTo(e.x + sLen, starY);
-              dynamicGfx.moveTo(e.x, starY - sLen).lineTo(e.x, starY + sLen);
-              dynamicGfx.stroke({ width: 2.8, color: 0xfff8dc, alpha: 0.98 });
+              const headY =
+                (e.def.isBoss
+                  ? e.y - e.def.radius * 1.55
+                  : EnemyAnimator.feetY(e.y, e.def.radius) - EnemyAnimator.headOffset(e.def.id)) - 14;
+              const sLen = e.def.isBoss ? 22 : 16;
+              overlayGfx.circle(e.x, headY, e.def.isBoss ? 14 : 10);
+              overlayGfx.fill({ color: 0xffca3a, alpha: 0.32 });
+              overlayGfx.stroke({ width: 2.5, color: 0xffca3a, alpha: 0.96 });
+              overlayGfx.moveTo(e.x - sLen, headY).lineTo(e.x + sLen, headY);
+              overlayGfx.moveTo(e.x, headY - sLen).lineTo(e.x, headY + sLen);
+              overlayGfx.stroke({ width: 3, color: 0xfff8dc, alpha: 0.98 });
             }
+          } else if (e.state === 'EXECUTE' && e.def.meleeArc) {
+            // Brief crimson blade-sweep arc during melee EXECUTE so the strike itself is clearly visible
+            const reach = e.def.attackRange + 14;
+            const halfArc = e.def.meleeArc * 0.5;
+            const alpha = Math.max(0.15, Math.min(0.85, e.stateTimer / Math.max(0.05, e.def.executeTime)));
+            overlayGfx
+              .arc(e.x, e.y, reach * 0.92, e.attackAngle - halfArc, e.attackAngle + halfArc)
+              .stroke({ width: 8, color: 0xb81d13, alpha: alpha * 0.72, cap: 'round' });
+            overlayGfx
+              .arc(e.x, e.y, reach * 0.95, e.attackAngle - halfArc * 0.85, e.attackAngle + halfArc * 0.85)
+              .stroke({ width: 3, color: 0xfff3e0, alpha: alpha * 0.92, cap: 'round' });
           }
 
           if (e.def.id === 'BOSS_BLOOD_LORD') {
