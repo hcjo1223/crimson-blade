@@ -45,6 +45,8 @@ export interface EquippedSkill {
   skillId: string;
   star: 1 | 2 | 3;
   count: number; // number of 1-star copies accumulated (1 -> ★1, 2 -> ★2, 4 -> ★3 Evolution)
+  /** Copies paid for in coins (shop / 암시장 밀상). Each also gave +1 reputation; discarding refunds & reverts only these. */
+  paid?: number;
 }
 
 export interface PlayerStats {
@@ -809,6 +811,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       const item = { ...updated[existingIdx] };
       if (item.star >= 3) return;
       item.count += 1;
+      item.paid = (item.paid ?? 0) + 1;
       if (item.count >= 4) {
         item.star = 3;
       } else if (item.count >= 2) {
@@ -816,7 +819,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       }
       updated[existingIdx] = item;
     } else {
-      updated.push({ skillId: skill.id, star: 1, count: 1 });
+      updated.push({ skillId: skill.id, star: 1, count: 1, paid: 1 });
     }
 
     const meta = useMetaStore.getState();
@@ -857,14 +860,23 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (state.phase !== 'TAVERN' || state.equippedSkills.length <= 1) return;
     const target = state.equippedSkills.find((s) => s.skillId === skillId);
     if (!target) return;
-    const refund = 18 * target.count;
+    // Only coin-bought copies refund, and the +1 reputation each of them gave is taken back, so buying and
+    // discarding can't farm coins or push a faction bond / final-boss branch. No free shop reroll either.
+    const paid = target.paid ?? 0;
+    const refund = SHOP_ECONOMY.discardRefundPerCopy * paid;
     const updated = state.equippedSkills.filter((s) => s.skillId !== skillId);
+    const def = AUXILIARY_SKILLS.find((a) => a.id === skillId);
+    let nextRep = state.reputation;
+    if (def && paid > 0) {
+      nextRep = { ...state.reputation };
+      nextRep[def.faction] = Math.max(0, (nextRep[def.faction] ?? 0) - paid);
+    }
     SoundSynth.playCoin();
     set({
       coins: state.coins + refund,
       equippedSkills: updated,
-      // Refresh shop offers if the counter had only owned skills (when slots were full)
-      shopSkills: state.equippedSkills.length >= MAX_AUX_SLOTS ? rollShopSkills(updated) : state.shopSkills,
+      reputation: nextRep,
+      stats: syncBondTiers(state.stats, nextRep),
     });
   },
 
@@ -1096,8 +1108,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         const item = updated[idx];
         item.count = Math.min(4, item.count + 1);
         item.star = item.count >= 4 ? 3 : item.count >= 2 ? 2 : 1;
+        item.paid = (item.paid ?? 0) + 1;
       } else {
-        updated.push({ skillId: chosen.id, star: 1, count: 1 });
+        updated.push({ skillId: chosen.id, star: 1, count: 1, paid: 1 });
       }
       meta.recordSkillDiscovery(chosen.id);
       nextRep[chosen.faction] = (nextRep[chosen.faction] ?? 0) + 1;

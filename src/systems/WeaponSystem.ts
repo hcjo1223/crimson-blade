@@ -274,9 +274,17 @@ export class WeaponSystem {
   /**
    * Private copies of grid queries. damageEnemy() can run synergy / chain queries on the shared grid
    * buffer, so loops that damage enemies iterate a copy instead (A: main loops, B: blasts).
+   * B is a small stack: a kill inside a blast loop can set off a nested blast (혈마강시진 시체 폭발),
+   * which must not overwrite the buffer the outer loop is still walking.
    */
   private readonly scratchA = new Int32Array(512);
-  private readonly scratchB = new Int32Array(512);
+  private readonly scratchBStack: Int32Array[] = [
+    new Int32Array(512),
+    new Int32Array(512),
+    new Int32Array(512),
+    new Int32Array(512),
+  ];
+  private scratchBDepth = 0;
   /** Pre-allocated neighbor buffer for 새외 결속 status spread on kill (Zero-GC). */
   private readonly scratchC = new Int32Array(128);
   private outlandSpreading = false;
@@ -456,6 +464,7 @@ export class WeaponSystem {
     this.stats = stats;
     this.enemyAI = enemyAI;
     this.grid = grid;
+    this.scratchBDepth = 0;
     this.onHitVisual = onHitVisual;
     this.onEnemyKilled = onEnemyKilled;
     this.onSynergyTriggered = onSynergyTriggered;
@@ -697,13 +706,16 @@ export class WeaponSystem {
       if (z.tick > 0) continue;
       z.tick = z.interval;
       this.emitEffect('POOL_TICK', z.x, z.y, 0, 0, z.radius);
-      const count = this.query(z.x, z.y, z.radius, this.scratchB);
+      const buf = this.acquireScratchB();
+      if (!buf) continue;
+      const count = this.query(z.x, z.y, z.radius, buf);
       for (let k = 0; k < count; k++) {
-        const enemy = enemyAI.pool[this.scratchB[k]];
+        const enemy = enemyAI.pool[buf[k]];
         if (!enemy.active) continue;
         if (!Collision.checkCircleCircle(z.x, z.y, z.radius, enemy.x, enemy.y, enemy.def.radius * 0.5)) continue;
         this.damageEnemy(enemy, z.damage, z.element, Math.atan2(enemy.y - z.y, enemy.x - z.x), false, false, 0);
       }
+      this.scratchBDepth--;
     }
 
     // 3. Update active projectiles
@@ -951,9 +963,10 @@ export class WeaponSystem {
       }
       // Pull surrounding enemies within 115px gently toward the snared target
       const pullR = s3 ? 145 : 115;
-      const nCount = this.query(tx, ty, pullR, this.scratchB);
+      const buf = this.acquireScratchB();
+      const nCount = buf ? this.query(tx, ty, pullR, buf) : 0;
       for (let k = 0; k < nCount; k++) {
-        const nb = this.enemyAI.pool[this.scratchB[k]];
+        const nb = this.enemyAI.pool[buf![k]];
         if (!nb.active || nb === target || nb.def.isBoss) continue;
         const dx = tx - nb.x;
         const dy = ty - nb.y;
@@ -964,6 +977,7 @@ export class WeaponSystem {
         nb.statusEffect = 'CHILL';
         nb.statusTimer = Math.max(nb.statusTimer, COMBAT_RULES.statusDuration * 0.75);
       }
+      if (buf) this.scratchBDepth--;
       // 문파 융합 — 자전철쇄검: 속박할 때마다 먹물 비검 2자루 즉시 협공 사출
       if ((this.fusionMask & FUSION_BITS.chain_swords) && inkDef) {
         const swordDmg = Math.round(damage * 0.8);
@@ -1061,13 +1075,16 @@ export class WeaponSystem {
     ev.isEcho = false;
     this.onSkillCast(ev);
 
-    const nCount = this.query(cx, cy, radius, this.scratchB);
+    const buf = this.acquireScratchB();
+    if (!buf) return;
+    const nCount = this.query(cx, cy, radius, buf);
     for (let i = 0; i < nCount; i++) {
-      const e = this.enemyAI.pool[this.scratchB[i]];
+      const e = this.enemyAI.pool[buf[i]];
       if (!e.active) continue;
       if (!Collision.checkCircleCircle(cx, cy, radius, e.x, e.y, e.def.radius)) continue;
       this.damageEnemy(e, damage, element, Math.atan2(e.y - cy, e.x - cx), false, false, 240, 0.14);
     }
+    this.scratchBDepth--;
   }
 
   /** AURA / REACTIVE_NOVA: self-centred burst, optionally lingering for several ticks, ★3 echo. */
@@ -1726,14 +1743,17 @@ export class WeaponSystem {
   /** Round explosion damaging everything inside (orb blast / lob impact). */
   private blastAt(x: number, y: number, r: number, dmg: number, element: ElementType): void {
     this.emitEffect('ORB_BLAST', x, y, element === 'BURN' ? 1 : 0, 0, r);
-    const count = this.query(x, y, r, this.scratchB);
+    const buf = this.acquireScratchB();
+    if (!buf) return;
+    const count = this.query(x, y, r, buf);
     for (let i = 0; i < count; i++) {
-      const enemy = this.enemyAI.pool[this.scratchB[i]];
+      const enemy = this.enemyAI.pool[buf[i]];
       if (!enemy.active) continue;
       if (Collision.checkCircleCircle(x, y, r, enemy.x, enemy.y, enemy.def.radius)) {
         this.damageEnemy(enemy, dmg, element, Math.atan2(enemy.y - y, enemy.x - x), false, false);
       }
     }
+    this.scratchBDepth--;
   }
 
   private lastChainX = 0;
@@ -1808,6 +1828,12 @@ export class WeaponSystem {
   // ───────────────────────────── helpers ─────────────────────────────
 
   /** Grid query copied into `out`; returns the count. */
+  /** Blast buffer for the current nesting depth; null past the stack (that deeply nested blast is skipped). */
+  private acquireScratchB(): Int32Array | null {
+    if (this.scratchBDepth >= this.scratchBStack.length) return null;
+    return this.scratchBStack[this.scratchBDepth++];
+  }
+
   private query(x: number, y: number, r: number, out: Int32Array): number {
     const n = Math.min(this.grid.queryRadius(x, y, r), out.length);
     const src = this.grid.queryResult;

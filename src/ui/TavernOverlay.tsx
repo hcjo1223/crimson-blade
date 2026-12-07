@@ -567,7 +567,7 @@ export const TavernOverlay: React.FC = () => {
                       );
                     }
                     const fac = FACTIONS[def.faction];
-                    const refund = 18 * eq.count;
+                    const refund = SHOP_ECONOMY.discardRefundPerCopy * (eq.paid ?? 0);
                     return (
                       <div
                         key={eq.skillId}
@@ -582,10 +582,14 @@ export const TavernOverlay: React.FC = () => {
                             <button
                               type="button"
                               className="slot-discard-btn"
-                              title={`${def.name} 비급 교체 (+${refund}냥 환급)`}
+                              title={
+                                refund > 0
+                                  ? `${def.name} 비급 교체 (+${refund}냥 환급 · ${fac.name} 평판 -${eq.paid ?? 0})`
+                                  : `${def.name} 비급 교체 (무상으로 얻은 비급이라 환급 없음)`
+                              }
                               onClick={() => discardSkill(eq.skillId)}
                             >
-                              × +{refund}냥
+                              {refund > 0 ? `× +${refund}냥` : "× 폐기"}
                             </button>
                           )}
                         </div>

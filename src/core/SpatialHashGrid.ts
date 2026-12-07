@@ -14,7 +14,7 @@ export class SpatialHashGrid {
   public readonly queryResult: Int32Array;
   public queryCount = 0;
 
-  constructor(width = 2400, height = 2400, cellSize = 120, maxPerCell = 32, maxEntities = 512) {
+  constructor(width = 2400, height = 2400, cellSize = 120, maxPerCell = 64, maxEntities = 512) {
     this.cellSize = cellSize;
     this.cols = Math.ceil(width / cellSize);
     this.rows = Math.ceil(height / cellSize);

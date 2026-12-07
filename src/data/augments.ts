@@ -28,6 +28,8 @@ export const SHOP_ECONOMY = {
   /** Compound price multiplier applied after every ★1 scroll purchase (`cost × 1.2^purchases`). */
   skillPriceGrowthPerPurchase: 0.2,
   rerollCost: 12,
+  /** Refund per *paid* ★1 copy when a scroll is discarded (free copies — starter, envoy gifts — refund nothing). */
+  discardRefundPerCopy: 18,
   meditateCost: 20,
   meditateHealRatio: 0.4,
   priceGrowthPerWave: 0.12,
