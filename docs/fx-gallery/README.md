@@ -265,7 +265,7 @@
 | 시너지 | pixelfx 키 (원본) | 연출 |
 |---|---|---|
 | 화풍연환 火風連環 (r 150) | `fireRing` (바닥) + `fireTornado` | 불의 고리에서 화염 회오리가 솟습니다. |
-| 빙뢰파쇄 氷雷破碎 (r 130) | `iceShatter` + `zapHit` | 얼어붙은 대상이 파편으로 부서지고 중심에 전격 매듭이 생깁니다. |
+| 빙뢰파쇄 氷雷破碎 (r 130) | `iceShatter` + `zapHit` | 대상 자리의 얼음 블록에 금이 가며 번쩍 터지고, 파편이 굴러갑니다. 중심에 전격 매듭이 생깁니다. `ICE_INK` + 진한 남색 테두리(`RIM_STRONG`), 반경 ×2.2 크기 |
 | 뇌화폭렬 雷火爆裂 (r 140) | `thunderclap` | 불붙은 천둥 돔이 터집니다. |
 | 빙풍한파 氷風寒波 (r 170) | `blizzard` (ice/blizzard-vortex) | 원뿔 방향 앞쪽으로 눈보라 회오리를 던집니다. |
 
@@ -312,7 +312,7 @@
 |---|---|
 | 무속성 | pixelfx `hitSpark` (치명타는 `critHit`) |
 | 화 (내상) | 붉은·금빛 불티 |
-| 빙 | 서리 파편(`TEX_SHARD`) |
+| 빙 | 서리 파편(`TEX_SHARD`, 진한 얼음 먹 `ICE_INK_DEEP` · `ICE_BLUE`) |
 | 뇌 | pixelfx `zapHit` 보라 전격. 백보신권은 푸른 `B_SHOCK` |
 | 풍 | 짧은 먹 십자 베기 |
 
@@ -323,7 +323,7 @@
 적 5명에게 왼쪽부터 화상 · 빙결 · 기절 · 화상 · 빙결을 걸었습니다.
 
 - **화상:** 불티가 피어오릅니다(초당 약 9개).
-- **빙결:** `FROST_WHITE` 눈송이가 떨어집니다(초당 약 5개).
+- **빙결:** 진한 얼음 먹색(`ICE_INK_DEEP` · `ICE_BLUE`) 눈송이가 떨어집니다(초당 약 5개).
 - **기절:** 머리 위에 금빛 점 3개가 공전합니다.
 - 적 몸의 색 틴트와 깜빡임은 `EnemyAnimator` 담당이라 여기서는 보이지 않습니다.
 
@@ -333,16 +333,19 @@
 
 ## 7. 정리하다 발견한 것
 
-이번 문서 작업에서는 코드를 고치지 않았고, 관찰한 것만 기록합니다.
+처음 문서를 만들 때 관찰한 것입니다. 2번과 4번은 이후 고쳤습니다.
 
 1. **구워지지만 쓰이지 않는 pixelfx 키 8개:** `windDisc`, `voltShot`, `leafStormBack`, `leafStormFront`, `frostNova`, `slashCrimson`, `freeze`, `iceRoot`
    - `PixelFxBank.SPECS`에는 있지만 `MartialArtFX`에서 재생하는 곳이 없습니다.
    - 요청될 때만 구워지므로 메모리 손해는 없고, 코드만 남아 있습니다.
-2. **불필요하게 구워지는 투사체 아틀라스 3개:** `PROJ_PIXEL`이 `FLAME_LOTUS → fireball`, `FROST_NOVA → iceLance`, `THUNDER_ORB → voltOrb`를 매핑합니다.
-   - 그런데 이 세 무공은 투사체를 쏘지 않습니다(`FINISHER_BURST` / `REACTIVE_NOVA` / `CHAIN`).
-   - 그래도 `prepare()`가 매화검법·현무빙갑·백보신권을 장착하면 이 아틀라스를 미리 굽습니다. 쓰이지 않는 텍스처 메모리입니다.
+2. ~~**불필요하게 구워지는 투사체 아틀라스 3개:**~~ **고침.** `PROJ_PIXEL` 경로, 이를 쓰던 뇌전연환 구슬 연결선, `fireball`·`iceLance`·`voltOrb` 스펙을 제거했습니다.
+   - 원래 상태: `PROJ_PIXEL`이 `FLAME_LOTUS → fireball`, `FROST_NOVA → iceLance`, `THUNDER_ORB → voltOrb`를 매핑합니다.
+     그런데 이 세 무공은 투사체를 쏘지 않습니다(`FINISHER_BURST` / `REACTIVE_NOVA` / `CHAIN`).
+     그래도 `prepare()`가 매화검법·현무빙갑·백보신권을 장착하면 이 아틀라스를 미리 굽습니다. 쓰이지 않는 텍스처 메모리입니다.
 3. **패링의 pixelfx `spinCounter` 경로가 실제 게임에서는 실행되지 않습니다.** `App.handleSlashVisual`이 `COUNTER`를 `OverdriveFX.spawnParryCounter`로 처리하고 바로 `return`하기 때문에, `MartialArtFX.spawnSlash('COUNTER')`에 닿지 않습니다.
-4. **빙결 눈송이(`FROST_WHITE`)와 빙뢰파쇄의 `iceShatter`가 한지 위에서 잘 보이지 않습니다.** 밝은 흰색·하늘색이라 종이 배경과 대비가 약합니다. 신규 이펙트처럼 `ICE_INK`와 `RIM` 테두리를 적용할 후보입니다.
+4. ~~**빙결 눈송이와 빙뢰파쇄 `iceShatter`가 한지 위에서 잘 보이지 않음**~~ **고침.**
+   - 빙결 눈송이와 빙 피격 파편: `FROST_WHITE`(거의 흰색)를 진한 얼음 먹 `ICE_INK_DEEP`(#2c58aa)과 `ICE_BLUE`(#4a89bc)로 바꿨습니다.
+   - `iceShatter`: 테두리를 `RIM_STRONG`(#0a0e26, 0.75)으로 진하게 하고, 크기를 반경 ×1.1에서 ×2.2로 키웠습니다. 샘플 구간도 0.5초부터로 당겨서 금 가는 블록이 보입니다.
 
 ---
 
