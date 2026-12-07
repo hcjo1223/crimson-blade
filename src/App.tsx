@@ -18,9 +18,16 @@ import { SynergyBurstEvent } from '@/systems/SynergyResolver';
 import { InkParticlePool } from '@/effects/InkParticlePool';
 import { SwordTrail } from '@/effects/SwordTrail';
 import { MartialArtFX } from '@/effects/MartialArtFX';
-import { renderArenaGimmicks } from '@/effects/ArenaGimmickFX';
+import { ArenaGimmickFX } from '@/effects/ArenaGimmickFX';
+import { OVERDRIVE_THEMES, OverdriveFX, resolveOverdriveStyle } from '@/effects/OverdriveFX';
 import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
-import { AUXILIARY_SKILLS, COMBAT_RULES, DEFAULT_PRIMARY_WEAPON, PRIMARY_WEAPONS } from '@/data/martialArts';
+import {
+  AUXILIARY_SKILLS,
+  COMBAT_RULES,
+  DEFAULT_PRIMARY_WEAPON,
+  PARRY_TIMING_RULES,
+  PRIMARY_WEAPONS,
+} from '@/data/martialArts';
 import type { ElementType, MartialFxKind } from '@/data/martialArts';
 import { BOSS_CUTIN_META } from '@/data/enemies';
 import { getFactionBondTier, getWaveHanjiTheme, HanjiThemeId } from '@/data/factions';
@@ -79,6 +86,7 @@ export const App: React.FC = () => {
 
     let lastLoadedWave = 0;
     let hudSyncCounter = 0;
+    let lastSyncedParryHint = false;
     let synergyBannerTimeout: number | null = null;
     let bossPhase2Timeout: number | null = null;
     const effectiveStats = { ...useGameStore.getState().stats };
@@ -170,6 +178,10 @@ export const App: React.FC = () => {
       entityLayer.sortableChildren = true;
       entityLayer.addChild(dynamicGfx);
 
+      // Above-sprite overlay graphics (golden parry stars, melee strike sweeps)
+      const overlayGfx = new Graphics();
+      slashLayer.addChild(overlayGfx);
+
       // Multi-State 2.5D Nameless Swordsman Character Animator (걷기 · 회피 · 3단 공격 · 무공)
       const swordsmanAnimator = new SwordsmanAnimator(entityLayer, afterimageLayer);
 
@@ -188,6 +200,8 @@ export const App: React.FC = () => {
         skillFxLayer,
         weaponSystem.maxProjectiles
       );
+      const arenaGimmickFx = new ArenaGimmickFX();
+      const overdriveFx = new OverdriveFX();
 
       // Start Wave 1
       const initialStore = useGameStore.getState();
@@ -258,6 +272,8 @@ export const App: React.FC = () => {
           player.orthodoxTier = getFactionBondTier(store.reputation.ORTHODOX ?? 0);
           weaponSystem.clearProjectiles();
           martialFx.clear();
+          arenaGimmickFx.clear();
+          overdriveFx.clear();
           arenaGimmicks.resetForWave(store.currentWave, player.x, player.y, ARENA_WIDTH, ARENA_HEIGHT);
           const wave12Boss =
             store.currentWave === 12
@@ -338,10 +354,16 @@ export const App: React.FC = () => {
             );
           },
           () => {
-            SoundSynth.playJustDodge();
+            const style = resolveOverdriveStyle(store.primaryWeaponId);
+            const theme = OVERDRIVE_THEMES[style];
+            SoundSynth.playOverdrive(store.primaryWeaponId);
             swordsmanAnimator.triggerSkillCast();
-            triggerCameraShake(0.22, 6);
-            inkPool.spawnBurst(player.x, player.y, 0xd97724, 24, 0, Math.PI * 2, 120, 360, false);
+            gameLoop?.triggerHitStop(0.06);
+            triggerCameraShake(0.28, 8);
+            overdriveFx.spawnActivation(store.primaryWeaponId, player.x, player.y);
+            inkPool.spawnBurst(player.x, player.y, theme.primaryColor, 28, 0, Math.PI * 2, 130, 400, false);
+            inkPool.spawnBurst(player.x, player.y, theme.accentColor, 16, 0, Math.PI * 2, 110, 340, false);
+            showWaveEventBanner(theme.banner);
           }
         );
 
@@ -360,23 +382,28 @@ export const App: React.FC = () => {
         const gimmickCbs: GimmickTriggerCallbacks = {
           onKegExplode: (kx, ky, kr) => {
             SoundSynth.playSynergy();
-            gameLoop?.triggerHitStop(0.04);
-            triggerCameraShake(0.22, 8);
+            gameLoop?.triggerHitStop(0.05);
+            triggerCameraShake(0.26, 9);
+            arenaGimmickFx.spawnKegExplosion(kx, ky, kr);
             swordTrail.spawnSlash(kx, ky, 0, kr, Math.PI * 2, 0xd94814, 0.28);
-            inkPool.spawnBurst(kx, ky, 0xd94814, 26, 0, Math.PI * 2, 130, 380, true);
-            inkPool.spawnBurst(kx, ky, 0x1a1817, 14, 0, Math.PI * 2, 80, 260, true);
+            inkPool.spawnBurst(kx, ky, 0xd94814, 28, 0, Math.PI * 2, 140, 410, true);
+            inkPool.spawnBurst(kx, ky, 0x1a1817, 16, 0, Math.PI * 2, 90, 280, true);
           },
           onGoldArrayActivated: (gx, gy) => {
             SoundSynth.playJustDodge();
-            inkPool.spawnBurst(gx, gy, 0xffca3a, 24, 0, Math.PI * 2, 100, 320, false);
+            triggerCameraShake(0.14, 4);
+            arenaGimmickFx.spawnGoldArrayBurst(gx, gy);
+            inkPool.spawnBurst(gx, gy, 0xffca3a, 28, 0, Math.PI * 2, 110, 360, false);
             showWaveEventBanner('【 금빛 진법석 】 6초간 공격속도 +25% · 진기 +25 회복!');
           },
           onCartDestroyed: (cx, cy, bonusCoins, healHp) => {
             coinsEarned += bonusCoins;
             SoundSynth.playCoin();
-            triggerCameraShake(0.16, 6);
-            inkPool.spawnBurst(cx, cy, 0xb983ff, 20, 0, Math.PI * 2, 90, 280, false);
-            inkPool.spawnBurst(cx, cy, 0xffca3a, 14, 0, Math.PI * 2, 100, 300, false);
+            gameLoop?.triggerHitStop(0.04);
+            triggerCameraShake(0.2, 7);
+            arenaGimmickFx.spawnCartShatter(cx, cy);
+            inkPool.spawnBurst(cx, cy, 0xb983ff, 22, 0, Math.PI * 2, 100, 320, false);
+            inkPool.spawnBurst(cx, cy, 0xffca3a, 18, 0, Math.PI * 2, 110, 340, false);
             showWaveEventBanner(`【 황실 군수 수레 탈취 】 엽전 +${bonusCoins}냥 · 혈기 +${healHp}!`);
           },
           onEnemyKilled: handleEnemyKilled,
@@ -397,6 +424,11 @@ export const App: React.FC = () => {
               store.stats.attackMultiplier,
               gimmickCbs
             );
+          }
+          if (ev.kind === 'AURA') {
+            // Weapon-differentiated Overdrive pulse wave (도법 이중검기 / 권법 금강파동 / 창법 삼지창광)
+            overdriveFx.spawnAuraWave(ev.weaponId, ev.x, ev.y, ev.angle, ev.radius);
+            return;
           }
           if (ev.kind === 'ARMOR_BREAK') {
             SoundSynth.playFinisher();
@@ -525,6 +557,26 @@ export const App: React.FC = () => {
           handleEffectVisual
         );
 
+        // Consume instant Counter Art banner (triggered on Parry or 파갑 일섬 hit)
+        if (weaponSystem.lastCounterArtLabel) {
+          const artLabel = weaponSystem.lastCounterArtLabel;
+          weaponSystem.lastCounterArtLabel = null;
+          if (weaponSystem.lastCounterArtFromArmorBreak) {
+            useGameStore
+              .getState()
+              .triggerJustDodgeBanner(`破甲連擊 · 파갑 일섬 → 극(極) ${artLabel} 즉발!`);
+          } else {
+            const rc = player.lastParryReflectedCount;
+            useGameStore
+              .getState()
+              .triggerJustDodgeBanner(
+                rc > 0
+                  ? `破招反擊 · 탄막 반사 ×${rc} → 극(極) ${artLabel} 즉발!`
+                  : `破招反擊 · 패링 반격 → 극(極) ${artLabel} 즉발!`
+              );
+          }
+        }
+
         arenaGimmicks.update(
           dt,
           player,
@@ -537,17 +589,25 @@ export const App: React.FC = () => {
           gimmickCbs
         );
 
+        enemyAI.playerAtkMult = store.stats.attackMultiplier;
         enemyAI.update(
           dt,
           player,
           grid,
-          () => {
-            SoundSynth.playJustDodge();
+          (reflectedCount) => {
+            SoundSynth.playParryClang(reflectedCount);
             swordsmanAnimator.triggerSlash(player.facingAngle);
-            gameLoop?.triggerHitStop(0.04);
-            triggerCameraShake(0.18, 6);
-            useGameStore.getState().triggerJustDodgeBanner();
-            inkPool.spawnBurst(player.x, player.y, 0xd97724, 18, 0, Math.PI * 2, 120, 320, false);
+            gameLoop?.triggerHitStop(PARRY_TIMING_RULES.parryHitStop);
+            triggerCameraShake(0.2, 8);
+            useGameStore
+              .getState()
+              .triggerJustDodgeBanner(
+                reflectedCount > 0
+                  ? `破招反擊 · 탄막 반사 ×${reflectedCount}! 심안 개방 (+30% 진기)`
+                  : '破招反擊 · 패링 성공! 심안 개방 (+30% 진기)'
+              );
+            inkPool.spawnBurst(player.x, player.y, 0xffca3a, 24, 0, Math.PI * 2, 140, 380, false);
+            inkPool.spawnBurst(player.x, player.y, 0xd91c12, 12, 0, Math.PI * 2, 110, 300, false);
           },
           () => {
             SoundSynth.playHit(false);
@@ -598,6 +658,8 @@ export const App: React.FC = () => {
           player.facingAngle
         );
         swordsmanAnimator.root.zIndex = player.y;
+        arenaGimmickFx.update(dt);
+        overdriveFx.update(dt);
 
         // Passed even after the boss falls, so its death clip can play out
         bossAnimator.update(dt, waveSpawner.activeBoss);
@@ -656,8 +718,10 @@ export const App: React.FC = () => {
         }
 
         hudSyncCounter++;
-        if (coinsEarned > 0 || killsEarned > 0 || hudSyncCounter >= 4) {
+        const parryHintChanged = enemyAI.parryHintActive !== lastSyncedParryHint;
+        if (coinsEarned > 0 || killsEarned > 0 || parryHintChanged || hudSyncCounter >= 4) {
           hudSyncCounter = 0;
+          lastSyncedParryHint = enemyAI.parryHintActive;
           const boss = waveSpawner.activeBoss;
           const bossActive = boss && boss.active;
           const eqs = store.equippedSkills;
@@ -682,7 +746,8 @@ export const App: React.FC = () => {
             cd0,
             cd1,
             cd2,
-            cd3
+            cd3,
+            enemyAI.parryHintActive
           );
         }
       };
@@ -691,24 +756,44 @@ export const App: React.FC = () => {
         worldContainer.scale.set(worldScale);
         worldContainer.position.set(cameraOffsetX, cameraOffsetY);
         dynamicGfx.clear();
+        overlayGfx.clear();
 
-        // 0.0 Draw Arena Interactive Objects (화약 술독 / 금빛 진법석 / 황실 군수 수레)
-        renderArenaGimmicks(dynamicGfx, arenaGimmicks.pool, performance.now() * 0.001);
+        const nowSec = performance.now() * 0.001;
 
-        // 0. Draw Blood Hazard Zones
+        // 0.0 Draw Arena Interactive Objects & Burst VFX (화약 술독 / 금빛 진법석 / 황실 군수 수레)
+        arenaGimmickFx.render(dynamicGfx, overlayGfx, arenaGimmicks.pool, nowSec);
+
+        // 0. Draw Blood Hazard Zones (upgraded calligraphic blood sigil circles)
         for (let i = 0; i < enemyAI.maxHazards; i++) {
           const h = enemyAI.hazardZones[i];
           if (!h.active) continue;
 
           if (h.delayRemaining > 0) {
             const ratio = 1 - Math.max(0, h.delayRemaining / 1.2);
+            const nearBoom = h.delayRemaining <= 0.3;
             dynamicGfx.circle(h.x, h.y, h.radius);
-            dynamicGfx.stroke({ width: 2.5, color: 0xb81d13, alpha: 0.8 });
-            dynamicGfx.circle(h.x, h.y, h.radius * ratio);
-            dynamicGfx.fill({ color: 0xb81d13, alpha: 0.28 });
+            dynamicGfx.fill({ color: nearBoom ? 0xffca3a : 0xb81d13, alpha: nearBoom ? 0.2 : 0.12 });
+            dynamicGfx.stroke({ width: nearBoom ? 3.2 : 2.5, color: nearBoom ? 0xffca3a : 0xb81d13, alpha: 0.9 });
+            dynamicGfx.circle(h.x, h.y, h.radius * 0.84);
+            dynamicGfx.stroke({ width: 1.4, color: 0x1a1817, alpha: 0.45 });
+            // 4 rotating cardinal sigil ticks
+            for (let t = 0; t < 4; t++) {
+              const a = nowSec * 1.8 + t * (Math.PI * 0.5);
+              dynamicGfx
+                .moveTo(h.x + Math.cos(a) * (h.radius * 0.72), h.y + Math.sin(a) * (h.radius * 0.72))
+                .lineTo(h.x + Math.cos(a) * (h.radius + 4), h.y + Math.sin(a) * (h.radius + 4))
+                .stroke({ width: 2.2, color: nearBoom ? 0xfff8dc : 0xe03226, alpha: 0.85 });
+            }
+            // Expanding inner detonation core
+            dynamicGfx.circle(h.x, h.y, Math.max(8, h.radius * ratio));
+            dynamicGfx.fill({ color: nearBoom ? 0xff6b35 : 0xb81d13, alpha: 0.34 });
           } else {
             dynamicGfx.circle(h.x, h.y, h.radius);
-            dynamicGfx.fill({ color: 0x8f160e, alpha: 0.42 });
+            dynamicGfx.fill({ color: 0x8f160e, alpha: 0.4 });
+            dynamicGfx.circle(h.x, h.y, h.radius);
+            dynamicGfx.stroke({ width: 2.5, color: 0x1a1817, alpha: 0.65 });
+            dynamicGfx.circle(h.x, h.y, h.radius * 0.65);
+            dynamicGfx.stroke({ width: 1.5, color: 0xd94814, alpha: 0.65 });
           }
         }
 
@@ -727,25 +812,112 @@ export const App: React.FC = () => {
           }
         }
 
-        // 1. Draw Enemy Telegraph Warning Lines & Enemies
+        // 1. Draw Enemy Telegraph Attack Paths (melee cleave fans, dash/ranged corridors, bomber rings) & Enemies
         for (let i = 0; i < enemyAI.maxEnemies; i++) {
           const e = enemyAI.pool[i];
           if (!e.active) continue;
 
           if (e.state === 'TELEGRAPH') {
+            const inParryFlash = e.stateTimer <= PARRY_TIMING_RULES.parryTelegraphFlashSec;
+            const progress = 1 - Math.max(0, Math.min(1, e.stateTimer / Math.max(0.05, e.def.telegraphTime)));
+
             if (e.def.isBomber) {
               dynamicGfx.circle(e.x, e.y, 110);
-              dynamicGfx.fill({ color: 0xb81d13, alpha: 0.22 });
-              dynamicGfx.stroke({ width: 2, color: 0xe03226, alpha: 0.85 });
-            } else if (!e.def.isBloodMage) {
-              dynamicGfx.moveTo(e.x, e.y);
-              dynamicGfx.lineTo(e.dashTargetX, e.dashTargetY);
-              dynamicGfx.stroke({ width: e.def.radius * 1.1, color: 0xb81d13, alpha: 0.28 });
+              dynamicGfx.fill({ color: inParryFlash ? 0xffca3a : 0xb81d13, alpha: inParryFlash ? 0.24 : 0.16 });
+              dynamicGfx.stroke({ width: inParryFlash ? 3.2 : 2, color: inParryFlash ? 0xffca3a : 0xe03226, alpha: 0.92 });
+              dynamicGfx.circle(e.x, e.y, 110 * progress);
+              dynamicGfx.fill({ color: inParryFlash ? 0xffca3a : 0xe03226, alpha: inParryFlash ? 0.32 : 0.24 });
+            } else if (e.def.meleeArc) {
+              // 근거리 적(혈교 졸개 · 철갑 역졸): 선명한 부채꼴 베기 예고 + 차오르는 파동 + 중심 화살표
+              const reach = e.def.attackRange + 14;
+              const halfArc = e.def.meleeArc * 0.5;
+              const startA = e.attackAngle - halfArc;
+              const endA = e.attackAngle + halfArc;
+              const baseFill = inParryFlash ? 0xffca3a : 0xb81d13;
+              const rimColor = inParryFlash ? 0xffca3a : 0xe03226;
 
-              dynamicGfx.moveTo(e.x, e.y);
-              dynamicGfx.lineTo(e.dashTargetX, e.dashTargetY);
-              dynamicGfx.stroke({ width: 2.5, color: 0xe03226, alpha: 0.85 });
+              // Outer danger fan
+              dynamicGfx
+                .moveTo(e.x, e.y)
+                .arc(e.x, e.y, reach, startA, endA)
+                .lineTo(e.x, e.y)
+                .fill({ color: baseFill, alpha: inParryFlash ? 0.28 : 0.16 });
+              // Expanding inner charge wave (times the exact parry impact!)
+              const chargeR = Math.max(12, reach * progress);
+              dynamicGfx
+                .moveTo(e.x, e.y)
+                .arc(e.x, e.y, chargeR, startA, endA)
+                .lineTo(e.x, e.y)
+                .fill({ color: inParryFlash ? 0xffe066 : 0xe03226, alpha: inParryFlash ? 0.42 : 0.28 });
+              // Crisp fan border
+              dynamicGfx
+                .moveTo(e.x, e.y)
+                .arc(e.x, e.y, reach, startA, endA)
+                .lineTo(e.x, e.y)
+                .stroke({ width: inParryFlash ? 3.5 : 2.2, color: rimColor, alpha: 0.95 });
+              // Center strike direction arrow
+              const tipX = e.x + Math.cos(e.attackAngle) * reach;
+              const tipY = e.y + Math.sin(e.attackAngle) * reach;
+              dynamicGfx.moveTo(e.x, e.y).lineTo(tipX, tipY);
+              dynamicGfx.stroke({ width: inParryFlash ? 3 : 2, color: inParryFlash ? 0xfff8dc : 0xffdf8c, alpha: 0.85 });
+            } else if (!e.def.isBloodMage) {
+              // 돌진/원거리/보스 직선 경로 + 차오르는 진행 바 + 화살촉
+              const lx = e.dashTargetX - e.x;
+              const ly = e.dashTargetY - e.y;
+              const laneW = Math.max(18, e.def.radius * 1.15);
+              dynamicGfx.moveTo(e.x, e.y).lineTo(e.dashTargetX, e.dashTargetY);
+              dynamicGfx.stroke({
+                width: laneW,
+                color: inParryFlash ? 0xffca3a : 0xb81d13,
+                alpha: inParryFlash ? 0.34 : 0.2,
+              });
+              // Charging progress bar sweeping toward target
+              dynamicGfx.moveTo(e.x, e.y).lineTo(e.x + lx * progress, e.y + ly * progress);
+              dynamicGfx.stroke({
+                width: laneW * 0.72,
+                color: inParryFlash ? 0xffe066 : 0xe03226,
+                alpha: inParryFlash ? 0.46 : 0.3,
+              });
+              // Center spine + arrowhead
+              dynamicGfx.moveTo(e.x, e.y).lineTo(e.dashTargetX, e.dashTargetY);
+              dynamicGfx.stroke({
+                width: inParryFlash ? 3.5 : 2.4,
+                color: inParryFlash ? 0xfff8dc : 0xe03226,
+                alpha: 0.94,
+              });
             }
+
+            // Above-sprite Golden 4-point parry star cue (머리 위 황금 패링 섬광!)
+            if (inParryFlash) {
+              const headY =
+                (e.def.isBoss
+                  ? e.y - e.def.radius * 1.55
+                  : EnemyAnimator.feetY(e.y, e.def.radius) - EnemyAnimator.headOffset(e.def.id)) - 14;
+              const sLen = e.def.isBoss ? 22 : 16;
+              overlayGfx.circle(e.x, headY, e.def.isBoss ? 14 : 10);
+              overlayGfx.fill({ color: 0xffca3a, alpha: 0.32 });
+              overlayGfx.stroke({ width: 2.5, color: 0xffca3a, alpha: 0.96 });
+              overlayGfx.moveTo(e.x - sLen, headY).lineTo(e.x + sLen, headY);
+              overlayGfx.moveTo(e.x, headY - sLen).lineTo(e.x, headY + sLen);
+              overlayGfx.stroke({ width: 3, color: 0xfff8dc, alpha: 0.98 });
+            }
+          } else if (e.state === 'EXECUTE' && e.def.meleeArc) {
+            // Brief crimson blade-sweep arc during melee EXECUTE so the strike itself is clearly visible
+            const reach = e.def.attackRange + 14;
+            const halfArc = e.def.meleeArc * 0.5;
+            const alpha = Math.max(0.15, Math.min(0.85, e.stateTimer / Math.max(0.05, e.def.executeTime)));
+            const r1 = reach * 0.92;
+            const a1 = e.attackAngle - halfArc;
+            const r2 = reach * 0.95;
+            const a2 = e.attackAngle - halfArc * 0.85;
+            overlayGfx
+              .moveTo(e.x + Math.cos(a1) * r1, e.y + Math.sin(a1) * r1)
+              .arc(e.x, e.y, r1, a1, e.attackAngle + halfArc)
+              .stroke({ width: 8, color: 0xb81d13, alpha: alpha * 0.72, cap: 'round' });
+            overlayGfx
+              .moveTo(e.x + Math.cos(a2) * r2, e.y + Math.sin(a2) * r2)
+              .arc(e.x, e.y, r2, a2, e.attackAngle + halfArc * 0.85)
+              .stroke({ width: 3, color: 0xfff3e0, alpha: alpha * 0.92, cap: 'round' });
           }
 
           if (e.def.id === 'BOSS_BLOOD_LORD') {
@@ -803,23 +975,48 @@ export const App: React.FC = () => {
           }
         }
 
-        // 1.5 Draw Enemy Projectiles
+        // 1.5 Draw Enemy Projectiles (golden parryable halo near hero & blazing reflected gold streaks!)
         for (let i = 0; i < enemyAI.maxEnemyProjectiles; i++) {
           const ep = enemyAI.enemyProjectiles[i];
           if (!ep.active) continue;
 
-          dynamicGfx.circle(ep.x, ep.y, ep.radius);
-          dynamicGfx.fill({ color: ep.color, alpha: 0.92 });
-          dynamicGfx.stroke({ width: 1.5, color: 0x1a1817 });
+          if (ep.reflected) {
+            const spd = Math.hypot(ep.vx, ep.vy) || 1;
+            const tailX = ep.x - (ep.vx / spd) * 34;
+            const tailY = ep.y - (ep.vy / spd) * 34;
+            dynamicGfx.moveTo(tailX, tailY).lineTo(ep.x, ep.y);
+            dynamicGfx.stroke({ width: 7, color: 0xffca3a, alpha: 0.72, cap: 'round' });
+            dynamicGfx.moveTo(tailX + (ep.vx / spd) * 8, tailY + (ep.vy / spd) * 8).lineTo(ep.x, ep.y);
+            dynamicGfx.stroke({ width: 3, color: 0xfff8dc, alpha: 0.96, cap: 'round' });
+            dynamicGfx.circle(ep.x, ep.y, ep.radius);
+            dynamicGfx.fill({ color: 0xffd54f, alpha: 0.96 });
+            dynamicGfx.stroke({ width: 2, color: 0xb81d13 });
+          } else {
+            const pdx = ep.x - player.x;
+            const pdy = ep.y - player.y;
+            if (pdx * pdx + pdy * pdy <= 135 * 135) {
+              dynamicGfx.circle(ep.x, ep.y, ep.radius + 5);
+              dynamicGfx.stroke({ width: 2, color: 0xffca3a, alpha: 0.85 });
+            }
+            dynamicGfx.circle(ep.x, ep.y, ep.radius);
+            dynamicGfx.fill({ color: ep.color, alpha: 0.92 });
+            dynamicGfx.stroke({ width: 1.5, color: 0x1a1817 });
+          }
         }
 
         // 2. Player projectiles are rendered by MartialArtFX (per-skill sprites & trails)
 
-        // 3. Draw Player Overdrive Aura Ring & Mind Eye (심안) Ready Ring
-        if (player.overdriveRemaining > 0) {
-          dynamicGfx.circle(player.x, player.y, 135);
-          dynamicGfx.stroke({ width: 2, color: 0xd97724, alpha: 0.45 });
-        }
+        // 3. Draw Weapon-Specific Overdrive (심법개방: 도법 패왕검역 / 권법 금강불괴 / 창법 뇌창폭풍) & Mind Eye Ring
+        overdriveFx.render(
+          dynamicGfx,
+          overlayGfx,
+          useGameStore.getState().primaryWeaponId,
+          player.x,
+          player.y,
+          player.overdriveRemaining,
+          player.overdriveBladeAngle,
+          nowSec
+        );
         if (player.mindEyeRemaining > 0) {
           dynamicGfx.circle(player.x, player.y, 44);
           dynamicGfx.stroke({ width: 3.5, color: 0xd91c12, alpha: 0.85 });

@@ -131,8 +131,10 @@ interface GameStoreState {
   qi: number;
   maxQi: number;
   overdriveActive: boolean;
-  /** True during the 2.5s 심안 (Mind Eye) window after Just Dodge, empowering the next primary hit. */
+  /** True during the 2.6s 심안 (Mind Eye) window after Parry, empowering the next primary hit. */
   mindEyeActive: boolean;
+  /** True when a nearby enemy telegraph flash or projectile is in the golden parry window. */
+  parryHintActive: boolean;
   dashCooldownRatio: number; // 0 = ready, 1 = on full cooldown
   /** Remaining cooldown ratios (0=ready..1=full) for the 4 equipped auxiliary skill slots. */
   auxCd0: number;
@@ -180,6 +182,7 @@ interface GameStoreState {
   /** Times each augment id was taken this run (for maxStacks). */
   augmentStacks: Record<string, number>;
   justDodgeBannerTimer: number;
+  justDodgeBannerText: string;
   synergyBannerText: string | null;
   /** Number of 파갑 일섬 (Mind Eye armor-breaking slashes) landed this run. */
   armorBreakCount: number;
@@ -223,9 +226,10 @@ interface GameStoreState {
     auxCd0?: number,
     auxCd1?: number,
     auxCd2?: number,
-    auxCd3?: number
+    auxCd3?: number,
+    parryHintActive?: boolean
   ) => void;
-  triggerJustDodgeBanner: () => void;
+  triggerJustDodgeBanner: (text?: string) => void;
   triggerSynergyBanner: (text: string) => void;
   triggerBossCutin: (bossId: EnemyArchetypeId) => void;
   dismissBossCutin: () => void;
@@ -500,6 +504,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   maxQi: 100,
   overdriveActive: false,
   mindEyeActive: false,
+  parryHintActive: false,
   dashCooldownRatio: 0,
   auxCd0: 0,
   auxCd1: 0,
@@ -537,6 +542,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   hasChosenAugment: false,
   augmentStacks: {},
   justDodgeBannerTimer: 0,
+  justDodgeBannerText: '破招反擊 · 패링 성공! 반격 무공 즉발',
   synergyBannerText: null,
   armorBreakCount: 0,
   survivedImperialAmbush: false,
@@ -607,7 +613,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     auxCd0 = 0,
     auxCd1 = 0,
     auxCd2 = 0,
-    auxCd3 = 0
+    auxCd3 = 0,
+    parryHintActive = false
   ) => {
     set({
       enemiesRemaining,
@@ -616,6 +623,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       qi: Math.round(qi),
       overdriveActive,
       mindEyeActive,
+      parryHintActive,
       dashCooldownRatio: Math.max(0, Math.min(1, dashCooldownRatio)),
       auxCd0: Math.max(0, Math.min(1, auxCd0)),
       auxCd1: Math.max(0, Math.min(1, auxCd1)),
@@ -630,8 +638,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     });
   },
 
-  triggerJustDodgeBanner: () => {
-    set({ justDodgeBannerTimer: Date.now() });
+  triggerJustDodgeBanner: (text?: string) => {
+    set({
+      justDodgeBannerTimer: Date.now(),
+      justDodgeBannerText: text ?? '破招反擊 · 패링 성공! 1.6배 반격 무공 + 심안 개방',
+    });
   },
 
   triggerSynergyBanner: (text: string) => {

@@ -1,12 +1,12 @@
-import { LIGHTFOOT_DASH, WEAPON_PASSIVE_RULES } from '@/data/martialArts';
+import { LIGHTFOOT_DASH, PARRY_TIMING_RULES, WEAPON_PASSIVE_RULES } from '@/data/martialArts';
 /**
  * Pure TS Player Controller (Mobile-First + PC Hybrid).
  * Zero PixiJS/React imports.
  * Handles:
  * - Mobile Virtual Touch Joystick (analog vector -1..1) + WASD fallback
  * - Auto-Aim / Manual Aim hybrid targeting
- * - Lightfoot Dash (경공): Mobile Touch Button / Shift / Right-Click -> 0.15s Just Dodge (흘리기) window
- *   -> On Just Dodge: negate damage + recover +30% Overdrive Qi + 120px counter sword wave + 0.04s hit-stop
+ * - Lightfoot Dash (경공·패링): Mobile Touch Button / Shift / Right-Click -> 0.22s Parry (흘리기) window
+ *   -> On Parry: negate damage + reflect enemy projectiles + +30% Qi + 155px counter wave + instant 1.6x Counter Art
  * - Overdrive (심법 개방): Mobile Touch Button / Space / E when Qi == 100% -> 5s 50% enemy projectile slow + rotating sword aura
  */
 export class PlayerController {
@@ -33,12 +33,14 @@ export class PlayerController {
   public dashCooldownRemaining = 0;
   /** Cooldown of the last dash (for the HUD ring ratio). */
   public dashCooldownTotal = LIGHTFOOT_DASH.baseCooldown;
-  public justDodgeWindowRemaining = 0; // 0.15s perfect dodge window
+  public justDodgeWindowRemaining = 0; // 0.22s perfect dodge / parry window
   public invulnerableRemaining = 0;
 
-  // Triggered when Just Dodge succeeds; consumed by WeaponSystem to emit 120px counter slash
+  // Triggered when Parry / Just Dodge succeeds; consumed by WeaponSystem to emit counter slash + instant Counter Art
   public pendingCounterSlash = false;
-  /** 심안 (心眼): 2.5s window after Just Dodge empowering the next primary swing into 파갑 일섬. */
+  /** Number of enemy projectiles reflected by the latest parry (for SFX/banner). */
+  public lastParryReflectedCount = 0;
+  /** 심안 (心眼): 2.5s window after Parry empowering the next primary swing into 파갑 일섬. */
   public mindEyeRemaining = 0;
   /** 권법 고유 패시브 「금강보법」: 3타 마무리 적중 시 1.5초간 이동속도 +12%. */
   public fistHasteRemaining = 0;
@@ -169,9 +171,9 @@ export class PlayerController {
       LIGHTFOOT_DASH.baseCooldown * (1 - dashCooldownReduction)
     );
     this.dashCooldownRemaining = this.dashCooldownTotal;
-    // 0.15 second Just Dodge (흘리기) window
-    this.justDodgeWindowRemaining = 0.15;
-    this.invulnerableRemaining = 0.2;
+    // 0.22 second Parry / Just Dodge (흘리기·패링) window
+    this.justDodgeWindowRemaining = PARRY_TIMING_RULES.parryWindowSec;
+    this.invulnerableRemaining = Math.max(0.24, PARRY_TIMING_RULES.parryWindowSec + 0.02);
     // 구파일방 결속 「정파호신」: 경공 시 짧은 호신강 보호막 생성
     if (this.orthodoxTier === 1) {
       this.orthodoxShieldRemaining = 2.0;
@@ -325,14 +327,24 @@ export class PlayerController {
     this.mouseAimDirty = false;
   }
 
+  /**
+   * Consumes the active parry window, grants Qi/invulnerability/Mind Eye, resets dash CD,
+   * and flags WeaponSystem to unleash the counter shockwave + instant Counter Art.
+   */
+  public triggerParrySuccess(reflectedCount = 0): boolean {
+    if (this.justDodgeWindowRemaining <= 0) return false;
+    this.justDodgeWindowRemaining = 0;
+    this.invulnerableRemaining = 0.58;
+    this.qi = Math.min(this.maxQi, this.qi + 30);
+    this.dashCooldownRemaining = 0;
+    this.pendingCounterSlash = true;
+    this.lastParryReflectedCount = reflectedCount;
+    this.mindEyeRemaining = 2.6;
+    return true;
+  }
+
   public receiveAttack(damage: number): 'JUST_DODGE' | 'INVULNERABLE' | 'HIT' {
-    if (this.justDodgeWindowRemaining > 0) {
-      this.justDodgeWindowRemaining = 0;
-      this.invulnerableRemaining = 0.55;
-      this.qi = Math.min(this.maxQi, this.qi + 30);
-      this.dashCooldownRemaining = 0;
-      this.pendingCounterSlash = true;
-      this.mindEyeRemaining = 2.5;
+    if (this.triggerParrySuccess(0)) {
       return 'JUST_DODGE';
     }
 

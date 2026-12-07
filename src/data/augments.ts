@@ -124,7 +124,7 @@ export const AUGMENT_POOL: AugmentDef[] = [
     id: 'aug_dodge_instant_skill',
     name: '능파미보 · 반격',
     hanja: '凌波反擊',
-    description: '흘리기(Just Dodge) 성공 시 가장 긴 보조 무공 1개의 쿨타임이 즉시 초기화됩니다.',
+    description: '패링(흘리기) 성공 시 1.6배 강화된 반격 무공을 +1개(총 2개) 동시 즉발합니다.',
     statKey: 'dodgeSkillReset',
     value: 1,
     maxStacks: 1,
