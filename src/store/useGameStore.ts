@@ -198,6 +198,13 @@ interface GameStoreState {
   /** 보스 강림 컷인 & 2페이즈 각성 연출 상태 */
   bossCutinId: EnemyArchetypeId | null;
   bossPhase2Accent: string | null;
+  /** 순간 먹물 암전/대비 플래시 + 거대 붓글씨 인장 (패링 '破招' / 심법개방 '劍域'·'金剛'·'雷槍') */
+  impactFlash: {
+    kind: 'parry' | 'overdrive';
+    style: 'saber' | 'fist' | 'spear';
+    seal: string;
+    id: number;
+  } | null;
 
   // Actions
   startGameFromTitle: () => void;
@@ -231,6 +238,8 @@ interface GameStoreState {
   ) => void;
   triggerJustDodgeBanner: (text?: string) => void;
   triggerSynergyBanner: (text: string) => void;
+  triggerImpactFlash: (kind: 'parry' | 'overdrive', style: 'saber' | 'fist' | 'spear', seal: string) => void;
+  clearImpactFlash: () => void;
   triggerBossCutin: (bossId: EnemyArchetypeId) => void;
   dismissBossCutin: () => void;
   setBossPhase2Accent: (accentHex: string | null) => void;
@@ -554,6 +563,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   seenTavernEvents: [],
   bossCutinId: null,
   bossPhase2Accent: null,
+  impactFlash: null,
 
   startGameFromTitle: () => {
     SoundSynth.playSlash();
@@ -647,6 +657,21 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   triggerSynergyBanner: (text: string) => {
     set({ synergyBannerText: text });
+  },
+
+  triggerImpactFlash: (kind, style, seal) => {
+    set({
+      impactFlash: {
+        kind,
+        style,
+        seal,
+        id: Date.now() + Math.floor(Math.random() * 1000),
+      },
+    });
+  },
+
+  clearImpactFlash: () => {
+    set({ impactFlash: null });
   },
 
   triggerBossCutin: (bossId: EnemyArchetypeId) => {

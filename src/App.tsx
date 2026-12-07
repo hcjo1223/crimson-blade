@@ -89,6 +89,7 @@ export const App: React.FC = () => {
     let lastSyncedParryHint = false;
     let synergyBannerTimeout: number | null = null;
     let bossPhase2Timeout: number | null = null;
+    let impactFlashTimeout: number | null = null;
     const effectiveStats = { ...useGameStore.getState().stats };
     let cameraShakeTime = 0;
     let cameraShakeIntensity = 0;
@@ -200,8 +201,19 @@ export const App: React.FC = () => {
         skillFxLayer,
         weaponSystem.maxProjectiles
       );
-      const arenaGimmickFx = new ArenaGimmickFX();
-      const overdriveFx = new OverdriveFX();
+      const arenaGimmickFx = new ArenaGimmickFX(skillGroundLayer, entityLayer, slashLayer);
+      const overdriveFx = new OverdriveFX(slashLayer);
+      const showImpactFlash = (
+        kind: 'parry' | 'overdrive',
+        style: 'saber' | 'fist' | 'spear',
+        seal: string
+      ) => {
+        useGameStore.getState().triggerImpactFlash(kind, style, seal);
+        if (impactFlashTimeout !== null) window.clearTimeout(impactFlashTimeout);
+        impactFlashTimeout = window.setTimeout(() => {
+          useGameStore.getState().clearImpactFlash();
+        }, kind === 'overdrive' ? 540 : 380);
+      };
 
       // Start Wave 1
       const initialStore = useGameStore.getState();
@@ -358,8 +370,9 @@ export const App: React.FC = () => {
             const theme = OVERDRIVE_THEMES[style];
             SoundSynth.playOverdrive(store.primaryWeaponId);
             swordsmanAnimator.triggerSkillCast();
-            gameLoop?.triggerHitStop(0.06);
-            triggerCameraShake(0.28, 8);
+            gameLoop?.triggerHitStop(0.085);
+            triggerCameraShake(0.3, 9);
+            showImpactFlash('overdrive', style, theme.sealHanja);
             overdriveFx.spawnActivation(store.primaryWeaponId, player.x, player.y);
             inkPool.spawnBurst(player.x, player.y, theme.primaryColor, 28, 0, Math.PI * 2, 130, 400, false);
             inkPool.spawnBurst(player.x, player.y, theme.accentColor, 16, 0, Math.PI * 2, 110, 340, false);
@@ -385,9 +398,8 @@ export const App: React.FC = () => {
             gameLoop?.triggerHitStop(0.05);
             triggerCameraShake(0.26, 9);
             arenaGimmickFx.spawnKegExplosion(kx, ky, kr);
-            swordTrail.spawnSlash(kx, ky, 0, kr, Math.PI * 2, 0xd94814, 0.28);
             inkPool.spawnBurst(kx, ky, 0xd94814, 28, 0, Math.PI * 2, 140, 410, true);
-            inkPool.spawnBurst(kx, ky, 0x1a1817, 16, 0, Math.PI * 2, 90, 280, true);
+            inkPool.spawnBurst(kx, ky, 0x1a1817, 18, 0, Math.PI * 2, 90, 280, true);
           },
           onGoldArrayActivated: (gx, gy) => {
             SoundSynth.playJustDodge();
@@ -425,9 +437,16 @@ export const App: React.FC = () => {
               gimmickCbs
             );
           }
+          if (ev.kind === 'COUNTER') {
+            // Weapon-specific Sumi-e Dry-Brush Parry VFX (검 X자 / 권 금강 파열 / 창 360° 회전+관통)
+            swordsmanAnimator.triggerSlash(ev.angle, 2);
+            overdriveFx.spawnParryCounter(ev.weaponId, ev.x, ev.y, ev.angle);
+            return;
+          }
           if (ev.kind === 'AURA') {
-            // Weapon-differentiated Overdrive pulse wave (도법 이중검기 / 권법 금강파동 / 창법 삼지창광)
-            overdriveFx.spawnAuraWave(ev.weaponId, ev.x, ev.y, ev.angle, ev.radius);
+            // Overdrive 0.095s Infinite Omni-Directional Weapon Flurry (수묵 붓터치 + 픽셀 평타 난무!)
+            overdriveFx.spawnFlurryStrike(ev.weaponId, ev.x, ev.y, ev.angle, ev.radius, ev.comboStep);
+            martialFx.spawnSlash('PRIMARY', ev.weaponId, ev.x, ev.y, ev.angle, ev.radius * 0.92, ev.comboStep);
             return;
           }
           if (ev.kind === 'ARMOR_BREAK') {
@@ -595,10 +614,12 @@ export const App: React.FC = () => {
           player,
           grid,
           (reflectedCount) => {
+            const style = resolveOverdriveStyle(store.primaryWeaponId);
             SoundSynth.playParryClang(reflectedCount);
             swordsmanAnimator.triggerSlash(player.facingAngle);
             gameLoop?.triggerHitStop(PARRY_TIMING_RULES.parryHitStop);
-            triggerCameraShake(0.2, 8);
+            triggerCameraShake(0.22, 9);
+            showImpactFlash('parry', style, '破招');
             useGameStore
               .getState()
               .triggerJustDodgeBanner(
@@ -659,7 +680,7 @@ export const App: React.FC = () => {
         );
         swordsmanAnimator.root.zIndex = player.y;
         arenaGimmickFx.update(dt);
-        overdriveFx.update(dt);
+        overdriveFx.update(dt, store.primaryWeaponId, player.x, player.y, player.overdriveRemaining);
 
         // Passed even after the boss falls, so its death clip can play out
         bossAnimator.update(dt, waveSpawner.activeBoss);
@@ -1006,17 +1027,7 @@ export const App: React.FC = () => {
 
         // 2. Player projectiles are rendered by MartialArtFX (per-skill sprites & trails)
 
-        // 3. Draw Weapon-Specific Overdrive (심법개방: 도법 패왕검역 / 권법 금강불괴 / 창법 뇌창폭풍) & Mind Eye Ring
-        overdriveFx.render(
-          dynamicGfx,
-          overlayGfx,
-          useGameStore.getState().primaryWeaponId,
-          player.x,
-          player.y,
-          player.overdriveRemaining,
-          player.overdriveBladeAngle,
-          nowSec
-        );
+        // 3. Mind Eye (심안) Ready Ring (Overdrive infinite flurry runs on pure sumi-e sprites on slashLayer)
         if (player.mindEyeRemaining > 0) {
           dynamicGfx.circle(player.x, player.y, 44);
           dynamicGfx.stroke({ width: 3.5, color: 0xd91c12, alpha: 0.85 });
@@ -1123,6 +1134,9 @@ export const App: React.FC = () => {
       }
       if (bossPhase2Timeout !== null) {
         window.clearTimeout(bossPhase2Timeout);
+      }
+      if (impactFlashTimeout !== null) {
+        window.clearTimeout(impactFlashTimeout);
       }
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);

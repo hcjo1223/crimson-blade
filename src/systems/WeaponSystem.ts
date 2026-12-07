@@ -248,6 +248,7 @@ export class WeaponSystem {
   private comboTimer = 0;
   private comboStep = 0;
   private overdriveAuraTimer = 0;
+  private overdriveFlurryStep = 0;
   private readonly auxCooldowns: Map<string, number> = new Map();
   public readonly projectiles: ProjectileInstance[] = [];
   public readonly maxProjectiles = 180;
@@ -487,27 +488,53 @@ export class WeaponSystem {
       }
     }
 
-    // 0.5 Overdrive (심법 개방) Weapon-Specific Aura (도법 패왕검역 / 권법 금강불괴 / 창법 뇌창폭풍)
+    // 0.5 Overdrive (심법 개방) Omni-Directional Infinite Weapon Flurry (0.095s 사방 무한 평타 난무!)
     if (player.overdriveRemaining > 0) {
       this.overdriveAuraTimer -= dt;
       if (this.overdriveAuraTimer <= 0) {
-        this.overdriveAuraTimer = 0.22;
+        this.overdriveAuraTimer = 0.095;
+        this.overdriveFlurryStep = (this.overdriveFlurryStep + 1) & 1023;
         const isFist = primaryWeaponId === 'fist';
         const isSpear = primaryWeaponId === 'spear';
-        const auraRadius = isSpear ? 158 : isFist ? 136 : 142;
-        const auraColor = isSpear ? 0x2b8a9c : isFist ? 0xd99b26 : 0xb81d13;
-        const auraKnock = isFist ? 230 : isSpear ? 135 : 110;
-        const auraDmg = Math.round(28 * stats.attackMultiplier);
+        const auraRadius = isSpear ? 166 : isFist ? 138 : 148;
+        const auraColor = isSpear ? 0x257485 : isFist ? 0xd99b26 : 0xb81d13;
+        const auraKnock = isFist ? 195 : isSpear ? 120 : 105;
+        const auraArc = isSpear ? Math.PI * 0.52 : isFist ? Math.PI * 0.88 : Math.PI * 0.92;
+        const auraDmg = Math.max(1, Math.round(16 * stats.attackMultiplier));
 
-        this.emitSlash(onSlashVisual, 'AURA', primaryWeaponId, player.overdriveBladeAngle, auraRadius, Math.PI * 1.4, auraColor, 0.22);
+        const count = this.query(player.x, player.y, auraRadius + 30, this.scratchA);
+        // Pick an active enemy in reach (cycling across all directions!), else sweep 360° by golden angle
+        let flurryAngle = player.overdriveBladeAngle + this.overdriveFlurryStep * 2.39996;
+        if (count > 0) {
+          for (let tries = 0; tries < count; tries++) {
+            const pick = enemyAI.pool[this.scratchA[(this.overdriveFlurryStep + tries) % count]];
+            if (pick.active) {
+              flurryAngle = Math.atan2(pick.y - player.y, pick.x - player.x);
+              break;
+            }
+          }
+        }
 
-        const count = this.query(player.x, player.y, auraRadius + 25, this.scratchA);
+        this.slashEvent.comboStep = this.overdriveFlurryStep % 3;
+        this.emitSlash(onSlashVisual, 'AURA', primaryWeaponId, flurryAngle, auraRadius, auraArc, auraColor, 0.2);
+
         for (let i = 0; i < count; i++) {
           const enemy = enemyAI.pool[this.scratchA[i]];
           if (!enemy.active) continue;
-          if (Collision.checkCircleCircle(player.x, player.y, auraRadius, enemy.x, enemy.y, enemy.def.radius)) {
+          if (
+            Collision.checkSectorCircle(
+              player.x,
+              player.y,
+              auraRadius,
+              flurryAngle,
+              auraArc,
+              enemy.x,
+              enemy.y,
+              enemy.def.radius + 8
+            )
+          ) {
             const hitAngle = Math.atan2(enemy.y - player.y, enemy.x - player.x);
-            this.damageEnemy(enemy, auraDmg, 'NONE', hitAngle, false, false, auraKnock, isFist ? 0.14 : 0.06);
+            this.damageEnemy(enemy, auraDmg, 'NONE', hitAngle, false, false, auraKnock, isFist ? 0.12 : 0.05);
           }
         }
       }
