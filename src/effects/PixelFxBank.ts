@@ -9,11 +9,8 @@ import type { PixelFxModule } from '@/vendor/pixelfx/effects.js';
  * those frames on pooled sprites. update() only advances timers and swaps textures (Zero-GC).
  */
 export type PixelFxKey =
-  | 'fireball'
   | 'windDisc'
-  | 'iceLance'
   | 'voltShot'
-  | 'voltOrb'
   | 'fireRing'
   | 'leafStormBack'
   | 'leafStormFront'
@@ -33,7 +30,11 @@ export type PixelFxKey =
   | 'freeze'
   | 'iceRoot'
   | 'plasmaBlast'
-  | 'skyStrike';
+  | 'skyStrike'
+  | 'shackleHands'
+  | 'bloodSigil'
+  | 'jadeSnowBurst'
+  | 'parryClash';
 
 interface BakeSpec {
   key: PixelFxKey;
@@ -84,16 +85,20 @@ const LEAF_TONES = ['#0e2a10', '#2f7a2a', '#6cb83a', '#c8f070', '#3a1e06', '#a87
 // Ink rims so the pixel art (made for dark screens) holds its shape on the bright paper floor.
 const RIM: [string, number] = ['#140c0c', 0.5];
 const RIM_SOFT: [string, number] = ['#140c0c', 0.35];
+// 빙뢰파쇄: ice tumbling over the paper needs a firmer rim to keep its shards apart from the floor
+const RIM_STRONG: [string, number] = ['#0a0e26', 0.75];
 // Ice one step deeper than pixelfx's own, topping out at pale cyan instead of white (white vanishes on paper).
 const ICE_INK = ['#0a0e26', '#151a3d', '#212f6b', '#2c58aa', '#3a8bd8', '#62c8f4', '#a6ecff', '#e8fbff'];
 
+// 4대 진영 먹빛 ramps (dark → bright) for the pixelfx pieces recoloured to a faction: 황실 자주 / 혈천교 주홍 / 새외 비취.
+const IMPERIAL_INK = ['#0a0610', '#1c0f2a', '#331a4c', '#5a3278', '#7d4aa8', '#a476d0', '#cfaaf0', '#f4e8ff'];
+const BLOOD_INK = ['#0c0406', '#2a080c', '#5a0e12', '#a81b12', '#d42a20', '#ff5a3c', '#ffa080', '#ffe0c8'];
+const JADE_INK = ['#06140f', '#0e2a20', '#1a4a38', '#256347', '#3a8a6a', '#62c0a0', '#99f2e4', '#e0fff8'];
+
 const SPECS: readonly BakeSpec[] = [
   // projectiles (loops, played on the moving projectile sprites)
-  { key: 'fireball', mod: pfx.fireball, outline: RIM, fps: 30, light: 0.6 },
   { key: 'windDisc', mod: pfx.energyDisc, opts: { palette: pfx.PAL.leaf }, outline: RIM, fps: 30, light: 0.5 },
-  { key: 'iceLance', mod: pfx.iceLance, opts: { palette: ICE_INK }, outline: RIM, fps: 30, light: 0.5 },
   { key: 'voltShot', mod: pfx.plasmaShot, opts: { palette: pfx.PAL.arcane }, outline: RIM, fps: 30, light: 0.55 },
-  { key: 'voltOrb', mod: pfx.arcaneOrb, outline: RIM, fps: 24, light: 0.5, centre: true },
   // casts around the hero
   { key: 'fireRing', mod: pfx.fireRing, t0: 0.2, t1: 1.6, outline: RIM, fps: 24, light: 0.45 },
   { key: 'leafStormBack', mod: pfx.leafStorm, opts: { palette: LEAF_WIND, leaves: LEAF_TONES }, layer: 'back', outline: ['#0a1410', 0.45], fps: 30, rate: 1.5, light: 0.35 },
@@ -101,7 +106,7 @@ const SPECS: readonly BakeSpec[] = [
   { key: 'frostNova', mod: pfx.frostNova, opts: { palette: ICE_INK }, t0: 0.3, t1: 1.7, outline: RIM, fps: 24, light: 0.4 },
   // elemental synergies
   { key: 'fireTornado', mod: pfx.fireTornado, outline: RIM, fps: 24, light: 0.5 },
-  { key: 'iceShatter', mod: pfx.iceShatter, opts: { palette: ICE_INK }, t0: 0.6, t1: 1.8, outline: RIM, fps: 24, light: 0.45 },
+  { key: 'iceShatter', mod: pfx.iceShatter, opts: { palette: ICE_INK }, t0: 0.5, t1: 1.8, outline: RIM_STRONG, fps: 24, light: 0.4 },
   { key: 'thunderclap', mod: pfx.thunderclap, opts: { palette: pfx.PAL.fire }, t0: 0.05, t1: 1.1, outline: RIM, fps: 24, light: 0.45 },
   { key: 'blizzard', mod: pfx.blizzardVortex, opts: { palette: ICE_INK }, outline: RIM, fps: 24, light: 0.45 },
   // hits
@@ -186,6 +191,15 @@ const SPECS: readonly BakeSpec[] = [
   // high up), so it is kept short and sampled at 16 fps, one atlas row (~4 MB) — the lingering scorch is drawn by MartialArtFX.
   { key: 'skyStrike', mod: pfx.lightningStrike, opts: { palette: pfx.PAL.arcane }, t0: 0.79, t1: 1.8, outline: RIM, fps: 16, light: 0.45 },
   // 백보신권·뇌전 ★3: the blue thunder orb bursting out of the last enemy
+  // 금의위 철쇄: violet shadow arms burst out of a pool under the snared enemy, clench and drag it down —
+  // sampled from the splash to just before they sink, stretched over the root's duration
+  { key: 'shackleHands', mod: pfx.graspingHands, opts: { palette: IMPERIAL_INK }, t0: 0.05, t1: 2.75, outline: RIM, fps: 16, light: 0.4 },
+  // 혈마강시진: a crimson hex sigil, its glyphs already lit, flaring and crumbling into embers over the blast
+  { key: 'bloodSigil', mod: pfx.hexSigil, opts: { palette: BLOOD_INK }, t0: 1.55, t1: 3.7, outline: RIM, fps: 20, light: 0.45, centre: true },
+  // 천산설연 ★3: the orbiting lotus petals end in a pop of jade snowflakes
+  { key: 'jadeSnowBurst', mod: pfx.snowflakeBurst, opts: { palette: JADE_INK }, t0: 0, t1: 1.9, outline: RIM, fps: 20, light: 0.45, centre: true },
+  // 패링 성공: two blades clash in a gold X, a four-point star rings out and gold sparks rain down
+  { key: 'parryClash', mod: pfx.parry, t0: 0, t1: 0.85, outline: RIM_SOFT, fps: 30, light: 0.45, centre: true },
   { key: 'plasmaBlast', mod: pfx.plasmaExplosion, opts: { accent: pfx.PAL.electric.slice(0, 5), palette: pfx.PAL.electric }, t0: 0.03, t1: 0.75, outline: RIM, fps: 24, light: 0.45, centre: true },
 ];
 

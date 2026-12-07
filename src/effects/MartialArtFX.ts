@@ -4,7 +4,7 @@ import type { ElementType, MartialFxKind, SynergyId } from '@/data/martialArts';
 import type { EffectVisualKind } from '@/systems/WeaponSystem';
 import type { EnemyArchetypeId } from '@/data/enemies';
 import { EnemyAnimator } from './EnemyAnimator';
-import { BakedFx, PixelFxBank, PixelFxKey } from './PixelFxBank';
+import { PixelFxBank, PixelFxKey } from './PixelFxBank';
 import {
   getPalmFxAtlas,
   quantizePalmAngleIdx,
@@ -125,6 +125,8 @@ const AURA_RY = 46;
 const GROUND_SHELL_R = 60;
 const SHELL_BURST_T = 0.3; // fraction of the cast when the shell's rim cracks and the frost wave runs out
 const ICE_BLUE = 0x4a89bc;
+/** deeper ice ink for frost marks that must read on the bright paper (status flakes, frost hit shards) */
+const ICE_INK_DEEP = 0x2c58aa;
 const ICE_DEEP = 0x1d3b57;
 /** 만천화우: needles leave the hand this high, arc this high per px thrown (capped), three to a throw */
 const NEEDLE_HAND_Y = 40;
@@ -166,18 +168,6 @@ const PRIMARY_SLASH: Readonly<Record<string, { key: PixelFxKey; reach: number; s
   spear: { key: 'thrustSteel', reach: 140, squash: 0.8 },
 };
 
-/** Projectile skills drawn with pixelfx loops (묵혼검진 keeps its ink sword). */
-const PROJ_PIXEL: Readonly<Partial<Record<MartialFxKind, PixelFxKey>>> = {
-  FLAME_LOTUS: 'fireball',
-  FROST_NOVA: 'iceLance',
-  THUNDER_ORB: 'voltOrb',
-};
-/** Native pixelfx pixels → world size, relative to the projectile's radius-based scale. */
-const PROJ_PIXEL_SCALE: Readonly<Partial<Record<MartialFxKind, number>>> = {
-  FLAME_LOTUS: 2.0,
-  FROST_NOVA: 1.05,
-  THUNDER_ORB: 0.75,
-};
 /** Hits and synergies are always possible, so they are baked when combat starts. */
 const ALWAYS_PIXEL: readonly PixelFxKey[] = [
   'hitSpark',
@@ -187,6 +177,7 @@ const ALWAYS_PIXEL: readonly PixelFxKey[] = [
   'thrustSteel',
   'punchBlood',
   'spinCounter',
+  'parryClash',
 ];
 
 // Visual-only palette (not balance data)
@@ -271,7 +262,6 @@ export class MartialArtFX {
   private readonly bursts: FxBurst[] = [];
   private readonly projSprites: Sprite[] = [];
   private readonly projKinds: Array<MartialFxKind | null> = [];
-  private readonly projPixel: Array<BakedFx | null> = [];
   private readonly pixel: PixelFxBank;
   private readonly particleTextures: Texture[];
   private readonly projTextures: Record<MartialFxKind, Texture>;
@@ -298,7 +288,6 @@ export class MartialArtFX {
   /** 무영쾌검 flashes in flight, per projectile slot — kept so the line can linger after the flash ends */
   private readonly lineState: Float32Array;
   private readonly lineLive: Uint8Array;
-  private readonly orbIdx: Int16Array;
 
   private particleCursor = 0;
   private time = 0;
@@ -359,7 +348,6 @@ export class MartialArtFX {
     maxParticles = 480,
     maxBursts = 48
   ) {
-    this.orbIdx = new Int16Array(maxProjectiles);
     this.lineState = new Float32Array(maxProjectiles * LINE_STRIDE);
     this.lineLive = new Uint8Array(maxProjectiles);
     this.swordTrail = new Float32Array(maxProjectiles * SWORD_TRAIL_N * 2);
@@ -452,7 +440,6 @@ export class MartialArtFX {
       topLayer.addChild(sp);
       this.projSprites.push(sp);
       this.projKinds.push(null);
-      this.projPixel.push(null);
     }
 
     for (let i = 0; i < maxBursts; i++) {
@@ -531,11 +518,12 @@ export class MartialArtFX {
     this.pixel.prepare(ALWAYS_PIXEL);
     const has = (e: ElementType): boolean => elements.indexOf(e) >= 0;
     for (const k of kinds) {
-      const pk = PROJ_PIXEL[k];
-      if (pk) this.pixel.get(pk);
       if (k === 'FIREBALL') this.ensurePalmFx();
       if (k === 'LIGHTNING_BOLT') this.pixel.get('skyStrike');
       if (k === 'THUNDER_ORB') this.pixel.get('plasmaBlast');
+      if (k === 'IMPERIAL_CHAIN') this.pixel.get('shackleHands');
+      if (k === 'BLOOD_SEAL') this.pixel.get('bloodSigil');
+      if (k === 'FROST_LOTUS') this.pixel.get('jadeSnowBurst');
     }
     if (has('BURN') && has('WIND')) this.pixel.prepare(['fireTornado', 'fireRing']);
     if (has('CHILL') && has('THUNDER')) this.pixel.get('iceShatter');
@@ -643,8 +631,10 @@ export class MartialArtFX {
       }
 
       case 'BLOOD_SEAL': {
-        // 혈마강시진: 붉은 혈인 폭발 충격파 + 먹불꽃 비산
+        // 혈마강시진: 붉은 혈인 폭발 충격파 + 먹불꽃 비산, 그 위로 주홍 혈인(血印) 부적이 타오르다 부서진다
         this.spawnBurst(B_SCORCH, x, y, 0, Math.max(40, radius * 0.72), star, 0xa81b12, 0xff6b35, 0.48, false);
+        const sigil = this.pixel.get('bloodSigil');
+        this.pixel.play('bloodSigil', x, y - radius * 0.35, (radius * 1.5) / sigil.width, 0.85);
         const count = big ? 18 : 13;
         for (let i = 0; i < count; i++) {
           const a = (i * TAU) / count + (Math.random() - 0.5) * 0.35;
@@ -752,6 +742,11 @@ export class MartialArtFX {
       this.pixel.play('critHit', ex, ey, 1.1, 0.4);
     }
     return true;
+  }
+
+  /** 패링 성공: 금빛 칼날이 X자로 맞부딪혀 사방 별빛과 불티가 튄다 (follows the hero for its short life). */
+  public spawnParryClash(x: number, y: number): void {
+    this.pixel.play('parryClash', x, y - 26, 1.9, 0.55, 0, false, true, x, y);
   }
 
   /** ★3 side effects: freeze, root, chain lightning, orb blast. */
@@ -863,6 +858,12 @@ export class MartialArtFX {
         }
         return;
       }
+      case 'SHACKLE': {
+        // 금의위 철쇄: 자줏빛 그림자 손이 웅덩이에서 솟아 속박된 적을 움켜쥐고 버틴다 (x2 = seconds)
+        const hands = this.pixel.get('shackleHands');
+        this.pixel.play('shackleHands', x, y, Math.max(0.55, (radius * 5.2) / hands.width), Math.max(0.8, x2 + 0.35));
+        break;
+      }
       case 'ROOT':
         // ice spikes clamp round the feet for as long as the root holds (x2 = seconds), then shatter
         this.spawnBurst(B_ICE_ROOT, x, y, 0, radius, 3, FROST_WHITE, ICE_BLUE, Math.max(0.5, x2), false);
@@ -889,6 +890,12 @@ export class MartialArtFX {
               0
             );
           }
+          break;
+        }
+        if (x2 === 2) {
+          // 천산설연 ★3: 비취 서리 눈꽃이 터져 흩날린다
+          const snow = this.pixel.get('jadeSnowBurst');
+          this.pixel.play('jadeSnowBurst', x, y - radius * 0.2, (radius * 2.1) / snow.width, 0.8);
           break;
         }
         const fx = this.pixel.get('plasmaBlast');
@@ -937,7 +944,8 @@ export class MartialArtFX {
         break;
       case 'ice_thunder_shatter':
         // 빙뢰파쇄: the frozen target bursts into shards, a zap knot at the core
-        this.pixel.play('iceShatter', x, y + 20, (radius * 1.1) / 178, 0.75);
+        // (the block is only ~36 native px tall, so it is drawn large enough to read as a burst)
+        this.pixel.play('iceShatter', x, y + 20, (radius * 2.2) / 178, 0.8);
         this.pixel.play('zapHit', x, y, 0.8, 0.4);
         break;
       case 'thunder_fire_burst':
@@ -1011,7 +1019,7 @@ export class MartialArtFX {
             0.3 + Math.random() * 0.2,
             0.75,
             0.3,
-            i % 2 === 0 ? FROST_WHITE : 0x4a89bc,
+            i % 2 === 0 ? ICE_INK_DEEP : ICE_BLUE,
             0.95,
             0.88,
             0,
@@ -1234,7 +1242,6 @@ export class MartialArtFX {
   private updateProjectiles(projectiles: readonly ProjectileRenderView[]): void {
     const g = this.trailGfx;
     const n = Math.min(projectiles.length, this.projSprites.length);
-    let orbCount = 0;
     const prevShadows = this.palmShadowUsed;
     const prevGhosts = this.palmGhostUsed;
     this.palmShadowUsed = 0;
@@ -1257,10 +1264,7 @@ export class MartialArtFX {
 
       if (this.projKinds[i] !== p.fx) {
         this.projKinds[i] = p.fx;
-        const pk = PROJ_PIXEL[p.fx];
-        const baked = pk ? this.pixel.get(pk) : null;
-        this.projPixel[i] = baked;
-        sp.texture = baked ? baked.frames[0] : this.projTextures[p.fx];
+        sp.texture = this.projTextures[p.fx];
         sp.anchor.set(
           p.fx === 'FIREBALL' || p.fx === 'FLAME_LOTUS'
             ? 0.75
@@ -1273,7 +1277,6 @@ export class MartialArtFX {
                   : 0.5,
           0.5
         );
-        if (baked) sp.anchor.set(baked.anchorX, baked.anchorY);
       }
 
       const speed = Math.hypot(p.vx, p.vy) || 1;
@@ -1288,17 +1291,6 @@ export class MartialArtFX {
       sp.position.set(p.x, p.y);
       sp.rotation = Math.atan2(p.vy, p.vx);
       sp.alpha = 1;
-
-      const baked = this.projPixel[i];
-      if (baked) {
-        sp.texture = this.pixel.loopFrame(baked, p.age + p.seed * 3);
-        sp.scale.set(base * (PROJ_PIXEL_SCALE[p.fx] ?? 1));
-        if (p.fx === 'THUNDER_ORB') {
-          sp.rotation = 0;
-          if (orbCount < this.orbIdx.length) this.orbIdx[orbCount++] = i;
-        }
-        continue;
-      }
 
       switch (p.fx) {
         case 'FIREBALL': {
@@ -1374,33 +1366,6 @@ export class MartialArtFX {
 
     for (let k = this.palmShadowUsed; k < prevShadows; k++) this.palmShadowSprites[k].visible = false;
     for (let k = this.palmGhostUsed; k < prevGhosts; k++) this.palmGhostSprites[k].visible = false;
-
-    // 뇌전연환: link nearby thunder orbs with crackling arcs (연쇄 전류)
-    let links = 0;
-    for (let a = 0; a < orbCount && links < 10; a++) {
-      const pa = projectiles[this.orbIdx[a]];
-      for (let b = a + 1; b < orbCount && links < 10; b++) {
-        const pb = projectiles[this.orbIdx[b]];
-        const ddx = pb.x - pa.x;
-        const ddy = pb.y - pa.y;
-        const d2 = ddx * ddx + ddy * ddy;
-        if (d2 > 230 * 230) continue;
-        const d = Math.sqrt(d2) || 1;
-        const pnx = -ddy / d;
-        const pny = ddx / d;
-        const pts = this.boltPts;
-        const segs = 6;
-        for (let s = 0; s <= segs; s++) {
-          const f = s / segs;
-          const jit = s === 0 || s === segs ? 0 : (Math.random() - 0.5) * 22;
-          pts[s * 2] = pa.x + ddx * f + pnx * jit;
-          pts[s * 2 + 1] = pa.y + ddy * f + pny * jit;
-        }
-        this.strokePolyline(pts, segs, 5, pa.color, 0.3);
-        this.strokePolyline(pts, segs, 1.6, pa.accentColor, 0.9);
-        links++;
-      }
-    }
   }
 
   /**
@@ -1614,7 +1579,7 @@ export class MartialArtFX {
           0
         );
       } else if (e.statusEffect === 'CHILL' && Math.random() < dt * 5) {
-        // 결빙: frost flakes drifting down
+        // 결빙: frost flakes drifting down, in ice ink (pale white vanished on the paper)
         this.emit(
           TEX_SNOW,
           e.x + (Math.random() - 0.5) * r * 1.6,
@@ -1622,9 +1587,9 @@ export class MartialArtFX {
           (Math.random() - 0.5) * 12,
           22,
           0.6,
-          0.4 + Math.random() * 0.25,
+          0.5 + Math.random() * 0.25,
           0.15,
-          FROST_WHITE,
+          Math.random() < 0.5 ? ICE_INK_DEEP : ICE_BLUE,
           0.95,
           1,
           0,

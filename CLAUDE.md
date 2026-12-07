@@ -32,6 +32,7 @@ blood-blade/
 ├── fx-preview.html                  # [개발 전용] 무공 이펙트 단독 미리보기 페이지 (프로덕션 번들 제외)
 ├── docs/
 │   ├── balance-sheet.md             # 전투 밸런스 데이터 시트 (src/data 수치 변경 시 함께 동기화)
+│   ├── fx-gallery/                  # 무공·공격 FX 캡처 갤러리(README.md) + 재촬영 스크립트 (fx-preview 장면 재생)
 │   └── concept/                     # 캐릭터 컨셉아트 원본 (참고 전용, 코드에서 import 금지)
 ├── public/                          # React DOM UI 전용 일러스트 (PixiJS 전투 캔버스에서 사용 금지)
 │   ├── title-bg-pixel.png           # 타이틀 배경 (TitleOverlay)

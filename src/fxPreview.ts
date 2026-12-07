@@ -5,7 +5,11 @@ import { Application, Container, Graphics, Texture, TilingSprite } from 'pixi.js
 import { TextureFactory } from '@/core/TextureFactory';
 import { MartialArtFX, type ProjectileRenderView } from '@/effects/MartialArtFX';
 import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
-import { AUXILIARY_SKILLS, type AuxiliarySkillDef, type ElementType } from '@/data/martialArts';
+import { AUXILIARY_SKILLS, PARRY_TIMING_RULES, PRIMARY_WEAPONS, SYNERGY_RULES, type AuxiliarySkillDef, type ElementType, type SynergyId } from '@/data/martialArts';
+import { OverdriveFX } from '@/effects/OverdriveFX';
+import { SwordTrail } from '@/effects/SwordTrail';
+import { InkParticlePool } from '@/effects/InkParticlePool';
+import type { StatusRenderView } from '@/effects/MartialArtFX';
 
 const app = new Application();
 await app.init({ resizeTo: document.getElementById('m')!, backgroundColor: 0xe8dfd1, antialias: true, resolution: 2, autoDensity: true });
@@ -35,12 +39,19 @@ const foes = [[20, -10], [60, 30], [-10, 40], [40, -50], [140, 10]].map(([dx, dy
 for (const f of foes) foeGfx.circle(f.x, f.y, 16).fill({ color: 0x7a1010, alpha: 0.7 });
 
 const fx = new MartialArtFX(ground, top, 180);
-fx.prepare(['FLAME_LOTUS', 'WIND_CRESCENT', 'WHIRLWIND', 'POISON_NEEDLE', 'FROST_NOVA', 'LIGHTNING_BOLT', 'THUNDER_ORB', 'INK_SWORD', 'FIREBALL'], ['BURN', 'WIND', 'CHILL', 'THUNDER']);
+// the rest of the combat FX stack, wired as App.tsx does (ink splats, brush trails, parry / overdrive brushwork)
+const ink = new InkParticlePool(ground, top, 260, 200);
+const trail = new SwordTrail(top, 32);
+const od = new OverdriveFX(top);
+let weapon = 'saber';
+let odLeft = 0;
+let statusFoes: readonly StatusRenderView[] = [];
+fx.prepare(['FLAME_LOTUS', 'WIND_CRESCENT', 'WHIRLWIND', 'POISON_NEEDLE', 'FROST_NOVA', 'LIGHTNING_BOLT', 'THUNDER_ORB', 'INK_SWORD', 'FIREBALL', 'IMPERIAL_CHAIN', 'CROSSBOW_BOLT', 'BLOOD_SEAL', 'FROST_LOTUS'], ['BURN', 'WIND', 'CHILL', 'THUNDER']);
 const skill = (id: string): AuxiliarySkillDef => AUXILIARY_SKILLS.find((d) => d.id === id)!;
 const starRange = (star: number) => (star === 3 ? 1.38 : star === 2 ? 1.15 : 1);
 
 // minimal projectile sim: straight flight, pierce everything, a hit visual per foe passed
-type Proj = ProjectileRenderView & { life: number; hit: Set<number>; element: ElementType; home?: number; freeze?: boolean; orbitA?: number; orbitR?: number; speed?: number; pierce?: number; pool?: number };
+type Proj = ProjectileRenderView & { life: number; hit: Set<number>; element: ElementType; home?: number; freeze?: boolean; orbitA?: number; orbitR?: number; speed?: number; pierce?: number; pool?: number; blast?: number };
 const pools: { x: number; y: number; r: number; life: number; tick: number }[] = [];
 const projs: Proj[] = [];
 const none: never[] = [];
@@ -75,6 +86,21 @@ const simStep = (dt: number) => {
         fx.spawnEffect('ORB_BLAST', p.x, p.y, 1, 0, p.pool * 0.85);
         fx.spawnEffect('POOL', p.x, p.y, 2.2, Math.atan2(p.vy, p.vx), p.pool);
         pools.push({ x: p.x, y: p.y, r: p.pool, life: 2.2, tick: 0.4 });
+      }
+      continue;
+    }
+    if (p.fx === 'FROST_LOTUS' && p.orbitT > 0) {
+      // 천산설연: petals circle the hero (mirrors WeaponSystem); ★3 petals end in a frost blast
+      p.orbitT -= dt;
+      p.age += dt;
+      p.orbitA! += 4.2 * dt;
+      p.x = heroX + Math.cos(p.orbitA!) * p.orbitR!;
+      p.y = heroY + Math.sin(p.orbitA!) * p.orbitR!;
+      p.vx = -Math.sin(p.orbitA!) * 200;
+      p.vy = Math.cos(p.orbitA!) * 200;
+      if (p.orbitT <= 0) {
+        p.active = false;
+        if (p.blast) fx.spawnEffect('ORB_BLAST', p.x, p.y, 2, 0, p.blast);
       }
       continue;
     }
@@ -123,6 +149,11 @@ const simStep = (dt: number) => {
     foes.forEach((f, i) => {
       if (p.hit.has(i) || Math.hypot(f.x - p.x, f.y - p.y) > 16 + p.radius) return;
       p.hit.add(i);
+      if (p.blast && p.fx === 'CROSSBOW_BOLT') {
+        // 연노 ★3: the last bolt bursts once on its first hit (WeaponSystem.triggerBlast → THUNDER_ORB burst)
+        fx.spawnCast('THUNDER_ORB', f.x, f.y, 0, p.blast, 2, p.color, p.accentColor, 0.45);
+        p.blast = undefined;
+      }
       fx.spawnHit(f.x, f.y, Math.atan2(p.vy, p.vx), p.element, false, p.fx === 'INK_SWORD' ? 'INK_SWORD' : null);
       if (p.pierce !== undefined && --p.pierce <= 0) p.active = false;
     });
@@ -273,6 +304,179 @@ const simStep = (dt: number) => {
     repeat = { every: def.cooldown / (star === 3 ? 1.35 : star === 2 ? 1.15 : 1), next: 0, cast };
     repeat.next = repeat.every;
   },
+  /** clears every effect and repeating cast, for a clean capture */
+  reset() {
+    repeat = null;
+    projs.length = 0;
+    pools.length = 0;
+    guard = 0;
+    odLeft = 0;
+    statusFoes = [];
+    fx.clear();
+    od.clear();
+    ink.clearDecals();
+    (window as any).__fx.step(1.5);
+    fx.clear();
+    od.clear();
+  },
+  /** 주무기 연타 1타 (step 0 · 1 · 2 = 3타 마무리), as App.handleSlashVisual + the hits WeaponSystem reports */
+  primary(w: string, step: 0 | 1 | 2) {
+    weapon = w;
+    const def = PRIMARY_WEAPONS[w];
+    hero.setWeapon(def.heroStyle);
+    const a = Math.atan2(foes[0].y - heroY, foes[0].x - heroX);
+    hero.triggerSlash(a, step);
+    fx.spawnSlash('PRIMARY', w, heroX, heroY, a, def.range, step);
+    for (const f of foes) {
+      const d = Math.hypot(f.x - heroX, f.y - heroY);
+      const da = Math.abs(Math.atan2(Math.sin(Math.atan2(f.y - heroY, f.x - heroX) - a), Math.cos(Math.atan2(f.y - heroY, f.x - heroX) - a)));
+      if (d > def.range || da > def.arcAngle / 2) continue;
+      const ha = Math.atan2(f.y - heroY, f.x - heroX);
+      fx.spawnHit(f.x, f.y, ha, 'NONE', step === 2);
+      ink.spawnBurst(f.x, f.y, 0xb81d13, 6, ha, Math.PI * 0.55, 80, 260, true);
+      ink.spawnBurst(f.x, f.y, 0x1a1817, 4, ha, Math.PI * 0.7, 60, 200, true);
+    }
+  },
+  /** 1박자 패링 성공 (App.handleJustDodge + the COUNTER slash; the DOM 破招 flash is not drawn here) */
+  parry(w: string) {
+    weapon = w;
+    hero.setWeapon(PRIMARY_WEAPONS[w].heroStyle);
+    const a = Math.atan2(foes[0].y - heroY, foes[0].x - heroX);
+    hero.triggerSlash(a, 2);
+    od.spawnParryCounter(w, heroX, heroY, a);
+    fx.spawnParryClash(heroX, heroY);
+    ink.spawnBurst(heroX, heroY, 0xffca3a, 24, 0, Math.PI * 2, 140, 380, false);
+    ink.spawnBurst(heroX, heroY, 0xd91c12, 12, 0, Math.PI * 2, 110, 300, false);
+    void PARRY_TIMING_RULES;
+  },
+  /** 2박자 파갑 일섬 (App.handleSlashVisual ARMOR_BREAK) */
+  armorBreak(w: string) {
+    weapon = w;
+    const def = PRIMARY_WEAPONS[w];
+    hero.setWeapon(def.heroStyle);
+    const a = Math.atan2(foes[0].y - heroY, foes[0].x - heroX);
+    const reach = def.range * PARRY_TIMING_RULES.armorBreakRangeMult;
+    const arc = Math.min(Math.PI * 1.35, def.arcAngle * 1.35);
+    hero.triggerSlash(a, 2);
+    od.spawnFlurryStrike(w, heroX, heroY, a, reach * 1.15, 2);
+    trail.spawnSlash(heroX, heroY, a, reach * 1.06, arc, 0x1a1817, 0.36);
+    trail.spawnSlash(heroX, heroY, a, reach * 0.94, arc, 0xd91c12, 0.36 * 0.92);
+    ink.spawnBurst(heroX, heroY, 0xd91c12, 16, a, arc * 0.7, 150, 420, true);
+    for (const f of foes) fx.spawnHit(f.x, f.y, Math.atan2(f.y - heroY, f.x - heroX), 'NONE', true);
+  },
+  /** 심법 개방: activation seal + the 0.095 s 360° flurry (App: spawnActivation, AURA slashes) */
+  overdrive(w: string) {
+    weapon = w;
+    hero.setWeapon(PRIMARY_WEAPONS[w].heroStyle);
+    od.spawnActivation(w, heroX, heroY);
+    odLeft = 5;
+    const radius = w === 'spear' ? 166 : w === 'fist' ? 138 : 148;
+    let k = 0;
+    const cast = () => {
+      if (odLeft <= 0) return;
+      k++;
+      const f = foes[k % foes.length];
+      const a = k % 3 === 0 ? k * 2.39996 : Math.atan2(f.y - heroY, f.x - heroX);
+      od.spawnFlurryStrike(w, heroX, heroY, a, radius, k % 3);
+      fx.spawnSlash('PRIMARY', w, heroX, heroY, a, radius * 0.92, k % 3);
+    };
+    cast();
+    repeat = { every: 0.095, next: 0.095, cast };
+  },
+  /** 금의위 철쇄 (CHAIN_PULL): violet chains to the nearest 1/2/3 foes, held by shadow hands */
+  chain(star: 1 | 2 | 3) {
+    const def = skill('imperial_chain');
+    const n = star === 3 ? 3 : star;
+    const order = foes.map((_, i) => i).sort((a, b) => Math.hypot(foes[a].x - heroX, foes[a].y - heroY) - Math.hypot(foes[b].x - heroX, foes[b].y - heroY));
+    fx.spawnCast(def.fx, heroX, heroY, Math.atan2(foes[order[0]].y - heroY, foes[order[0]].x - heroX), 22, star, def.color, def.accentColor);
+    for (let i = 0; i < n; i++) {
+      const f = foes[order[i]];
+      fx.spawnEffect('CHAIN', heroX, heroY - 18, f.x, f.y, 0);
+      fx.spawnHit(f.x, f.y, Math.atan2(f.y - heroY, f.x - heroX), 'CHILL', false);
+      fx.spawnEffect('SHACKLE', f.x, f.y, star === 3 ? 1.8 : 1.2, 0, 16);
+    }
+  },
+  /** 어림군 연노 (RAPID_VOLLEY): a burst of piercing bolts along the facing; ★3 the last bolt bursts */
+  crossbow(star: 1 | 2 | 3) {
+    const def = skill('imperial_crossbow');
+    const evo = def.evo!;
+    const total = star === 3 ? evo.count3! : def.count + (star === 2 ? 1 : 0);
+    const base = Math.atan2(foes[0].y - heroY, foes[0].x - heroX);
+    fx.spawnCast(def.fx, heroX, heroY, base, 14, star, def.color, def.accentColor);
+    let i = 0;
+    const fire = () => {
+      if (i >= total) { repeat = null; return; }
+      const a = base + (Math.random() - 0.5) * 0.09;
+      projs.push({
+        active: true, x: heroX, y: heroY, vx: Math.cos(a) * def.projectileSpeed, vy: Math.sin(a) * def.projectileSpeed,
+        radius: 10, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
+        seed: Math.random(), life: def.range / def.projectileSpeed, hit: new Set<number>(), element: def.element,
+        arcD0: 0, arcU: 0, orbitT: 0, blast: star === 3 && i === total - 1 ? evo.blastRadius3 : undefined,
+      });
+      i++;
+    };
+    fire();
+    repeat = { every: evo.volleyGap3 ?? 0.065, next: evo.volleyGap3 ?? 0.065, cast: fire };
+  },
+  /** 천산설연 (FROST_ORBIT): jade lotus petals circling the hero; ★3 each ends in a frost blast */
+  lotus(star: 1 | 2 | 3) {
+    const def = skill('outland_frost_lotus');
+    const evo = def.evo!;
+    const count = star === 3 ? evo.count3! : def.count + (star === 2 ? 1 : 0);
+    const orbitR = evo.orbitRadius! * (star === 3 ? 1.18 : 1);
+    fx.spawnCast(def.fx, heroX, heroY, 0, orbitR, star, def.color, def.accentColor);
+    for (let c = 0; c < count; c++) {
+      const a = (c * Math.PI * 2) / count;
+      projs.push({
+        active: true, x: heroX + Math.cos(a) * orbitR, y: heroY + Math.sin(a) * orbitR, vx: 0, vy: 0,
+        radius: 18, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
+        seed: Math.random(), life: 99, hit: new Set<number>(), element: def.element,
+        arcD0: 0, arcU: 0, orbitT: evo.orbitTime!, orbitA: a, orbitR, blast: star === 3 ? evo.blastRadius3 : undefined,
+      });
+    }
+  },
+  /** 혈마강시진 (CORPSE_SEAL): blood-seal blast on the nearest foe (★1 110 / ★2 128 / ★3 155 px) */
+  corpse(star: 1 | 2 | 3) {
+    const def = skill('blood_corpse_nova');
+    const r = star === 3 ? def.evo!.blastRadius3! : star === 2 ? 128 : 110;
+    fx.spawnCast('BLOOD_SEAL', foes[0].x, foes[0].y, 0, r, 2, def.color, def.accentColor, 0.45);
+    for (const f of foes) if (Math.hypot(f.x - foes[0].x, f.y - foes[0].y) <= r) fx.spawnHit(f.x, f.y, Math.atan2(f.y - foes[0].y, f.x - foes[0].x), 'BURN', false);
+  },
+  /** 오행 상생 폭발 (App.handleSynergyTriggered) at the middle foe */
+  synergy(id: SynergyId) {
+    const rule = SYNERGY_RULES.find((r) => r.id === id)!;
+    const f = foes[0];
+    const a = Math.atan2(f.y - heroY, f.x - heroX);
+    hero.triggerSkillCast();
+    ink.spawnBurst(f.x, f.y, rule.color, 22, a, Math.PI * 2, 120, 380, true);
+    fx.spawnSynergy(rule.id, f.x, f.y, a, rule.aoeRadius, rule.color);
+  },
+  /** element-tinted hit sparks on each foe (NONE · BURN · CHILL · THUNDER · WIND, the last one a crit) */
+  hits() {
+    const els: ElementType[] = ['NONE', 'BURN', 'CHILL', 'THUNDER', 'WIND'];
+    foes.forEach((f, i) => fx.spawnHit(f.x, f.y, Math.atan2(f.y - heroY, f.x - heroX), els[i], i === 4));
+  },
+  /** status ambience on the foes: 화상 · 빙결 · 기절 */
+  status() {
+    statusFoes = foes.map((f, i) => ({
+      active: true, x: f.x, y: f.y, statusEffect: (['BURN', 'CHILL', 'NONE', 'BURN', 'CHILL'] as const)[i],
+      stunTimer: i === 2 ? 3 : 0, def: { id: 'ENM_THUG' as const, radius: 16 },
+    }));
+  },
+  /** pixelfx pieces added for 금의위 철쇄 · 혈마강시진 · 천산설연 ★3 · 패링 성공, all at once */
+  newfx() {
+    repeat = null;
+    const chain = skill('imperial_chain');
+    fx.spawnCast('IMPERIAL_CHAIN', heroX, heroY, Math.atan2(foes[0].y - heroY, foes[0].x - heroX), 22, 3, chain.color, chain.accentColor);
+    for (const f of foes.slice(0, 3)) {
+      fx.spawnEffect('CHAIN', heroX, heroY - 18, f.x, f.y, 0);
+      fx.spawnEffect('SHACKLE', f.x, f.y, 1.8, 0, 16);
+    }
+    const seal = skill('blood_corpse_nova');
+    fx.spawnCast('BLOOD_SEAL', foes[4].x, foes[4].y, 0, 155, 2, seal.color, seal.accentColor);
+    fx.spawnEffect('ORB_BLAST', foes[3].x, foes[3].y - 40, 2, 0, 115);
+    fx.spawnParryClash(heroX, heroY);
+  },
   /** baked pixelfx atlas pixels per key (texture memory ≈ pixels × 4 bytes) */
   atlas(keys: string[]) {
     const bank = (fx as any).pixel;
@@ -307,7 +511,11 @@ const simStep = (dt: number) => {
       simStep(1 / 60);
       hero.update(1 / 60, heroX, heroY, false, false, false, false, 0);
       guard = Math.max(0, guard - 1 / 60);
-      fx.update(1 / 60, heroX, heroY, projs, none, guard);
+      odLeft = Math.max(0, odLeft - 1 / 60);
+      fx.update(1 / 60, heroX, heroY, projs, statusFoes.length ? statusFoes : none, guard);
+      ink.update(1 / 60);
+      trail.update(1 / 60);
+      od.update(1 / 60, weapon, heroX, heroY, odLeft);
     }
     app.render();
   },

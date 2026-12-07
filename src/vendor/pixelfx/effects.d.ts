@@ -57,3 +57,7 @@ export const spinSlash: PixelFxModule;
 export const freeze: PixelFxModule;
 export const iceSpikes: PixelFxModule;
 export const plasmaExplosion: PixelFxModule;
+export const graspingHands: PixelFxModule;
+export const hexSigil: PixelFxModule;
+export const snowflakeBurst: PixelFxModule;
+export const parry: PixelFxModule;
