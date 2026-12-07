@@ -119,6 +119,13 @@ export const COMBAT_RULES = {
    * Without it each blast re-burned its neighbours and the next wind tick blew all of them up (damage ∝ n²).
    */
   synergyLockSec: 0.6,
+  /**
+   * 내상(BURN) DoT per tick = round(flat × 공격력 배율 + maxHpRatio × 적 최대 체력). Bosses take the flat part only.
+   * Was a fixed 14 per 0.5s: 31% of a chapter-1 thug's HP per second, 2.9% by chapter 11.
+   */
+  burnTickSec: 0.5,
+  burnTickFlat: 6,
+  burnTickMaxHpRatio: 0.01,
 };
 
 /**
@@ -568,7 +575,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     element: 'WIND',
     behavior: 'MOVE_LINE',
     description: '이동하는 방향으로 공간을 가르는 수묵 섬광을 날려 일직선의 적을 꿰뚫어 벱니다.',
-    evolutionDesc: '★3 초식 진화: 앞뒤 좌우로 십자(十) 참격이 뻗어 모든 적을 관통합니다 (뒤·옆 섬광은 절반 위력).',
+    evolutionDesc: '★3 초식 진화: 전방 쌍섬(2줄)과 함께 앞뒤 좌우로 십자(十) 참격이 뻗어 모든 적을 관통합니다 (뒤·옆 섬광은 절반 위력).',
     cooldown: 4.2,
     damage: 33,
     range: 520,
@@ -592,7 +599,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     description: '태극 검기가 몸 주위를 휘돌며 다가오는 적을 베고 밀어냅니다.',
     evolutionDesc: '★3 초식 진화: 회전 반경이 넓어지고 기류막이 적의 투사체를 튕겨 냅니다.',
     cooldown: 3.2,
-    damage: 6,
+    damage: 12,
     range: 120,
     projectileSpeed: 0,
     count: 1,
@@ -635,7 +642,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     behavior: 'REACTIVE_NOVA',
     description: '적이 바짝 붙거나 피격당하면 얼음 방패와 서리 파동이 터져 나가 주변을 결빙시킵니다.',
     evolutionDesc: '★3 초식 진화: 발밑에 현무 결빙진이 깔려 적을 속박하고, 3초간 받는 피해가 40% 줄어듭니다.',
-    cooldown: 6.8,
+    cooldown: 5.2,
     damage: 54,
     range: 150,
     projectileSpeed: 0,
@@ -723,8 +730,8 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     behavior: 'CHAIN_PULL',
     description: '가까운 적에게 자줏빛 철쇄를 던져 결빙과 함께 1.2초 속박하고 주변 적을 끌어당깁니다.',
     evolutionDesc: '★3 초식 진화: 철쇄 3줄기를 동시 투척해 1.8초간 속박하고 결빙 범위를 넓힙니다.',
-    cooldown: 5.4,
-    damage: 42,
+    cooldown: 4.4,
+    damage: 60,
     range: 320,
     projectileSpeed: 0,
     count: 1,

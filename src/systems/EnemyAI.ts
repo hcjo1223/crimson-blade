@@ -463,8 +463,10 @@ export class EnemyAI {
         if (e.statusEffect === 'BURN') {
           e.burnTickTimer -= dt;
           if (e.burnTickTimer <= 0) {
-            e.burnTickTimer = 0.5;
-            e.hp -= 14;
+            e.burnTickTimer = COMBAT_RULES.burnTickSec;
+            e.hp -= e.def.isBoss
+              ? Math.round(COMBAT_RULES.burnTickFlat * this.playerAtkMult)
+              : Math.round(COMBAT_RULES.burnTickFlat * this.playerAtkMult + e.maxHp * COMBAT_RULES.burnTickMaxHpRatio);
             if (e.hp <= 0) {
               e.active = false;
               onEnemyKilled(e);

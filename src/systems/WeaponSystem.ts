@@ -47,6 +47,8 @@ export interface EquippedSkillSlot {
 export interface CombatStatModifiers {
   attackMultiplier: number;
   attackSpeedMultiplier: number;
+  /** 유수행운: primary-weapon-only attack speed (additive on top of attackSpeedMultiplier). */
+  primaryAttackSpeedBonus?: number;
   moveSpeedMultiplier: number;
   maxHpBonus: number;
   dashCooldownReduction: number;
@@ -597,7 +599,7 @@ export class WeaponSystem {
 
     if (shouldAttack && this.primaryCooldown <= 0 && this.comboLeft <= 0) {
       this.attackBufferRemaining = 0;
-      this.primaryCooldown = weapon.cooldown / stats.attackSpeedMultiplier;
+      this.primaryCooldown = weapon.cooldown / (stats.attackSpeedMultiplier + (stats.primaryAttackSpeedBonus ?? 0));
       // fixed 연타: rising cut → falling cut → finisher
       this.comboLeft = PRIMARY_COMBO.damageSteps.length;
       this.comboStep = 0;
@@ -610,7 +612,7 @@ export class WeaponSystem {
         this.primarySwing(weapon, stats, enemyAI, onSlashVisual, onHeavyHitStop);
         this.comboLeft--;
         this.comboStep++;
-        this.comboTimer = weapon.comboGap / Math.max(1, stats.attackSpeedMultiplier);
+        this.comboTimer = weapon.comboGap / Math.max(1, stats.attackSpeedMultiplier + (stats.primaryAttackSpeedBonus ?? 0));
       }
     }
 
@@ -649,7 +651,8 @@ export class WeaponSystem {
       q.active = false;
       const def = q.def!;
       if (q.kind === 0) {
-        this.fireProjectile(def, q.star, q.angle, q.damage, q.range, q.radius, q.pierce);
+        const p = this.fireProjectile(def, q.star, q.angle, q.damage, q.range, q.radius, q.pierce);
+        if (p && q.x > 0) this.armVolleyBlast(p, def);
       } else if (q.kind === 3) {
         this.emitBurstAt(def, q.star, q.x, q.y, q.range, true);
         this.emitEffect('PLUM', q.x, q.y, q.star === 3 ? 1 : 0, 0, q.range);
@@ -767,6 +770,11 @@ export class WeaponSystem {
 
           if (isChainCrossbowProc) {
             this.triggerBlast(ex, ey, 110, Math.round(p.damage * 1.4), 'THUNDER', 0x7b4b94, 0xffe066);
+          }
+          if (p.fx === 'CROSSBOW_BOLT' && p.blastRadius > 0) {
+            // 연노 ★3 마지막 쇠뇌: 첫 적중 지점에서 1회만 폭발 (endProjectile에서 다시 터지지 않도록 해제)
+            this.triggerBlast(ex, ey, p.blastRadius, Math.round(p.damage * p.blastDamage), 'THUNDER', p.color, p.accentColor);
+            p.blastRadius = 0;
           }
 
           if (p.freeze > 0 && enemy.active) {
@@ -958,12 +966,21 @@ export class WeaponSystem {
     this.emitCast(def, star, base, 14);
     for (let i = 0; i < total; i++) {
       const spread = (Math.random() - 0.5) * 0.09;
+      // ★3: the last bolt carries the 뇌전 폭발 (queue x=1 marks it)
+      const finale = s3 && i === total - 1 ? 1 : 0;
       if (i === 0) {
-        this.fireProjectile(def, star, base + spread, damage, range, 10, pierce);
+        const p = this.fireProjectile(def, star, base + spread, damage, range, 10, pierce);
+        if (p && finale) this.armVolleyBlast(p, def);
       } else {
-        this.queue(0, i * gap, def, star, base + spread, damage, range, 10, pierce, 0, 0);
+        this.queue(0, i * gap, def, star, base + spread, damage, range, 10, pierce, finale, 0);
       }
     }
+  }
+
+  /** 어림군 연노 ★3: the final bolt bursts into a 뇌전 폭발 on its first hit. */
+  private armVolleyBlast(p: ProjectileInstance, def: AuxiliarySkillDef): void {
+    p.blastRadius = def.evo?.blastRadius3 ?? 95;
+    p.blastDamage = def.evo?.blastDamage3 ?? 1.4;
   }
 
   /** 혈마강시진: crimson blood-seal detonation under enemy cluster (plus passive corpse blasts). */
@@ -1146,7 +1163,6 @@ export class WeaponSystem {
     const s3 = star === 3;
     const base = this.player.facingAngle;
     const dirs = s3 && evo?.cross3 ? 4 : 1;
-    const perDir = star === 2 ? 2 : 1;
     const pierce = s3 ? (evo?.pierce3 ?? PIERCE_ALL) : (evo?.basePierce ?? 3) + (star === 2 ? 1 : 0);
     const radius = s3 ? (evo?.radius3 ?? 15) : 12;
     this.emitCast(def, star, base, radius);
@@ -1154,6 +1170,8 @@ export class WeaponSystem {
       const a = base + d * (Math.PI / 2);
       // ★3 cross: the back and side flashes hit for a fraction of the forward one
       const dmg = d === 0 ? damage : Math.round(damage * (evo?.crossDamage3 ?? 1));
+      // ★2 twin cuts; ★3 keeps the forward twin cuts too (a single forward line made ★3 weaker than ★2)
+      const perDir = star === 2 || (s3 && d === 0) ? 2 : 1;
       for (let c = 0; c < perDir; c++) {
         this.fireProjectile(def, star, a + (c - (perDir - 1) * 0.5) * 0.09, dmg, range, radius, pierce);
       }

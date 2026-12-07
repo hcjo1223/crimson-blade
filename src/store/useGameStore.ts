@@ -50,6 +50,8 @@ export interface EquippedSkill {
 export interface PlayerStats {
   attackMultiplier: number;
   attackSpeedMultiplier: number;
+  /** 유수행운: additive attack speed for the primary weapon only (보조 무공 쿨타임 미적용). */
+  primaryAttackSpeedBonus: number;
   moveSpeedMultiplier: number;
   maxHpBonus: number;
   dashCooldownReduction: number;
@@ -269,6 +271,7 @@ interface GameStoreState {
 const INITIAL_STATS: PlayerStats = {
   attackMultiplier: 1.0,
   attackSpeedMultiplier: 1.0,
+  primaryAttackSpeedBonus: 0,
   moveSpeedMultiplier: 1.0,
   maxHpBonus: 0,
   dashCooldownReduction: 0,
@@ -1149,6 +1152,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (!(aug.statKey === 'vampirism' && newStats.vampirismBlocked)) {
       newStats[aug.statKey] += aug.value;
     }
+    if (aug.extraStatKey) newStats[aug.extraStatKey] += aug.extraValue ?? 0;
     if (aug.statKey === 'maxHpBonus') {
       nextMaxHp += aug.value;
       nextHp = Math.min(nextMaxHp, nextHp + aug.value);
@@ -1180,6 +1184,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     } else {
       newStats[aug.statKey] += aug.value;
     }
+    if (aug.extraStatKey) newStats[aug.extraStatKey] += aug.extraValue ?? 0;
 
     let newMaxHp = state.maxHp;
     let newHp = state.hp;
