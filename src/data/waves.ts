@@ -10,7 +10,22 @@ export interface WaveDef {
   atkMultiplier: number;
   enemyPool: EnemyArchetypeId[];
   bossId?: EnemyArchetypeId;
+  /**
+   * Chance per reinforcement that it arrives as a 포위진 RING (evenly around the hero) or a 협공 PINCER
+   * (split into two groups on opposite sides) instead of one cluster. Omitted = always a single cluster.
+   */
+  formations?: { ring: number; pincer: number };
 }
+
+/** Reinforcement placement around the hero (px). Opening squads spawn close so a chapter starts fighting at once. */
+export const SPAWN_RULES = {
+  initialDist: 300,
+  initialDistJitter: 60,
+  clusterDist: 480,
+  clusterDistJitter: 140,
+  ringDist: 430,
+  pincerDist: 450,
+} as const;
 
 /** Seconds a boss wave keeps running after the boss falls, so its death animation can play out. */
 export const BOSS_DEATH_GRACE = 1.8;
@@ -98,6 +113,7 @@ export const WAVE_DEFS: WaveDef[] = [
     hpMultiplier: 4.9,
     atkMultiplier: 1.42,
     enemyPool: ['ENM_ASSASSIN', 'ENM_SHIELD', 'ENM_MAGE'],
+    formations: { ring: 0.15, pincer: 0.3 },
   },
   {
     wave: 9,
@@ -107,6 +123,7 @@ export const WAVE_DEFS: WaveDef[] = [
     hpMultiplier: 5.8,
     atkMultiplier: 1.5,
     enemyPool: ['ENM_SHIELD', 'ENM_BOMBER', 'ENM_MAGE'],
+    formations: { ring: 0.25, pincer: 0.2 },
   },
   {
     wave: 10,
@@ -116,6 +133,7 @@ export const WAVE_DEFS: WaveDef[] = [
     hpMultiplier: 6.8,
     atkMultiplier: 1.58,
     enemyPool: ['ENM_ASSASSIN', 'ENM_ARCHER', 'ENM_SHIELD', 'ENM_BOMBER', 'ENM_MAGE'],
+    formations: { ring: 0.2, pincer: 0.3 },
   },
   {
     wave: 11,
@@ -125,6 +143,7 @@ export const WAVE_DEFS: WaveDef[] = [
     hpMultiplier: 7.9,
     atkMultiplier: 1.66,
     enemyPool: ['ENM_ASSASSIN', 'ENM_SHIELD', 'ENM_BOMBER', 'ENM_MAGE'],
+    formations: { ring: 0.3, pincer: 0.3 },
   },
   {
     wave: 12,

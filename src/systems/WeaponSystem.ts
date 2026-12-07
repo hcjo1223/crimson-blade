@@ -10,6 +10,7 @@ import {
   HIT_FEEL_RULES,
   MartialFxKind,
   PARRY_TIMING_RULES,
+  PLAYER_FEEL_RULES,
   PRIMARY_COMBO,
   PRIMARY_HIT_FEEL,
   PRIMARY_WEAPONS,
@@ -278,6 +279,9 @@ export class WeaponSystem {
   private readonly scratchC = new Int32Array(128);
   private outlandSpreading = false;
   private corpseDetonating = false;
+  /** Left-click 선입력 buffer (PLAYER_FEEL_RULES.attackBufferSec) and last frame's mouse state. */
+  private attackBufferRemaining = 0;
+  private mouseWasDown = false;
   /** 혈마강시진 passive internal cooldown (CORPSE_NOVA_PASSIVE.internalCooldownSec). */
   private corpseNovaCooldown = 0;
 
@@ -425,6 +429,8 @@ export class WeaponSystem {
     this.comboStep = 0;
     this.overdriveAuraTimer = 0;
     this.overdriveFlurryStep = 0;
+    this.attackBufferRemaining = 0;
+    this.mouseWasDown = false;
   }
 
   public update(
@@ -565,7 +571,11 @@ export class WeaponSystem {
     // Auto-slash never turns the swordsman: it only fires when an enemy is in range inside the
     // weapon's own forward cone (at least ±18° for the thin dagger line), so you aim by facing/moving.
     const weapon = PRIMARY_WEAPONS[primaryWeaponId] || PRIMARY_WEAPONS[DEFAULT_PRIMARY_WEAPON];
-    let shouldAttack = player.isMouseDown;
+    // 선입력 버퍼: a click that lands during the weapon cooldown is kept for PLAYER_FEEL_RULES.attackBufferSec
+    if (player.isMouseDown && !this.mouseWasDown) this.attackBufferRemaining = PLAYER_FEEL_RULES.attackBufferSec;
+    this.mouseWasDown = player.isMouseDown;
+    if (this.attackBufferRemaining > 0) this.attackBufferRemaining = Math.max(0, this.attackBufferRemaining - dt);
+    let shouldAttack = player.isMouseDown || this.attackBufferRemaining > 0;
     if (!shouldAttack && player.autoAttackEnabled && this.primaryCooldown <= 0) {
       const reach = weapon.range * (stats.weaponRangeMult ?? 1.0) + 35;
       const cosHalfCone = Math.cos(Math.max(weapon.arcAngle * 0.5, Math.PI / 10));
@@ -586,6 +596,7 @@ export class WeaponSystem {
     }
 
     if (shouldAttack && this.primaryCooldown <= 0 && this.comboLeft <= 0) {
+      this.attackBufferRemaining = 0;
       this.primaryCooldown = weapon.cooldown / stats.attackSpeedMultiplier;
       // fixed 연타: rising cut → falling cut → finisher
       this.comboLeft = PRIMARY_COMBO.damageSteps.length;

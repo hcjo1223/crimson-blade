@@ -1,4 +1,4 @@
-import { LIGHTFOOT_DASH, PARRY_TIMING_RULES, WEAPON_PASSIVE_RULES } from '@/data/martialArts';
+import { LIGHTFOOT_DASH, PARRY_TIMING_RULES, PLAYER_FEEL_RULES, WEAPON_PASSIVE_RULES } from '@/data/martialArts';
 /**
  * Pure TS Player Controller (Mobile-First + PC Hybrid).
  * Zero PixiJS/React imports.
@@ -71,6 +71,13 @@ export class PlayerController {
   public pendingTouchOverdrive = false;
   /** Shift was held last frame: a dash fires on the press only, so holding Shift can't chain dashes. */
   private dashKeyWasDown = false;
+  /** Dash pressed during cooldown: retried every frame until this runs out (선입력 버퍼). */
+  private dashBufferRemaining = 0;
+  /** Just took a hit: a dash inside this window still parries it and refunds `lateParryRefund` HP. */
+  public lateParryRemaining = 0;
+  private lateParryRefund = 0;
+  /** I-frames that came from taking a hit (the hero blinks while > 0). */
+  public hitInvulnRemaining = 0;
 
   private readonly keys: Set<string> = new Set();
   public mouseScreenX = 0;
@@ -94,6 +101,9 @@ export class PlayerController {
     this.orthodoxShieldRemaining = 0;
     this.orthodoxShieldReduction = 0;
     this.overdriveRemaining = 0;
+    this.dashBufferRemaining = 0;
+    this.lateParryRemaining = 0;
+    this.hitInvulnRemaining = 0;
     this.joyX = 0;
     this.joyY = 0;
   }
@@ -109,6 +119,10 @@ export class PlayerController {
     this.pendingTouchDash = false;
     this.pendingTouchOverdrive = false;
     this.dashKeyWasDown = false;
+    this.dashBufferRemaining = 0;
+    this.lateParryRemaining = 0;
+    this.lateParryRefund = 0;
+    this.hitInvulnRemaining = 0;
   }
 
   public setJoystickVector(nx: number, ny: number): void {
@@ -245,6 +259,12 @@ export class PlayerController {
     if (this.invulnerableRemaining > 0) {
       this.invulnerableRemaining = Math.max(0, this.invulnerableRemaining - dt);
     }
+    if (this.hitInvulnRemaining > 0) {
+      this.hitInvulnRemaining = Math.max(0, this.hitInvulnRemaining - dt);
+    }
+    if (this.lateParryRemaining > 0) {
+      this.lateParryRemaining = Math.max(0, this.lateParryRemaining - dt);
+    }
     if (this.mindEyeRemaining > 0) {
       this.mindEyeRemaining = Math.max(0, this.mindEyeRemaining - dt);
     }
@@ -259,11 +279,16 @@ export class PlayerController {
     const dashKeyDown = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
     const dashKeyPressed = dashKeyDown && !this.dashKeyWasDown;
     this.dashKeyWasDown = dashKeyDown;
-    if (this.pendingTouchDash || dashKeyPressed || this.isRightMouseDown) {
-      this.pendingTouchDash = false;
-      this.isRightMouseDown = false;
+    const dashPressed = this.pendingTouchDash || dashKeyPressed || this.isRightMouseDown;
+    this.pendingTouchDash = false;
+    this.isRightMouseDown = false;
+    if (dashPressed) this.dashBufferRemaining = PLAYER_FEEL_RULES.dashBufferSec;
+    if (this.dashBufferRemaining > 0) {
       if (this.tryDash(dashCooldownReduction)) {
+        this.dashBufferRemaining = 0;
         onDashStarted();
+      } else {
+        this.dashBufferRemaining = Math.max(0, this.dashBufferRemaining - dt);
       }
     }
 
@@ -359,6 +384,13 @@ export class PlayerController {
     this.pendingCounterSlash = true;
     this.lastParryReflectedCount = reflectedCount;
     this.mindEyeRemaining = PARRY_TIMING_RULES.mindEyeSec;
+    // Late parry (늦은 패링 유예): the hit that just landed is given back
+    if (this.lateParryRemaining > 0) {
+      this.hp = Math.min(this.maxHp, this.hp + this.lateParryRefund);
+      this.lateParryRemaining = 0;
+      this.lateParryRefund = 0;
+      this.hitInvulnRemaining = 0;
+    }
     return true;
   }
 
@@ -376,9 +408,16 @@ export class PlayerController {
       taken = Math.max(1, Math.round(taken * (1 - this.orthodoxShieldReduction)));
       this.orthodoxShieldRemaining = 0;
     }
+    const before = this.hp;
     this.hp = Math.max(0, this.hp - taken);
-    this.invulnerableRemaining = 0.35;
+    this.invulnerableRemaining = PLAYER_FEEL_RULES.hitInvulnSec;
+    this.hitInvulnRemaining = PLAYER_FEEL_RULES.hitInvulnSec;
     this.hitThisFrame = true;
+    // Survived hit: a dash in the next 0.07s still counts as the parry (touch-latency grace)
+    if (this.hp > 0) {
+      this.lateParryRemaining = PLAYER_FEEL_RULES.lateParryGraceSec;
+      this.lateParryRefund = before - this.hp;
+    }
     return 'HIT';
   }
 }

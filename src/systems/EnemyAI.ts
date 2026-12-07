@@ -436,7 +436,8 @@ export class EnemyAI {
     }
 
     // Proactive Parry: pressing 경공·패링 inside the golden cue immediately deflects & counters!
-    if (player.justDodgeWindowRemaining > 0 && canProactiveParry) {
+    // Late parry: a dash right after a hit (PLAYER_FEEL_RULES.lateParryGraceSec) parries it too.
+    if (player.justDodgeWindowRemaining > 0 && (canProactiveParry || player.lateParryRemaining > 0)) {
       const reflected = this.reflectNearbyProjectiles(player);
       if (player.triggerParrySuccess(reflected)) {
         onJustDodge(reflected);

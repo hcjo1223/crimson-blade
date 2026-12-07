@@ -81,6 +81,19 @@ export type MartialFxKind =
  * 경공(대시) 재사용 대기시간.
  * 실제 쿨타임 = max(minCooldown, baseCooldown × (1 − 누적 쿨감)). 쿨감은 심법 증강(허공답보)으로 쌓입니다.
  */
+/** Input forgiveness & hit feedback for the hero (mobile touch latency friendly). */
+export const PLAYER_FEEL_RULES = {
+  /** A dash pressed while on cooldown is kept this long and fires as soon as the cooldown ends. */
+  dashBufferSec: 0.15,
+  /** A left click shorter than the remaining weapon cooldown is kept this long. */
+  attackBufferSec: 0.2,
+  /** Dash pressed this soon *after* being hit still counts as a parry and refunds that hit. */
+  lateParryGraceSec: 0.07,
+  /** I-frames after taking a hit, and the blink interval shown during them. */
+  hitInvulnSec: 0.5,
+  hitBlinkIntervalSec: 0.06,
+} as const;
+
 export const LIGHTFOOT_DASH = {
   baseCooldown: 1.0,
   /** Floor above the dash i-frame (0.24s) + parry window so dash spam can never chain into permanent invulnerability. */

@@ -24,6 +24,7 @@ import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
 import {
   AUXILIARY_SKILLS,
   COMBAT_RULES,
+  PLAYER_FEEL_RULES,
   DEFAULT_PRIMARY_WEAPON,
   PARRY_TIMING_RULES,
   PRIMARY_WEAPONS,
@@ -89,6 +90,28 @@ export const App: React.FC = () => {
     let hudSyncCounter = 0;
     let lastSyncedParryHint = false;
     let synergyBannerTimeout: number | null = null;
+    /**
+     * Banner priority (one banner slot is shared): a banner never replaces a higher-priority one that is
+     * still showing, so a routine 파갑 일섬 / 오행상생 call-out can't wipe an ambush or phase-2 warning.
+     * 3 = 경고 (난입·혼전·보스 강림·2페이즈), 2 = 전장 사건 (기믹), 1 = 전투 연출 (파갑·상생·심법 개방).
+     */
+    let bannerPriority = 0;
+    /** 파갑 일섬 banner is a tutorial cue: shown once per run. */
+    let armorBreakBannerShown = false;
+    const showBanner = (text: string, priority: number, durationMs: number, playSound: boolean) => {
+      if (priority < bannerPriority) return;
+      if (playSound) SoundSynth.playSynergy();
+      bannerPriority = priority;
+      useGameStore.getState().triggerSynergyBanner(text);
+      if (synergyBannerTimeout !== null) window.clearTimeout(synergyBannerTimeout);
+      synergyBannerTimeout = window.setTimeout(() => {
+        bannerPriority = 0;
+        synergyBannerTimeout = null;
+        useGameStore.getState().triggerSynergyBanner('');
+      }, durationMs);
+    };
+    /** Warnings from the wave spawner (ambush / 혼전의 밤) and boss arrivals. Hoisted: no per-frame closure. */
+    const showWaveEventBanner = (text: string) => showBanner(text, 3, 2600, true);
     let bossPhase2Timeout: number | null = null;
     let impactFlashTimeout: number | null = null;
     const effectiveStats = { ...useGameStore.getState().stats };
@@ -267,17 +290,6 @@ export const App: React.FC = () => {
           if (cameraShakeTime === 0) cameraShakeIntensity = 0;
         }
 
-        const showWaveEventBanner = (text: string) => {
-          SoundSynth.playSynergy();
-          useGameStore.getState().triggerSynergyBanner(text);
-          if (synergyBannerTimeout !== null) {
-            window.clearTimeout(synergyBannerTimeout);
-          }
-          synergyBannerTimeout = window.setTimeout(() => {
-            useGameStore.getState().triggerSynergyBanner('');
-          }, 2600);
-        };
-
         // Check if wave changed or game restarted
         if (store.currentWave !== lastLoadedWave) {
           lastLoadedWave = store.currentWave;
@@ -291,6 +303,7 @@ export const App: React.FC = () => {
             inkPool.clearDecals();
             player.resetRun();
             weaponSystem.resetRun();
+            armorBreakBannerShown = false;
           }
           enemyAnimator.clearCorpses();
           bossAnimator.clear();
@@ -391,7 +404,7 @@ export const App: React.FC = () => {
             overdriveFx.spawnActivation(store.primaryWeaponId, player.x, player.y);
             inkPool.spawnBurst(player.x, player.y, theme.primaryColor, 28, 0, Math.PI * 2, 130, 400, false);
             inkPool.spawnBurst(player.x, player.y, theme.accentColor, 16, 0, Math.PI * 2, 110, 340, false);
-            showWaveEventBanner(theme.banner);
+            showBanner(theme.banner, 1, 2600, true);
           }
         );
 
@@ -421,7 +434,7 @@ export const App: React.FC = () => {
             triggerCameraShake(0.14, 4);
             arenaGimmickFx.spawnGoldArrayBurst(gx, gy);
             inkPool.spawnBurst(gx, gy, 0xffca3a, 28, 0, Math.PI * 2, 110, 360, false);
-            showWaveEventBanner('【 금빛 진법석 】 6초간 공격속도 +25% · 진기 +25 회복!');
+            showBanner('【 금빛 진법석 】 6초간 공격속도 +25% · 진기 +25 회복!', 2, 2600, true);
           },
           onCartDestroyed: (cx, cy, bonusCoins, healHp) => {
             coinsEarned += bonusCoins;
@@ -431,7 +444,7 @@ export const App: React.FC = () => {
             arenaGimmickFx.spawnCartShatter(cx, cy);
             inkPool.spawnBurst(cx, cy, 0xb983ff, 22, 0, Math.PI * 2, 100, 320, false);
             inkPool.spawnBurst(cx, cy, 0xffca3a, 18, 0, Math.PI * 2, 110, 340, false);
-            showWaveEventBanner(`【 황실 군수 수레 탈취 】 엽전 +${bonusCoins}냥 · 혈기 +${healHp}!`);
+            showBanner(`【 황실 군수 수레 탈취 】 엽전 +${bonusCoins}냥 · 혈기 +${healHp}!`, 2, 2600, true);
           },
           onEnemyKilled: handleEnemyKilled,
         };
@@ -473,7 +486,10 @@ export const App: React.FC = () => {
             swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius * 0.94, ev.arcAngle, 0xd91c12, ev.duration * 0.92);
             inkPool.spawnBurst(ev.x, ev.y, 0xd91c12, 16, ev.angle, ev.arcAngle * 0.7, 150, 420, true);
             useGameStore.getState().incrementArmorBreak();
-            showWaveEventBanner('【 파갑 일섬 (破甲一閃) 】 방패 관통 확정 치명타!');
+            if (!armorBreakBannerShown) {
+              armorBreakBannerShown = true;
+              showBanner('【 파갑 일섬 (破甲一閃) 】 방패 관통 확정 치명타!', 1, 2600, true);
+            }
             return;
           }
           SoundSynth.playSlash();
@@ -558,15 +574,7 @@ export const App: React.FC = () => {
             ev.rule.color
           );
 
-          useGameStore
-            .getState()
-            .triggerSynergyBanner(`【 오행상생 】 ${ev.rule.hanja} (${ev.rule.name}) 폭발!`);
-          if (synergyBannerTimeout !== null) {
-            window.clearTimeout(synergyBannerTimeout);
-          }
-          synergyBannerTimeout = window.setTimeout(() => {
-            useGameStore.getState().triggerSynergyBanner('');
-          }, 1200);
+          showBanner(`【 오행상생 】 ${ev.rule.hanja} (${ev.rule.name}) 폭발!`, 1, 1200, false);
         };
 
         // Zero-GC effective stats copy (applies 금빛 진법석 +25% attack speed buff cleanly)
@@ -675,6 +683,12 @@ export const App: React.FC = () => {
           player.facingAngle
         );
         swordsmanAnimator.root.zIndex = player.y;
+        // 피격 무적 중 깜빡임 (PLAYER_FEEL_RULES.hitBlinkIntervalSec)
+        swordsmanAnimator.root.alpha =
+          player.hitInvulnRemaining > 0 &&
+          Math.floor(player.hitInvulnRemaining / PLAYER_FEEL_RULES.hitBlinkIntervalSec) % 2 === 0
+            ? 0.35
+            : 1;
         arenaGimmickFx.update(dt);
         overdriveFx.update(dt, store.primaryWeaponId, player.x, player.y, player.overdriveRemaining);
 
@@ -1037,6 +1051,43 @@ export const App: React.FC = () => {
           dynamicGfx.stroke({ width: 95, color: 0x1d4d3a, alpha: 0.24 });
           dynamicGfx.circle(player.x, player.y, 440);
           dynamicGfx.stroke({ width: 140, color: 0x133326, alpha: 0.34 });
+        }
+
+        // 5. 잔당 소탕 방향 표시: once the chapter timer is up, point at the nearest straggler off screen
+        if (waveSpawner.timeRemaining <= 0 && enemyAI.activeCount > 0 && useGameStore.getState().phase === 'COMBAT') {
+          let bestD = Infinity;
+          let bestX = 0;
+          let bestY = 0;
+          for (let i = 0; i < enemyAI.maxEnemies; i++) {
+            const e = enemyAI.pool[i];
+            if (!e.active) continue;
+            const dx = e.x - player.x;
+            const dy = e.y - player.y;
+            const d = dx * dx + dy * dy;
+            if (d < bestD) {
+              bestD = d;
+              bestX = dx;
+              bestY = dy;
+            }
+          }
+          // Only when it is outside ~80% of the half screen (in world units)
+          const halfView = (Math.min(pixiApp.screen.width, pixiApp.screen.height) * 0.5 * 0.8) / worldScale;
+          if (bestD < Infinity && bestD > halfView * halfView) {
+            const d = Math.sqrt(bestD);
+            const ux = bestX / d;
+            const uy = bestY / d;
+            const pulse = 0.65 + 0.35 * Math.sin(nowSec * 7);
+            const tipX = player.x + ux * 118;
+            const tipY = player.y + uy * 118;
+            const baseX = player.x + ux * 92;
+            const baseY = player.y + uy * 92;
+            overlayGfx.moveTo(tipX, tipY);
+            overlayGfx.lineTo(baseX - uy * 13, baseY + ux * 13);
+            overlayGfx.lineTo(baseX + uy * 13, baseY - ux * 13);
+            overlayGfx.closePath();
+            overlayGfx.fill({ color: 0xd91c12, alpha: 0.9 * pulse });
+            overlayGfx.stroke({ width: 2, color: 0x1a1817, alpha: 0.85 * pulse });
+          }
         }
       };
 
