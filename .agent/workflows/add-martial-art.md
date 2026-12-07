@@ -7,7 +7,8 @@
    - **오행 시너지:** 새로운 속성 연쇄 반응일 경우 `SYNERGY_RULES`에 `statusTrigger`, `incomingTrigger`, `bonusMultiplier`, `aoeRadius`, `color`를 정의합니다.
 
 2. **`src/systems/WeaponSystem.ts` 발동 패턴 및 융합 비트마스크 연결**
-   - 보조 무공은 `AuxBehavior` (`LOB_POOL` · `FINISHER_BURST` · `MOVE_LINE` · `AURA` · `DISTINCT_VOLLEY` · `REACTIVE_NOVA` · `SKY_STRIKE` · `CHAIN` · `ORBIT_SWORDS`) 기준으로 실행됩니다.
+   - 보조 무공은 `AuxBehavior` (`LOB_POOL` · `FINISHER_BURST` · `MOVE_LINE` · `AURA` · `DISTINCT_VOLLEY` · `REACTIVE_NOVA` · `SKY_STRIKE` · `CHAIN` · `ORBIT_SWORDS` · `CHAIN_PULL` · `RAPID_VOLLEY` · `CORPSE_SEAL` · `FROST_ORBIT`) 기준으로 실행됩니다.
+   - 자연 시전은 `PARRY_TIMING_RULES.autoAuxDamageMult`(`×0.70`), 3타·파갑 일섬 직후 합격 창은 `harmonyAuxDamageMult`(`×1.25`)가 자동 적용되므로 신규 무공도 동일한 배율 경로를 거치게 합니다.
    - 신규 문파 융합은 `this.fusionMask & FUSION_BITS.<id>`로 Zero-GC 판정하며, 풀링된 투사체/장판/체인 헬퍼를 재사용해 매 프레임 힙 할당(`new`, 리터럴, 클로저)을 절대 추가하지 않습니다.
 
 3. **`src/effects/` 시각 연출 & `CodexOverlay` 도감 반영**
@@ -18,3 +19,4 @@
 4. **이펙트 미리보기 & 검증**
    - 개발 서버(`npm run dev`)의 `/fx-preview.html?scale=0.51` (`src/fxPreview.ts`)에서 모바일 비율(375×812 기준)로 연출을 시각 검증합니다.
    - `npm run typecheck && npm run build`를 실행해 타입 에러 및 빌드 오류가 0건인지 확인합니다.
+   - 신규 무공·융합 수치를 `docs/balance-sheet.md`에 반영하고, 개수가 바뀌면 `CLAUDE.md`·`AGENTS.md`·`.agent/rules/master-gdd.md`의 종수 표기도 갱신합니다.
