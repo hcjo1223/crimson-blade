@@ -70,10 +70,10 @@ export const AUGMENT_POOL: AugmentDef[] = [
     id: 'aug_shadow_dash',
     name: '허공답보',
     hanja: '虛空踏步',
-    description: '경공(대시) 쿨타임이 0.2초 감소합니다 (최대 4회 · 최소 0.2초).',
+    description: '경공(대시) 쿨타임이 0.2초 감소합니다 (최대 2회 · 최소 0.45초).',
     statKey: 'dashCooldownReduction',
     value: 0.2,
-    maxStacks: 4,
+    maxStacks: 2,
   },
   {
     id: 'aug_five_elements',

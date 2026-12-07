@@ -65,6 +65,7 @@ export class WaveSpawner {
     this.ambushTimer = ambushFaction ? 7.5 : -1;
 
     enemyAI.clearAll();
+    enemyAI.reservedSlot = -1;
 
     // Initial skirmish ring (two opposing groups on 혼전의 밤!)
     if (this.isChaosNight) {
@@ -85,6 +86,7 @@ export class WaveSpawner {
         bossY,
         this.currentWaveDef.hpMultiplier
       );
+      if (this.activeBoss) enemyAI.reservedSlot = this.activeBoss.index;
     }
   }
 

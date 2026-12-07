@@ -22,6 +22,9 @@ export interface SynergyBurstEvent {
  * 4. 빙풍한파 (CHILL + WIND): Frontal cone frost blast + refreshes CHILL duration on hit enemies.
  */
 export class SynergyResolver {
+  /** Reused for every burst (Zero-GC): handlers must read it synchronously and not keep the reference. */
+  private static readonly burstEvent: SynergyBurstEvent = { rule: SYNERGY_RULES[0], x: 0, y: 0, angle: 0 };
+
   public static applyElementAndCheckSynergy(
     target: EnemyInstance,
     incomingElement: ElementType,
@@ -55,12 +58,12 @@ export class SynergyResolver {
         target.statusEffect = 'NONE';
         target.statusTimer = 0;
 
-        onSynergyTriggered({
-          rule,
-          x: target.x,
-          y: target.y,
-          angle: hitAngle,
-        });
+        const ev = SynergyResolver.burstEvent;
+        ev.rule = rule;
+        ev.x = target.x;
+        ev.y = target.y;
+        ev.angle = hitAngle;
+        onSynergyTriggered(ev);
 
         const baseSynergyDmg = Math.round(baseDamage * rule.bonusMultiplier * synergyMultiplier);
 
@@ -185,8 +188,12 @@ export class SynergyResolver {
                 )
               ) {
                 neighbor.hp -= baseSynergyDmg;
-                neighbor.statusEffect = 'CHILL';
-                neighbor.statusTimer = 5.0;
+                // Refresh CHILL on the others only: the cone always contains the detonated target itself
+                // (distance 0), and re-chilling it made every following wind hit re-trigger 빙풍한파 forever.
+                if (neighbor.index !== target.index) {
+                  neighbor.statusEffect = 'CHILL';
+                  neighbor.statusTimer = 5.0;
+                }
                 neighbor.hitFlashTimer = 0.14;
                 if (neighbor.hp <= 0) {
                   neighbor.active = false;

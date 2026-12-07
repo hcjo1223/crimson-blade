@@ -69,6 +69,8 @@ export class PlayerController {
   private moveDirY = 0;
   public pendingTouchDash = false;
   public pendingTouchOverdrive = false;
+  /** Shift was held last frame: a dash fires on the press only, so holding Shift can't chain dashes. */
+  private dashKeyWasDown = false;
 
   private readonly keys: Set<string> = new Set();
   public mouseScreenX = 0;
@@ -94,6 +96,19 @@ export class PlayerController {
     this.overdriveRemaining = 0;
     this.joyX = 0;
     this.joyY = 0;
+  }
+
+  /** New run: clears gauges and queued inputs that {@link reset} keeps between chapters. */
+  public resetRun(): void {
+    this.qi = 50;
+    this.guardRemaining = 0;
+    this.guardReduction = 0;
+    this.hitThisFrame = false;
+    this.dashCooldownTotal = LIGHTFOOT_DASH.baseCooldown;
+    this.lastParryReflectedCount = 0;
+    this.pendingTouchDash = false;
+    this.pendingTouchOverdrive = false;
+    this.dashKeyWasDown = false;
   }
 
   public setJoystickVector(nx: number, ny: number): void {
@@ -173,7 +188,11 @@ export class PlayerController {
     this.dashCooldownRemaining = this.dashCooldownTotal;
     // 0.22 second Parry / Just Dodge (흘리기·패링) window
     this.justDodgeWindowRemaining = PARRY_TIMING_RULES.parryWindowSec;
-    this.invulnerableRemaining = Math.max(0.24, PARRY_TIMING_RULES.parryWindowSec + 0.02);
+    // Never shorten an i-frame already running (parry 0.58s / hit 0.35s).
+    this.invulnerableRemaining = Math.max(
+      this.invulnerableRemaining,
+      PARRY_TIMING_RULES.parryWindowSec + 0.02
+    );
     // 구파일방 결속 「정파호신」: 경공 시 짧은 호신강 보호막 생성
     if (this.orthodoxTier === 1) {
       this.orthodoxShieldRemaining = 2.0;
@@ -236,13 +255,11 @@ export class PlayerController {
       this.orthodoxShieldRemaining = Math.max(0, this.orthodoxShieldRemaining - dt);
     }
 
-    // Check Dash input: Mobile Touch Button / Shift / Right-Click
-    if (
-      this.pendingTouchDash ||
-      this.keys.has('ShiftLeft') ||
-      this.keys.has('ShiftRight') ||
-      this.isRightMouseDown
-    ) {
+    // Check Dash input: Mobile Touch Button / Shift (on press, not while held) / Right-Click
+    const dashKeyDown = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const dashKeyPressed = dashKeyDown && !this.dashKeyWasDown;
+    this.dashKeyWasDown = dashKeyDown;
+    if (this.pendingTouchDash || dashKeyPressed || this.isRightMouseDown) {
       this.pendingTouchDash = false;
       this.isRightMouseDown = false;
       if (this.tryDash(dashCooldownReduction)) {
@@ -334,12 +351,14 @@ export class PlayerController {
   public triggerParrySuccess(reflectedCount = 0): boolean {
     if (this.justDodgeWindowRemaining <= 0) return false;
     this.justDodgeWindowRemaining = 0;
-    this.invulnerableRemaining = 0.58;
-    this.qi = Math.min(this.maxQi, this.qi + 30);
-    this.dashCooldownRemaining = 0;
+    this.invulnerableRemaining = Math.max(this.invulnerableRemaining, PARRY_TIMING_RULES.parryInvulnSec);
+    // Goes through addQi so a parry can't refill the gauge while Overdrive is running.
+    this.addQi(PARRY_TIMING_RULES.parryQiGain);
+    // Parry shortens the dash cooldown instead of zeroing it, so parry → dash → parry can't loop forever.
+    this.dashCooldownRemaining = Math.min(this.dashCooldownRemaining, PARRY_TIMING_RULES.parryDashCooldownSec);
     this.pendingCounterSlash = true;
     this.lastParryReflectedCount = reflectedCount;
-    this.mindEyeRemaining = 2.6;
+    this.mindEyeRemaining = PARRY_TIMING_RULES.mindEyeSec;
     return true;
   }
 

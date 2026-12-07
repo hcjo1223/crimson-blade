@@ -406,6 +406,18 @@ export class WeaponSystem {
     this.harmonyWindowRemaining = 0;
   }
 
+  /** New run: on top of {@link clearProjectiles}, drops cooldowns and combo state left over from the last run. */
+  public resetRun(): void {
+    this.clearProjectiles();
+    this.auxCooldowns.clear();
+    this.primaryCooldown = 0;
+    this.comboLeft = 0;
+    this.comboTimer = 0;
+    this.comboStep = 0;
+    this.overdriveAuraTimer = 0;
+    this.overdriveFlurryStep = 0;
+  }
+
   public update(
     dt: number,
     player: PlayerController,
@@ -466,16 +478,18 @@ export class WeaponSystem {
           }
           enemy.stunTimer = Math.max(enemy.stunTimer, WeaponSystem.ccFor(enemy, PARRY_TIMING_RULES.parryCounterPostureStunSec));
           enemy.hitFlashTimer = 0.1;
-          if (!enemy.def.isBoss && (enemy.state === 'TELEGRAPH' || enemy.state === 'EXECUTE')) {
+          if (enemy.state === 'TELEGRAPH' || enemy.state === 'EXECUTE') {
             enemy.state = 'RECOVER';
-            enemy.stateTimer = 0.65;
+            enemy.stateTimer = Math.max(0.65, enemy.def.recoverTime);
           }
         }
       }
 
       // Cancel any in-progress light swing & insert a crisp 0.22s breath so Parry and 파갑 일섬 read as 2 distinct beats!
       this.comboLeft = 0;
-      this.primaryCooldown = Math.max(this.primaryCooldown, PARRY_TIMING_RULES.parryToArmorBreakGapSec);
+      // Assign (not Math.max): a parry right after a combo must not keep the full weapon cooldown (up to ~1.8s)
+      // in front of the 파갑 일섬 — the 2-beat rhythm is always parry → 0.22s → strike.
+      this.primaryCooldown = PARRY_TIMING_RULES.parryToArmorBreakGapSec;
 
       // Refund cooldowns across all equipped skills (doubled with 능파미보 · 파갑)
       const extraRefund = (stats.dodgeSkillReset ?? 0) > 0 ? PARRY_TIMING_RULES.parryCooldownRefundSec : 0;

@@ -92,11 +92,20 @@ export const App: React.FC = () => {
     let impactFlashTimeout: number | null = null;
     const effectiveStats = { ...useGameStore.getState().stats };
     let cameraShakeTime = 0;
+    let cameraShakeTotal = 0;
     let cameraShakeIntensity = 0;
 
+    /**
+     * Shakes decay linearly to zero over their duration. A new shake keeps whichever is stronger *right now*
+     * (the old shake's decayed amplitude or the new one), so a big hit never leaves every later shake stuck at its size.
+     */
     const triggerCameraShake = (duration: number, intensity: number) => {
+      const currentAmp = cameraShakeTime > 0 && cameraShakeTotal > 0
+        ? cameraShakeIntensity * (cameraShakeTime / cameraShakeTotal)
+        : 0;
+      cameraShakeIntensity = Math.max(currentAmp, intensity);
       cameraShakeTime = Math.max(cameraShakeTime, duration);
-      cameraShakeIntensity = Math.max(cameraShakeIntensity, intensity);
+      cameraShakeTotal = cameraShakeTime;
     };
 
     const initPixi = async () => {
@@ -254,6 +263,7 @@ export const App: React.FC = () => {
 
         if (cameraShakeTime > 0) {
           cameraShakeTime = Math.max(0, cameraShakeTime - dt);
+          if (cameraShakeTime === 0) cameraShakeIntensity = 0;
         }
 
         const showWaveEventBanner = (text: string) => {
@@ -276,7 +286,10 @@ export const App: React.FC = () => {
           enemyAI.spawnHpMult = store.waveMods.enemyHpMult;
           enemyAI.statusDecayRate = 1 / Math.max(0.5, store.stats.statusDurationMultiplier);
           if (store.currentWave === 1 && store.kills === 0) {
+            // Fresh run: nothing from the previous run (Qi, cooldowns, guards, queued inputs) may carry over.
             inkPool.clearDecals();
+            player.resetRun();
+            weaponSystem.resetRun();
           }
           enemyAnimator.clearCorpses();
           bossAnimator.clear();
@@ -335,9 +348,10 @@ export const App: React.FC = () => {
 
         let shakeX = 0;
         let shakeY = 0;
-        if (cameraShakeTime > 0) {
-          shakeX = (Math.random() - 0.5) * 2 * cameraShakeIntensity;
-          shakeY = (Math.random() - 0.5) * 2 * cameraShakeIntensity;
+        if (cameraShakeTime > 0 && cameraShakeTotal > 0) {
+          const amp = cameraShakeIntensity * (cameraShakeTime / cameraShakeTotal);
+          shakeX = (Math.random() - 0.5) * 2 * amp;
+          shakeY = (Math.random() - 0.5) * 2 * amp;
         }
         cameraOffsetX = screenW * 0.5 - player.x * worldScale + shakeX;
         cameraOffsetY = screenH * 0.5 - player.y * worldScale + shakeY;
@@ -386,7 +400,7 @@ export const App: React.FC = () => {
         const handleEnemyKilled = (enemy: { def: { coinDrop: number }; bonusCoins?: number }) => {
           coinsEarned += enemy.def.coinDrop + (enemy.bonusCoins ?? 0);
           killsEarned += 1;
-          if (store.stats.vampirism > 0 && !store.stats.vampirismBlocked && vampCooldown <= 0) {
+          if (player.hp > 0 && store.stats.vampirism > 0 && !store.stats.vampirismBlocked && vampCooldown <= 0) {
             player.hp = Math.min(player.maxHp, player.hp + store.stats.vampirism);
             vampCooldown = COMBAT_RULES.vampirismCooldown;
           }
@@ -1049,7 +1063,13 @@ export const App: React.FC = () => {
         }
         return;
       }
-      if (useGameStore.getState().paused) return;
+      const st = useGameStore.getState();
+      if (st.paused) return;
+      if (st.phase === 'COMBAT' && (e.code === 'Space' || e.code === 'Enter')) {
+        // A button focused by an earlier click (e.g. pause) would otherwise be "pressed" by Space and re-pause.
+        e.preventDefault();
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      }
       player.onKeyDown(e.code);
       if (e.code === 'Digit1') useGameStore.getState().setPrimaryWeapon('saber');
       if (e.code === 'Digit2') useGameStore.getState().setPrimaryWeapon('fist');

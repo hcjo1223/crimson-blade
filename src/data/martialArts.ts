@@ -83,7 +83,10 @@ export type MartialFxKind =
  */
 export const LIGHTFOOT_DASH = {
   baseCooldown: 1.0,
-  minCooldown: 0.2,
+  /** Floor above the dash i-frame (0.24s) + parry window so dash spam can never chain into permanent invulnerability. */
+  minCooldown: 0.45,
+  /** Total cooldown reduction cap from all sources (1.0 × (1 − 0.55) = 0.45s). */
+  maxReduction: 0.55,
 };
 
 /** Crowd control, vampirism & critical hits (data-driven so balance passes stay in one place). */
@@ -143,6 +146,12 @@ export const PARRY_TIMING_RULES = {
   parryCounterRadius: 155,
   parryCounterPostureStunSec: 1.1,
   parryHitStop: 0.075,
+  /** Hero i-frames, Qi gain and Mind Eye (심안) duration granted by a successful parry. */
+  parryInvulnSec: 0.58,
+  parryQiGain: 30,
+  mindEyeSec: 2.6,
+  /** After a parry the dash cooldown drops to at most this (was a full reset → parry/dash infinite loop). */
+  parryDashCooldownSec: 0.35,
   /** Brief breath (s) between Parry deflect and automatic 파갑 일섬 so both beats read clearly. */
   parryToArmorBreakGapSec: 0.22,
   /** Pure primary-weapon 파갑 일섬 reach & guaranteed crit multipliers. */

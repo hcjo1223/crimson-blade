@@ -4,6 +4,7 @@ import {
   AuxiliarySkillDef,
   DEFAULT_PRIMARY_WEAPON,
   FactionId,
+  LIGHTFOOT_DASH,
   PRIMARY_WEAPONS,
   SECT_FUSIONS,
   computeFusionMask,
@@ -897,7 +898,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       newMaxHp += r.maxHpBonus;
       newHp = Math.min(newMaxHp, newHp + r.maxHpBonus);
     }
-    if (r.dashCdr) newStats.dashCooldownReduction = Math.min(0.45, newStats.dashCooldownReduction + r.dashCdr);
+    if (r.dashCdr) {
+      // Never lowers a reduction already above the cap (e.g. 허공답보 stacks); only adds up to it.
+      newStats.dashCooldownReduction = Math.max(
+        newStats.dashCooldownReduction,
+        Math.min(LIGHTFOOT_DASH.maxReduction, newStats.dashCooldownReduction + r.dashCdr)
+      );
+    }
     if (r.synergyMult) newStats.synergyDamageMultiplier += r.synergyMult;
     if (r.critChance) newStats.critChance += r.critChance;
     if (r.vampirism && !newStats.vampirismBlocked) newStats.vampirism += r.vampirism;
