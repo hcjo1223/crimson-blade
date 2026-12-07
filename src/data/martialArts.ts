@@ -71,7 +71,11 @@ export type MartialFxKind =
   | 'FROST_NOVA' // 현무빙갑: 반응형 서리 파동
   | 'LIGHTNING_BOLT' // 구천뇌격: 하늘 벼락
   | 'THUNDER_ORB' // 백보신권·뇌전: 연쇄 번개
-  | 'INK_SWORD'; // 어검술·묵룡: 공전 먹물 비검
+  | 'INK_SWORD' // 어검술·묵룡: 공전 먹물 비검
+  | 'IMPERIAL_CHAIN' // 금의위 철쇄: 자줏빛 속박 사슬
+  | 'CROSSBOW_BOLT' // 어림군 연노: 고속 관통 쇠뇌
+  | 'BLOOD_SEAL' // 혈마강시진: 혈인 시체 폭발
+  | 'FROST_LOTUS'; // 천산설연: 회전 비취 서리 연꽃
 
 /**
  * 경공(대시) 재사용 대기시간.
@@ -212,7 +216,11 @@ export type AuxBehavior =
   | 'REACTIVE_NOVA'
   | 'SKY_STRIKE'
   | 'CHAIN'
-  | 'ORBIT_SWORDS';
+  | 'ORBIT_SWORDS'
+  | 'CHAIN_PULL'
+  | 'RAPID_VOLLEY'
+  | 'CORPSE_SEAL'
+  | 'FROST_ORBIT';
 
 /** How the hero is painted and animated for a primary weapon (HeroSpritePainter). */
 export type HeroWeaponStyle = 'SABER' | 'FIST' | 'SPEAR';
@@ -604,6 +612,94 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     cost: 35,
     evo: { count3: 6, basePierce: 2, pierce3: 99, orbitRadius: 54, orbitTime: 0.9 },
   },
+  {
+    id: 'imperial_chain',
+    name: '금의위 철쇄',
+    shortName: '철쇄',
+    hanja: '錦衣鐵鎖',
+    sect: '금의위',
+    faction: 'IMPERIAL',
+    element: 'CHILL',
+    behavior: 'CHAIN_PULL',
+    description: '가까운 적에게 자줏빛 철쇄를 던져 결빙과 함께 1.2초 속박하고 주변 적을 끌어당깁니다.',
+    evolutionDesc: '★3 초식 진화: 철쇄 3줄기를 동시 투척해 1.8초간 속박하고 결빙 범위를 넓힙니다.',
+    cooldown: 5.4,
+    damage: 42,
+    range: 320,
+    projectileSpeed: 0,
+    count: 1,
+    color: 0x5a3278,
+    accentColor: 0xb983ff,
+    fx: 'IMPERIAL_CHAIN',
+    cost: 35,
+    evo: { count3: 3, root3: 1.8 },
+  },
+  {
+    id: 'imperial_crossbow',
+    name: '어림군 연노',
+    shortName: '연노',
+    hanja: '御林連弩',
+    sect: '어림군',
+    faction: 'IMPERIAL',
+    element: 'THUNDER',
+    behavior: 'RAPID_VOLLEY',
+    description: '바라보는 방향으로 고속 뇌전 쇠뇌 5발을 연사해 전방의 적을 꿰뚫습니다.',
+    evolutionDesc: '★3 초식 진화: 8발 고속 연사 및 마지막 쇠뇌 적중 시 반경 95px 뇌전 폭발을 일으킵니다.',
+    cooldown: 4.8,
+    damage: 24,
+    range: 520,
+    projectileSpeed: 840,
+    count: 5,
+    color: 0x6b3fa0,
+    accentColor: 0xffe066,
+    fx: 'CROSSBOW_BOLT',
+    cost: 35,
+    evo: { count3: 8, basePierce: 2, pierce3: 4, volleyGap3: 0.065, blastRadius3: 95, blastDamage3: 1.4 },
+  },
+  {
+    id: 'blood_corpse_nova',
+    name: '혈마강시진',
+    shortName: '강시',
+    hanja: '血魔殭屍陣',
+    sect: '혈교단',
+    faction: 'BLOOD_SECT',
+    element: 'BURN',
+    behavior: 'CORPSE_SEAL',
+    description: '적 무리에 붉은 혈인을 새겨 폭발시키며, 적 처치 시에도 40% 확률로 시체가 화염 폭발합니다.',
+    evolutionDesc: '★3 초식 진화: 폭발 반경 +40% 및 시체 폭발 발동 확률이 75%로 대폭 상승합니다.',
+    cooldown: 4.4,
+    damage: 48,
+    range: 340,
+    projectileSpeed: 0,
+    count: 1,
+    color: 0xa81b12,
+    accentColor: 0xff6b35,
+    fx: 'BLOOD_SEAL',
+    cost: 35,
+    evo: { blastRadius3: 155 },
+  },
+  {
+    id: 'outland_frost_lotus',
+    name: '천산설연',
+    shortName: '설연',
+    hanja: '天山雪蓮',
+    sect: '천산파',
+    faction: 'OUTLAND',
+    element: 'CHILL',
+    behavior: 'FROST_ORBIT',
+    description: '비취빛 서리 연꽃 3송이가 몸 주위를 회전하며 닿은 적을 베고 결빙 상태로 만듭니다.',
+    evolutionDesc: '★3 초식 진화: 서리 연꽃 5송이가 넓게 회전하고, 사라질 때 사방으로 서리 폭발을 방출합니다.',
+    cooldown: 5.6,
+    damage: 26,
+    range: 115,
+    projectileSpeed: 0,
+    count: 3,
+    color: 0x256347,
+    accentColor: 0x99f2e4,
+    fx: 'FROST_LOTUS',
+    cost: 35,
+    evo: { count3: 5, orbitRadius: 96, orbitTime: 3.4, blastRadius3: 115, blastDamage3: 1.2 },
+  },
 ];
 
 export type SynergyId =
@@ -679,7 +775,11 @@ export type FusionId =
   | 'venom_swords'
   | 'thunder_flash'
   | 'frostfire_aegis'
-  | 'gale_venom';
+  | 'gale_venom'
+  | 'chain_crossbow'
+  | 'blood_inferno'
+  | 'chain_swords'
+  | 'lotus_gale';
 
 export const FUSION_BITS = {
   toxic_taiji: 1 << 0,
@@ -688,6 +788,10 @@ export const FUSION_BITS = {
   thunder_flash: 1 << 3,
   frostfire_aegis: 1 << 4,
   gale_venom: 1 << 5,
+  chain_crossbow: 1 << 6,
+  blood_inferno: 1 << 7,
+  chain_swords: 1 << 8,
+  lotus_gale: 1 << 9,
 } as const;
 
 export interface SectFusionDef {
@@ -769,6 +873,50 @@ export const SECT_FUSIONS: readonly SectFusionDef[] = [
     minStar: 2,
     color: '#2e7a56',
     description: '만천화우 발동 시 태극 기류가 독침을 재가속시켜 사방 360°로 관통 독풍침 6발을 추가 방사합니다.',
+  },
+  {
+    id: 'chain_crossbow',
+    bit: FUSION_BITS.chain_crossbow,
+    name: '뇌쇄참수진',
+    hanja: '雷鎖斬首陣',
+    skillA: 'imperial_chain',
+    skillB: 'imperial_crossbow',
+    minStar: 2,
+    color: '#5a3278',
+    description: '금의위 철쇄에 속박된 적에게 어림군 연노가 적중하면 확정 치명타 및 반경 110px 빙뢰 폭발을 일으킵니다.',
+  },
+  {
+    id: 'blood_inferno',
+    bit: FUSION_BITS.blood_inferno,
+    name: '혈화연옥',
+    hanja: '血火煉獄',
+    skillA: 'blood_corpse_nova',
+    skillB: 'fire_palm',
+    minStar: 2,
+    color: '#a81b12',
+    description: '화염독장 장판 위에서 적이 처치되면 혈마강시진이 1.6배 반경으로 즉시 연쇄 대폭발을 일으킵니다.',
+  },
+  {
+    id: 'chain_swords',
+    bit: FUSION_BITS.chain_swords,
+    name: '자전철쇄검',
+    hanja: '紫電鐵鎖劍',
+    skillA: 'imperial_chain',
+    skillB: 'ink_shadow',
+    minStar: 2,
+    color: '#4c2c69',
+    description: '금의위 철쇄로 적을 속박할 때마다 그 주변으로 먹물 비검 2자루가 즉시 사출되어 협공합니다.',
+  },
+  {
+    id: 'lotus_gale',
+    bit: FUSION_BITS.lotus_gale,
+    name: '설연폭풍진',
+    hanja: '雪蓮暴風陣',
+    skillA: 'outland_frost_lotus',
+    skillB: 'wind_blade',
+    minStar: 2,
+    color: '#256347',
+    description: '무영쾌검·일섬 시전 시 사방으로 비취 서리 연꽃 4송이가 관통 비산하며 빙풍한파 연쇄를 일으킵니다.',
   },
 ];
 

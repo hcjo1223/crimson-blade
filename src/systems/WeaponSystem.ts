@@ -50,6 +50,14 @@ export interface CombatStatModifiers {
   vampirism: number;
   dodgeSkillReset?: number;
   mindEyeStatusApply?: number;
+  /** 대장장이 벼리기 영구 개조 배율 */
+  weaponRangeMult?: number;
+  finisherDamageMult?: number;
+  critMultiplierBonus?: number;
+  /** 4대 진영 결속 단계 (0=없음, 1=결속, 2=극의) */
+  bloodBondTier?: 0 | 1 | 2;
+  outlandBondTier?: 0 | 1 | 2;
+  imperialBondTier?: 0 | 1 | 2;
 }
 
 export interface ProjectileInstance {
@@ -261,6 +269,10 @@ export class WeaponSystem {
    */
   private readonly scratchA = new Int32Array(512);
   private readonly scratchB = new Int32Array(512);
+  /** Pre-allocated neighbor buffer for 새외 결속 status spread on kill (Zero-GC). */
+  private readonly scratchC = new Int32Array(128);
+  private outlandSpreading = false;
+  private corpseDetonating = false;
 
   // Per-frame context (set at the top of update, so helpers need no long parameter lists)
   private player!: PlayerController;
@@ -496,7 +508,7 @@ export class WeaponSystem {
     const weapon = PRIMARY_WEAPONS[primaryWeaponId] || PRIMARY_WEAPONS[DEFAULT_PRIMARY_WEAPON];
     let shouldAttack = player.isMouseDown;
     if (!shouldAttack && player.autoAttackEnabled && this.primaryCooldown <= 0) {
-      const reach = weapon.range + 35;
+      const reach = weapon.range * (stats.weaponRangeMult ?? 1.0) + 35;
       const cosHalfCone = Math.cos(Math.max(weapon.arcAngle * 0.5, Math.PI / 10));
       const fx = Math.cos(player.facingAngle);
       const fy = Math.sin(player.facingAngle);
@@ -609,32 +621,50 @@ export class WeaponSystem {
       if (!p.active) continue;
 
       if (p.orbitT > 0) {
-        // 어검술: circling behind the hero, then launched at the nearest enemy
-        p.orbitT -= dt;
+        if (p.fx === 'FROST_LOTUS') {
+          // 천산설연: orbits the hero while slicing enemies continuously; expires with ★3 frost ring
+          const prevTick = Math.floor(p.age / 0.45);
+          p.orbitT -= dt;
+          p.age += dt;
+          if (Math.floor(p.age / 0.45) !== prevTick) p.hitCount = 0;
+          p.orbitA += 4.2 * dt;
+          p.x = player.x + Math.cos(p.orbitA) * p.orbitR;
+          p.y = player.y + Math.sin(p.orbitA) * p.orbitR;
+          p.vx = -Math.sin(p.orbitA) * 200;
+          p.vy = Math.cos(p.orbitA) * 200;
+          if (p.orbitT <= 0) {
+            this.endProjectile(p);
+            continue;
+          }
+          // Fall through to contact damage check below (without adding vx*dt)
+        } else {
+          // 어검술: circling behind the hero, then launched at the nearest enemy
+          p.orbitT -= dt;
+          p.age += dt;
+          p.orbitA += ORBIT_SPIN * dt;
+          p.x = player.x + Math.cos(p.orbitA) * p.orbitR;
+          p.y = player.y - 18 + Math.sin(p.orbitA) * p.orbitR * ORBIT_SQUASH;
+          p.vx = -Math.sin(p.orbitA);
+          p.vy = Math.cos(p.orbitA) * ORBIT_SQUASH;
+          if (p.orbitT <= 0) this.launchOrbitSword(p);
+          continue;
+        }
+      } else {
+        p.life -= dt;
+        if (p.life <= 0) {
+          this.endProjectile(p);
+          continue;
+        }
+
+        if (p.homeIdx >= 0) {
+          this.stepThrownNeedle(p, dt);
+          continue;
+        }
+
         p.age += dt;
-        p.orbitA += ORBIT_SPIN * dt;
-        p.x = player.x + Math.cos(p.orbitA) * p.orbitR;
-        p.y = player.y - 18 + Math.sin(p.orbitA) * p.orbitR * ORBIT_SQUASH;
-        p.vx = -Math.sin(p.orbitA);
-        p.vy = Math.cos(p.orbitA) * ORBIT_SQUASH;
-        if (p.orbitT <= 0) this.launchOrbitSword(p);
-        continue;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
       }
-
-      p.life -= dt;
-      if (p.life <= 0) {
-        this.endProjectile(p);
-        continue;
-      }
-
-      if (p.homeIdx >= 0) {
-        this.stepThrownNeedle(p, dt);
-        continue;
-      }
-
-      p.age += dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
       if (p.noContact) continue;
 
       const count = this.query(p.x, p.y, p.radius + 36, this.scratchA);
@@ -647,14 +677,27 @@ export class WeaponSystem {
           p.hitIds[p.hitCount % HIT_MEMORY] = idx;
           p.hitCount++;
           const hitAngle = Math.atan2(p.vy, p.vx);
-          const isCrit = Math.random() < stats.critChance;
-          const dmg = isCrit ? Math.round(p.damage * COMBAT_RULES.critMultiplier) : p.damage;
+          // 문파 융합 — 뇌쇄참수진: 속박된 적에게 어림군 연노 적중 시 확정 치명 + 110px 빙뢰 폭발
+          const isChainCrossbowProc =
+            p.fx === 'CROSSBOW_BOLT' &&
+            enemy.rootTimer > 0 &&
+            (this.fusionMask & FUSION_BITS.chain_crossbow) !== 0;
+          const isCrit =
+            isChainCrossbowProc ||
+            Math.random() < stats.critChance + ((stats.bloodBondTier ?? 0) >= 2 ? 0.1 : 0);
+          const dmg = isCrit
+            ? Math.round(p.damage * (COMBAT_RULES.critMultiplier + (stats.critMultiplierBonus ?? 0)))
+            : p.damage;
           const ex = enemy.x;
           const ey = enemy.y;
           // 어검술's swords splash ink instead of the plain spark
           this.hitFx = p.fx === 'INK_SWORD' ? p.fx : null;
           this.damageEnemy(enemy, dmg, p.element, hitAngle, isCrit, true);
           this.hitFx = null;
+
+          if (isChainCrossbowProc) {
+            this.triggerBlast(ex, ey, 110, Math.round(p.damage * 1.4), 'THUNDER', 0x7b4b94, 0xffe066);
+          }
 
           if (p.freeze > 0 && enemy.active) {
             // ★3 stun on hit (만천화우 needles thrown with no target in range fly straight)
@@ -748,6 +791,153 @@ export class WeaponSystem {
       case 'ORBIT_SWORDS':
         this.castOrbit(def, star, damage, range);
         return;
+      case 'CHAIN_PULL':
+        this.castChainPull(def, star, damage, range);
+        return;
+      case 'RAPID_VOLLEY':
+        this.castRapidVolley(def, star, damage, range);
+        return;
+      case 'CORPSE_SEAL':
+        this.castCorpseSeal(def, star, damage, range);
+        return;
+      case 'FROST_ORBIT':
+        this.castFrostOrbit(def, star, damage, range);
+        return;
+    }
+  }
+
+  /** 금의위 철쇄: violet chain(s) snare, chill & pull surrounding enemies inward. */
+  private castChainPull(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    const player = this.player;
+    const s3 = star === 3;
+    const targets = s3 ? (def.evo?.count3 ?? 3) : star === 2 ? 2 : 1;
+    const found = this.pickNearest(player.x, player.y, range, targets, false, 0);
+    if (found === 0) return;
+    const rootDur = s3 ? (def.evo?.root3 ?? 1.8) : 1.2;
+    this.emitCast(def, star, this.angleTo(this.pickIdx[0]), 22);
+    const inkDef = AUX_SKILL_BY_ID.ink_shadow;
+
+    for (let i = 0; i < found; i++) {
+      const target = this.enemyAI.pool[this.pickIdx[i]];
+      if (!target.active) continue;
+      const tx = target.x;
+      const ty = target.y;
+      this.emitEffect('CHAIN', player.x, player.y - 18, tx, ty, 0);
+      this.emitEffect('ROOT', tx, ty, 0, 0, target.def.radius);
+      const hitAngle = Math.atan2(ty - player.y, tx - player.x);
+      this.damageEnemy(target, damage, 'CHILL', hitAngle, false, false, 0, 0.15);
+      if (target.active) {
+        target.rootTimer = Math.max(target.rootTimer, WeaponSystem.ccFor(target, rootDur));
+      }
+      // Pull surrounding enemies within 115px gently toward the snared target
+      const pullR = s3 ? 145 : 115;
+      const nCount = this.query(tx, ty, pullR, this.scratchB);
+      for (let k = 0; k < nCount; k++) {
+        const nb = this.enemyAI.pool[this.scratchB[k]];
+        if (!nb.active || nb === target || nb.def.isBoss) continue;
+        const dx = tx - nb.x;
+        const dy = ty - nb.y;
+        const d = Math.hypot(dx, dy) || 1;
+        if (d > pullR) continue;
+        nb.knockVx = (dx / d) * 260;
+        nb.knockVy = (dy / d) * 260;
+        nb.statusEffect = 'CHILL';
+        nb.statusTimer = Math.max(nb.statusTimer, COMBAT_RULES.statusDuration * 0.75);
+      }
+      // 문파 융합 — 자전철쇄검: 속박할 때마다 먹물 비검 2자루 즉시 협공 사출
+      if ((this.fusionMask & FUSION_BITS.chain_swords) && inkDef) {
+        const swordDmg = Math.round(damage * 0.8);
+        this.fireProjectile(inkDef, star, hitAngle - 0.18, swordDmg, 420, 12, 3);
+        this.fireProjectile(inkDef, star, hitAngle + 0.18, swordDmg, 420, 12, 3);
+      }
+    }
+  }
+
+  /** 어림군 연노: rapid piercing thunder crossbow burst along facing direction. */
+  private castRapidVolley(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    const evo = def.evo;
+    const s3 = star === 3;
+    const total = s3 ? (evo?.count3 ?? 8) : def.count + (star === 2 ? 1 : 0);
+    const pierce = s3 ? (evo?.pierce3 ?? 4) : (evo?.basePierce ?? 2) + (star === 2 ? 1 : 0);
+    const gap = evo?.volleyGap3 ?? 0.065;
+    const base = this.player.facingAngle;
+    this.emitCast(def, star, base, 14);
+    for (let i = 0; i < total; i++) {
+      const spread = (Math.random() - 0.5) * 0.09;
+      if (i === 0) {
+        this.fireProjectile(def, star, base + spread, damage, range, 10, pierce);
+      } else {
+        this.queue(0, i * gap, def, star, base + spread, damage, range, 10, pierce, 0, 0);
+      }
+    }
+  }
+
+  /** 혈마강시진: crimson blood-seal detonation under enemy cluster (plus passive corpse blasts). */
+  private castCorpseSeal(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    const found = this.pickNearest(this.player.x, this.player.y, range, 1, false, 0);
+    if (found === 0) return;
+    const target = this.enemyAI.pool[this.pickIdx[0]];
+    if (!target.active) return;
+    const blastR = star === 3 ? (def.evo?.blastRadius3 ?? 155) : star === 2 ? 128 : 110;
+    this.triggerBlast(target.x, target.y, blastR, damage, 'BURN', def.color, def.accentColor);
+  }
+
+  /** 천산설연: jade-frost lotus petals orbiting continuously around the hero. */
+  private castFrostOrbit(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    const evo = def.evo;
+    const s3 = star === 3;
+    const count = s3 ? (evo?.count3 ?? 5) : def.count + (star === 2 ? 1 : 0);
+    const orbitR = (evo?.orbitRadius ?? 96) * (s3 ? 1.18 : 1);
+    const orbitT = evo?.orbitTime ?? 3.4;
+    this.emitCast(def, star, this.player.facingAngle, orbitR);
+    for (let c = 0; c < count; c++) {
+      const a = this.orbitPhase + (c * Math.PI * 2) / count;
+      const p = this.fireProjectile(def, star, a, damage, range, 18, PIERCE_ALL);
+      if (!p) break;
+      p.orbitT = orbitT;
+      p.orbitA = a;
+      p.orbitR = orbitR;
+      p.life = orbitT + 0.2;
+      p.x = this.player.x + Math.cos(a) * orbitR;
+      p.y = this.player.y + Math.sin(a) * orbitR;
+      if (s3) {
+        p.blastRadius = evo?.blastRadius3 ?? 115;
+        p.blastDamage = evo?.blastDamage3 ?? 1.2;
+      }
+    }
+    this.orbitPhase += 0.85;
+  }
+
+  /** Helper: instant elemental AOE detonation (used by 혈마강시진 & 뇌쇄참수진). */
+  private triggerBlast(
+    cx: number,
+    cy: number,
+    radius: number,
+    damage: number,
+    element: ElementType,
+    color: number,
+    accent: number
+  ): void {
+    const ev = this.castEvent;
+    ev.fx = element === 'BURN' ? 'BLOOD_SEAL' : 'THUNDER_ORB';
+    ev.x = cx;
+    ev.y = cy;
+    ev.angle = 0;
+    ev.radius = radius;
+    ev.star = 2;
+    ev.color = color;
+    ev.accentColor = accent;
+    ev.isBurst = true;
+    ev.duration = 0.45;
+    ev.isEcho = false;
+    this.onSkillCast(ev);
+
+    const nCount = this.query(cx, cy, radius, this.scratchB);
+    for (let i = 0; i < nCount; i++) {
+      const e = this.enemyAI.pool[this.scratchB[i]];
+      if (!e.active) continue;
+      if (!Collision.checkCircleCircle(cx, cy, radius, e.x, e.y, e.def.radius)) continue;
+      this.damageEnemy(e, damage, element, Math.atan2(e.y - cy, e.x - cx), false, false, 240, 0.14);
     }
   }
 
@@ -861,6 +1051,21 @@ export class WeaponSystem {
         this.fireProjectile(def, star, a + (c - (perDir - 1) * 0.5) * 0.09, dmg, range, radius, pierce);
       }
     }
+    // 문파 융합 — 설연폭풍진: 일섬 시전 시 사방으로 비취 서리 연꽃 4송이 관통 비산
+    if (this.fusionMask & FUSION_BITS.lotus_gale) {
+      const lotusDef = AUX_SKILL_BY_ID.outland_frost_lotus;
+      if (lotusDef) {
+        const petalDmg = Math.round(damage * 0.72);
+        for (let k = 0; k < 4; k++) {
+          const p = this.fireProjectile(lotusDef, star, base + Math.PI * 0.25 + k * (Math.PI * 0.5), petalDmg, 360, 14, PIERCE_ALL);
+          if (p) {
+            p.vx = Math.cos(base + Math.PI * 0.25 + k * (Math.PI * 0.5)) * 460;
+            p.vy = Math.sin(base + Math.PI * 0.25 + k * (Math.PI * 0.5)) * 460;
+            p.life = 0.75;
+          }
+        }
+      }
+    }
   }
 
   /** Fills pickIdx with up to `n` distinct enemies within `range` (nearest first); returns how many. */
@@ -967,9 +1172,10 @@ export class WeaponSystem {
     p.arcU = 1;
     let paralysed = false;
     if (target.active) {
-      const isCrit = Math.random() < this.stats.critChance;
+      const isCrit = Math.random() < this.stats.critChance + ((this.stats.bloodBondTier ?? 0) >= 2 ? 0.1 : 0);
       this.hitFx = p.fx;
-      this.damageEnemy(target, isCrit ? Math.round(p.damage * COMBAT_RULES.critMultiplier) : p.damage, p.element, Math.atan2(p.vy, p.vx), isCrit, true);
+      const critMult = COMBAT_RULES.critMultiplier + (this.stats.critMultiplierBonus ?? 0);
+      this.damageEnemy(target, isCrit ? Math.round(p.damage * critMult) : p.damage, p.element, Math.atan2(p.vy, p.vx), isCrit, true);
       this.hitFx = null;
       if (p.freeze > 0 && target.active) {
         target.stunTimer = Math.max(target.stunTimer, WeaponSystem.ccFor(target, p.freeze));
@@ -991,6 +1197,8 @@ export class WeaponSystem {
     if (found < n) found = this.pickNearest(player.x, player.y, range, n, false, found);
     if (found === 0) return;
     // copy: damage can run synergy queries that reuse nothing here, but chains reuse chainPicked
+    const skyCritChance = this.stats.critChance + ((this.stats.bloodBondTier ?? 0) >= 2 ? 0.1 : 0);
+    const skyCritMult = COMBAT_RULES.critMultiplier + (this.stats.critMultiplierBonus ?? 0);
     for (let t = 0; t < found; t++) {
       const idx = this.pickIdx[t];
       const target = this.enemyAI.pool[idx];
@@ -998,10 +1206,10 @@ export class WeaponSystem {
       const tx = target.x;
       const ty = target.y;
       this.emitEffect('SKY_BOLT', tx + 30, ty - 300, tx, ty, target.def.radius);
-      const isCrit = Math.random() < this.stats.critChance;
+      const isCrit = Math.random() < skyCritChance;
       this.damageEnemy(
         target,
-        isCrit ? Math.round(damage * COMBAT_RULES.critMultiplier) : damage,
+        isCrit ? Math.round(damage * skyCritMult) : damage,
         'THUNDER',
         Math.PI / 2,
         isCrit,
@@ -1203,12 +1411,12 @@ export class WeaponSystem {
       if (!enemy.active) continue;
       if (!Collision.checkCircleCircle(cx, cy, range, enemy.x, enemy.y, enemy.def.radius)) continue;
       const angle = Math.atan2(enemy.y - cy, enemy.x - cx);
-      const isCrit = Math.random() < this.stats.critChance;
+      const isCrit = Math.random() < this.stats.critChance + ((this.stats.bloodBondTier ?? 0) >= 2 ? 0.1 : 0);
       // ★3 knockback3 (px) becomes an extra slide of the same total distance
       const slide = HIT_FEEL_RULES.defaultKnockback + knock * HIT_FEEL_RULES.knockbackDecay;
       this.damageEnemy(
         enemy,
-        isCrit ? Math.round(damage * COMBAT_RULES.critMultiplier) : damage,
+        isCrit ? Math.round(damage * (COMBAT_RULES.critMultiplier + (this.stats.critMultiplierBonus ?? 0))) : damage,
         def.element,
         angle,
         isCrit,
@@ -1496,8 +1704,12 @@ export class WeaponSystem {
     const feel = PRIMARY_HIT_FEEL[weapon.id] || PRIMARY_HIT_FEEL[DEFAULT_PRIMARY_WEAPON];
     const knock = isArmorBreak ? feel.finisherKnockback * 1.25 : isFinisher ? feel.finisherKnockback : feel.knockback;
     const stagger = isArmorBreak ? Math.max(0.28, feel.finisherStagger) : isFinisher ? feel.finisherStagger : feel.stagger;
-    const reach = isArmorBreak ? weapon.range * 1.45 : weapon.range;
+    const rangeMult = stats.weaponRangeMult ?? 1.0;
+    const reach = (isArmorBreak ? weapon.range * 1.45 : weapon.range) * rangeMult;
     const arc = isArmorBreak ? Math.min(Math.PI * 1.35, weapon.arcAngle * 1.35) : weapon.arcAngle;
+    const finisherBonus = isFinisher ? (stats.finisherDamageMult ?? 1.0) : 1.0;
+    const critMultBonus = stats.critMultiplierBonus ?? 0;
+    const bloodCritBonus = (stats.bloodBondTier ?? 0) >= 2 ? 0.1 : 0;
 
     this.slashEvent.comboStep = step;
     this.emitSlash(
@@ -1567,13 +1779,13 @@ export class WeaponSystem {
         hits++;
 
         // 창법 고유 패시브 「일점돌파」: 180px+ 끝자락 스윗스팟 타격 시 치명 +25%, 철갑 방패 관통 (+35% 피해)
-        let critBonus = 0;
+        let critBonus = bloodCritBonus;
         let shieldPierceMult = 1.0;
         let pierceShield = isArmorBreak;
         if (weapon.id === 'spear') {
           const dist = Math.hypot(enemy.x - player.x, enemy.y - player.y);
           if (dist >= WEAPON_PASSIVE_RULES.spearSweetSpotRange) {
-            critBonus = WEAPON_PASSIVE_RULES.spearSweetSpotCritBonus;
+            critBonus += WEAPON_PASSIVE_RULES.spearSweetSpotCritBonus;
             if (enemy.def.frontShieldReduction) {
               shieldPierceMult = WEAPON_PASSIVE_RULES.spearShieldBonusMult;
               pierceShield = true;
@@ -1583,9 +1795,19 @@ export class WeaponSystem {
 
         const isCrit = isArmorBreak || Math.random() < stats.critChance + critBonus;
         if (isCrit) hitCrit = true;
-        const critMult = isArmorBreak ? 2.0 : isCrit ? COMBAT_RULES.critMultiplier : 1.0;
+        const critMult = isArmorBreak
+          ? 2.0 + critMultBonus
+          : isCrit
+            ? COMBAT_RULES.critMultiplier + critMultBonus
+            : 1.0;
         const dmg = Math.round(
-          weapon.damage * steps[step] * stats.attackMultiplier * critMult * saberCleaveMult * shieldPierceMult
+          weapon.damage *
+            steps[step] *
+            stats.attackMultiplier *
+            critMult *
+            finisherBonus *
+            saberCleaveMult *
+            shieldPierceMult
         );
         // 심안파갑 · 오행 심법: 파갑 일섬 적중 시 강제 내상/결빙 부여
         const elem: ElementType =
@@ -1675,11 +1897,25 @@ export class WeaponSystem {
     const player = this.player;
     let finalDamage = damage;
 
+    // 혈천교 결속 「혈마광폭」: 잃은 체력 비례 피해 증폭 (모든 공격 적용)
+    const bloodTier = this.stats.bloodBondTier ?? 0;
+    if (bloodTier > 0) {
+      const missingRatio = Math.max(0, 1 - player.hp / Math.max(1, player.maxHp));
+      const bonus = bloodTier >= 2 ? Math.min(0.55, missingRatio * 0.8) : Math.min(0.35, missingRatio * 0.5);
+      finalDamage = Math.round(finalDamage * (1 + bonus));
+    }
+
+    // 황실 그림자 결속 「황실암살」: 정예/보스 피해 증가
+    const impTier = this.stats.imperialBondTier ?? 0;
+    if (impTier > 0 && (enemy.def.isBoss || enemy.isEliteAmbush)) {
+      finalDamage = Math.round(finalDamage * (impTier >= 2 ? 1.28 : 1.15));
+    }
+
     // ENM_SHIELD (철갑 역졸): Frontal 120-degree projectile damage reduced by 70% (ignored by 파갑 일섬)
     if (!ignoreShield && isProjectile && enemy.def.frontShieldReduction) {
       const incomingToEnemyFacing = Math.abs(Collision.normalizeAngle(hitAngle + Math.PI - enemy.facingAngle));
       if (incomingToEnemyFacing <= Math.PI / 3) {
-        finalDamage = Math.max(1, Math.round(damage * (1 - enemy.def.frontShieldReduction)));
+        finalDamage = Math.max(1, Math.round(finalDamage * (1 - enemy.def.frontShieldReduction)));
       }
     }
     // 파갑 일섬 (ignoreShield) also shatters ENM_SHIELD's posture for extra stun
@@ -1721,9 +1957,83 @@ export class WeaponSystem {
 
     const killed = enemy.active && enemy.hp <= 0;
     if (killed) {
+      // 황실 그림자 결속: 치명타 처치 시 추가 엽전 드랍
+      if (isCrit && impTier > 0) {
+        enemy.bonusCoins += impTier >= 2 ? 4 : 2;
+      }
+      const prevStatus = enemy.statusEffect;
+      const deadX = enemy.x;
+      const deadY = enemy.y;
       enemy.active = false;
       player.addQi(3.5);
       this.onEnemyKilled(enemy);
+
+      // 새외무림 결속 「새외독전」: 상태이상 적 처치 시 주변 적에게 화상/결빙 전이 (+2단계 독폭발)
+      const outlandTier = this.stats.outlandBondTier ?? 0;
+      if (outlandTier > 0 && !this.outlandSpreading && (prevStatus === 'BURN' || prevStatus === 'CHILL')) {
+        this.outlandSpreading = true;
+        const spreadR = outlandTier >= 2 ? 165 : 120;
+        const nCount = this.grid.queryRadius(deadX, deadY, spreadR);
+        const cap = Math.min(nCount, this.scratchC.length);
+        for (let k = 0; k < cap; k++) this.scratchC[k] = this.grid.queryResult[k];
+        const popDmg = outlandTier >= 2 ? Math.round(28 * this.stats.attackMultiplier) : 0;
+        for (let k = 0; k < cap; k++) {
+          const nb = this.enemyAI.pool[this.scratchC[k]];
+          if (!nb.active) continue;
+          const dx = nb.x - deadX;
+          const dy = nb.y - deadY;
+          if (dx * dx + dy * dy > spreadR * spreadR) continue;
+          nb.statusEffect = prevStatus;
+          nb.statusTimer = Math.max(nb.statusTimer, COMBAT_RULES.statusDuration);
+          if (popDmg > 0) {
+            nb.hp -= popDmg;
+            nb.hitFlashTimer = 0.08;
+            if (nb.hp <= 0) {
+              nb.active = false;
+              this.onEnemyKilled(nb);
+            }
+          }
+        }
+        this.outlandSpreading = false;
+      }
+
+      // 혈마강시진 패시브 & 문파 융합(혈화연옥): 적 처치 시 화염 시체 폭발
+      if (!this.corpseDetonating) {
+        let corpseStar: 0 | 1 | 2 | 3 = 0;
+        for (let s = 0; s < this.equipped.length; s++) {
+          if (this.equipped[s].skillId === 'blood_corpse_nova') {
+            corpseStar = this.equipped[s].star;
+            break;
+          }
+        }
+        if (corpseStar > 0) {
+          let inPool = false;
+          if (this.fusionMask & FUSION_BITS.blood_inferno) {
+            for (let pi = 0; pi < MAX_POOLS; pi++) {
+              const z = this.pools[pi];
+              if (!z.active) continue;
+              const dx = deadX - z.x;
+              const dy = deadY - z.y;
+              if (dx * dx + dy * dy <= z.radius * z.radius) {
+                inPool = true;
+                break;
+              }
+            }
+          }
+          const procChance = inPool ? 1.0 : corpseStar === 3 ? 0.75 : 0.4;
+          if (Math.random() < procChance) {
+            this.corpseDetonating = true;
+            const cDef = AUX_SKILL_BY_ID.blood_corpse_nova;
+            const baseR = corpseStar === 3 ? 150 : corpseStar === 2 ? 122 : 105;
+            const finalR = inPool ? Math.round(baseR * 1.6) : baseR;
+            const cDmg = Math.round(
+              (cDef?.damage ?? 48) * this.stats.attackMultiplier * (corpseStar === 3 ? 1.7 : corpseStar === 2 ? 1.25 : 0.9)
+            );
+            this.triggerBlast(deadX, deadY, finalR, cDmg, 'BURN', 0xa81b12, 0xff6b35);
+            this.corpseDetonating = false;
+          }
+        }
+      }
     }
 
     const hit = this.hitEvent;

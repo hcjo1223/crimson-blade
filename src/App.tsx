@@ -13,14 +13,17 @@ import {
   WeaponSystem,
 } from '@/systems/WeaponSystem';
 import { WaveSpawner } from '@/systems/WaveSpawner';
+import { ArenaGimmickSystem, GimmickTriggerCallbacks } from '@/systems/ArenaGimmickSystem';
 import { SynergyBurstEvent } from '@/systems/SynergyResolver';
 import { InkParticlePool } from '@/effects/InkParticlePool';
 import { SwordTrail } from '@/effects/SwordTrail';
 import { MartialArtFX } from '@/effects/MartialArtFX';
+import { renderArenaGimmicks } from '@/effects/ArenaGimmickFX';
 import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
 import { AUXILIARY_SKILLS, COMBAT_RULES, DEFAULT_PRIMARY_WEAPON, PRIMARY_WEAPONS } from '@/data/martialArts';
 import type { ElementType, MartialFxKind } from '@/data/martialArts';
-import { getWaveHanjiTheme, HanjiThemeId } from '@/data/factions';
+import { BOSS_CUTIN_META } from '@/data/enemies';
+import { getFactionBondTier, getWaveHanjiTheme, HanjiThemeId } from '@/data/factions';
 import { BossAnimator } from '@/effects/BossAnimator';
 import { EnemyAnimator } from '@/effects/EnemyAnimator';
 import { SoundSynth } from '@/effects/SoundSynth';
@@ -30,6 +33,7 @@ import { TavernOverlay } from '@/ui/TavernOverlay';
 import { PauseOverlay } from '@/ui/PauseOverlay';
 import { TitleOverlay } from '@/ui/TitleOverlay';
 import { CodexOverlay } from '@/ui/CodexOverlay';
+import { BossCutinOverlay } from '@/ui/BossCutinOverlay';
 
 const ARENA_WIDTH = 2200;
 const ARENA_HEIGHT = 2200;
@@ -60,15 +64,24 @@ export const App: React.FC = () => {
     const grid = new SpatialHashGrid(ARENA_WIDTH, ARENA_HEIGHT, 120, 32, 256);
     const weaponSystem = new WeaponSystem();
     const waveSpawner = new WaveSpawner();
+    const arenaGimmicks = new ArenaGimmickSystem();
     // Dev builds only (stripped from production): lets automated balance runs read the fight and keep the hero
     // alive, e.g. from Playwright — window.__game.player.hp = 9999
     if (import.meta.env.DEV) {
-      (window as unknown as { __game: unknown }).__game = { player, enemyAI, weaponSystem, waveSpawner };
+      (window as unknown as { __game: unknown }).__game = {
+        player,
+        enemyAI,
+        weaponSystem,
+        waveSpawner,
+        arenaGimmicks,
+      };
     }
 
     let lastLoadedWave = 0;
     let hudSyncCounter = 0;
     let synergyBannerTimeout: number | null = null;
+    let bossPhase2Timeout: number | null = null;
+    const effectiveStats = { ...useGameStore.getState().stats };
     let cameraShakeTime = 0;
     let cameraShakeIntensity = 0;
 
@@ -194,7 +207,7 @@ export const App: React.FC = () => {
         // title / tavern screens, so the one-off repaint never lands mid-fight.
         const weaponDef = PRIMARY_WEAPONS[store.primaryWeaponId] || PRIMARY_WEAPONS[DEFAULT_PRIMARY_WEAPON];
         swordsmanAnimator.setWeapon(weaponDef.heroStyle);
-        if (store.phase !== 'COMBAT' || store.paused) {
+        if (store.phase !== 'COMBAT' || store.paused || store.bossCutinId !== null) {
           // Outside combat (tavern, title, result): force a full arena reload when combat resumes,
           // so a restart into the same chapter number still resets the field.
           if (store.phase !== 'COMBAT') lastLoadedWave = -1;
@@ -242,8 +255,10 @@ export const App: React.FC = () => {
           enemyAnimator.clearCorpses();
           bossAnimator.clear();
           player.reset(ARENA_WIDTH * 0.5, ARENA_HEIGHT * 0.5, store.maxHp, store.hp);
+          player.orthodoxTier = getFactionBondTier(store.reputation.ORTHODOX ?? 0);
           weaponSystem.clearProjectiles();
           martialFx.clear();
+          arenaGimmicks.resetForWave(store.currentWave, player.x, player.y, ARENA_WIDTH, ARENA_HEIGHT);
           const wave12Boss =
             store.currentWave === 12
               ? store.finalBossId ?? resolveFinalBossForRun(store.reputation, store.dealsAccepted)
@@ -260,11 +275,6 @@ export const App: React.FC = () => {
           );
           // Combine stage-based enemy attack scaling with envoy/curse modifiers
           enemyAI.enemyAtkMult = waveSpawner.currentWaveDef.atkMultiplier * store.waveMods.enemyAtkMult;
-          if (wave12Boss === 'BOSS_SWORD_SAINT') {
-            showWaveEventBanner('【 정파 심판 】 구파일방 대장로 · 검선이 마도를 처단하러 강림합니다!');
-          } else if (wave12Boss === 'BOSS_IMPERIAL_CHIEF') {
-            showWaveEventBanner('【 토사구팽 】 황실 금의위 총통 · 백면수라가 강림합니다!');
-          }
           bossAnimator.prepare(waveSpawner.activeBossId);
           enemyAnimator.prepare(waveSpawner.currentWaveDef.enemyPool);
           // Bake the pixelfx skill effects this loadout can show, behind the chapter transition
@@ -277,6 +287,15 @@ export const App: React.FC = () => {
             prepElements.push(def.element);
           }
           martialFx.prepare(prepKinds, prepElements);
+          if (waveSpawner.activeBossId && BOSS_CUTIN_META[waveSpawner.activeBossId]) {
+            SoundSynth.playBossIntro();
+            useGameStore.getState().triggerBossCutin(waveSpawner.activeBossId);
+            return;
+          } else if (wave12Boss === 'BOSS_SWORD_SAINT') {
+            showWaveEventBanner('【 정파 심판 】 구파일방 대장로 · 검선이 마도를 처단하러 강림합니다!');
+          } else if (wave12Boss === 'BOSS_IMPERIAL_CHIEF') {
+            showWaveEventBanner('【 토사구팽 】 황실 금의위 총통 · 백면수라가 강림합니다!');
+          }
         }
 
         player.maxHp = store.maxHp;
@@ -338,7 +357,47 @@ export const App: React.FC = () => {
           }
         };
 
+        const gimmickCbs: GimmickTriggerCallbacks = {
+          onKegExplode: (kx, ky, kr) => {
+            SoundSynth.playSynergy();
+            gameLoop?.triggerHitStop(0.04);
+            triggerCameraShake(0.22, 8);
+            swordTrail.spawnSlash(kx, ky, 0, kr, Math.PI * 2, 0xd94814, 0.28);
+            inkPool.spawnBurst(kx, ky, 0xd94814, 26, 0, Math.PI * 2, 130, 380, true);
+            inkPool.spawnBurst(kx, ky, 0x1a1817, 14, 0, Math.PI * 2, 80, 260, true);
+          },
+          onGoldArrayActivated: (gx, gy) => {
+            SoundSynth.playJustDodge();
+            inkPool.spawnBurst(gx, gy, 0xffca3a, 24, 0, Math.PI * 2, 100, 320, false);
+            showWaveEventBanner('【 금빛 진법석 】 6초간 공격속도 +25% · 진기 +25 회복!');
+          },
+          onCartDestroyed: (cx, cy, bonusCoins, healHp) => {
+            coinsEarned += bonusCoins;
+            SoundSynth.playCoin();
+            triggerCameraShake(0.16, 6);
+            inkPool.spawnBurst(cx, cy, 0xb983ff, 20, 0, Math.PI * 2, 90, 280, false);
+            inkPool.spawnBurst(cx, cy, 0xffca3a, 14, 0, Math.PI * 2, 100, 300, false);
+            showWaveEventBanner(`【 황실 군수 수레 탈취 】 엽전 +${bonusCoins}냥 · 혈기 +${healHp}!`);
+          },
+          onEnemyKilled: handleEnemyKilled,
+        };
+
         const handleSlashVisual = (ev: SlashVisualEvent) => {
+          if (ev.kind === 'PRIMARY' || ev.kind === 'ARMOR_BREAK') {
+            arenaGimmicks.onPrimarySlash(
+              ev.x,
+              ev.y,
+              ev.angle,
+              ev.radius,
+              ev.arcAngle,
+              Math.round(weaponDef.damage * store.stats.attackMultiplier),
+              player,
+              enemyAI,
+              grid,
+              store.stats.attackMultiplier,
+              gimmickCbs
+            );
+          }
           if (ev.kind === 'ARMOR_BREAK') {
             SoundSynth.playFinisher();
             swordsmanAnimator.triggerSlash(ev.angle, 2);
@@ -443,12 +502,18 @@ export const App: React.FC = () => {
           }, 1200);
         };
 
+        // Zero-GC effective stats copy (applies 금빛 진법석 +25% attack speed buff cleanly)
+        Object.assign(effectiveStats, store.stats);
+        if (arenaGimmicks.goldArrayBuffRemaining > 0) {
+          effectiveStats.attackSpeedMultiplier = store.stats.attackSpeedMultiplier + 0.25;
+        }
+
         weaponSystem.update(
           dt,
           player,
           store.primaryWeaponId,
           store.equippedSkills,
-          store.stats,
+          effectiveStats,
           enemyAI,
           grid,
           handleSlashVisual,
@@ -458,6 +523,18 @@ export const App: React.FC = () => {
           handleSynergyTriggered,
           handleSkillCast,
           handleEffectVisual
+        );
+
+        arenaGimmicks.update(
+          dt,
+          player,
+          weaponSystem.projectiles,
+          enemyAI,
+          grid,
+          ARENA_WIDTH,
+          ARENA_HEIGHT,
+          store.stats.attackMultiplier,
+          gimmickCbs
         );
 
         enemyAI.update(
@@ -486,6 +563,23 @@ export const App: React.FC = () => {
             triggerCameraShake(0.2, 7);
             swordTrail.spawnSlash(bx, by, 0, bradius, Math.PI * 2, 0xb81d13, 0.25);
             inkPool.spawnBurst(bx, by, 0xb81d13, 24, 0, Math.PI * 2, 110, 350, true);
+          },
+          (boss) => {
+            const meta = BOSS_CUTIN_META[boss.def.id];
+            const accentColor = meta?.accentColor ?? 0xb81d13;
+            const accentHex = meta?.accentHex ?? '#b81d13';
+            SoundSynth.playBossPhase2();
+            gameLoop?.triggerHitStop(0.12);
+            triggerCameraShake(0.38, 11);
+            swordTrail.spawnSlash(boss.x, boss.y, 0, 210, Math.PI * 2, accentColor, 0.42);
+            inkPool.spawnBurst(boss.x, boss.y, accentColor, 36, 0, Math.PI * 2, 150, 460, true);
+            inkPool.spawnBurst(boss.x, boss.y, 0x1a1817, 22, 0, Math.PI * 2, 100, 320, true);
+            showWaveEventBanner(meta?.phase2Quote ?? `【 2페이즈 각성 】 ${boss.def.name}의 살기가 폭발합니다!`);
+            useGameStore.getState().setBossPhase2Accent(accentHex);
+            if (bossPhase2Timeout !== null) window.clearTimeout(bossPhase2Timeout);
+            bossPhase2Timeout = window.setTimeout(() => {
+              useGameStore.getState().setBossPhase2Accent(null);
+            }, 1800);
           }
         );
 
@@ -597,6 +691,9 @@ export const App: React.FC = () => {
         worldContainer.scale.set(worldScale);
         worldContainer.position.set(cameraOffsetX, cameraOffsetY);
         dynamicGfx.clear();
+
+        // 0.0 Draw Arena Interactive Objects (화약 술독 / 금빛 진법석 / 황실 군수 수레)
+        renderArenaGimmicks(dynamicGfx, arenaGimmicks.pool, performance.now() * 0.001);
 
         // 0. Draw Blood Hazard Zones
         for (let i = 0; i < enemyAI.maxHazards; i++) {
@@ -827,6 +924,9 @@ export const App: React.FC = () => {
       if (synergyBannerTimeout !== null) {
         window.clearTimeout(synergyBannerTimeout);
       }
+      if (bossPhase2Timeout !== null) {
+        window.clearTimeout(bossPhase2Timeout);
+      }
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('mousemove', handleMouseMove);
@@ -849,6 +949,7 @@ export const App: React.FC = () => {
       <div ref={containerRef} className="game-canvas-container" />
       <TitleOverlay />
       <CombatHUD onJoystickChange={handleJoystickChange} />
+      <BossCutinOverlay />
       <PauseOverlay />
       <TavernOverlay />
       <CodexOverlay />

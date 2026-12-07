@@ -43,6 +43,8 @@ export interface EnemyInstance {
   ambushColor: number;
   /** Extra coins dropped on death (e.g., elite ambushers). */
   bonusCoins: number;
+  /** Boss 2nd-phase awakening flag (triggers dramatic burst once at HP <= 50%). */
+  phase2Triggered: boolean;
 }
 
 export interface EnemyProjectile {
@@ -130,6 +132,7 @@ export class EnemyAI {
         isEliteAmbush: false,
         ambushColor: 0,
         bonusCoins: 0,
+        phase2Triggered: false,
       });
     }
 
@@ -215,6 +218,7 @@ export class EnemyAI {
       e.isEliteAmbush = isEliteAmbush;
       e.ambushColor = ambushColor;
       e.bonusCoins = bonusCoins;
+      e.phase2Triggered = false;
       this.activeCount++;
       return e;
     }
@@ -278,7 +282,8 @@ export class EnemyAI {
     onJustDodge: () => void,
     onPlayerHit: (damage: number) => void,
     onEnemyKilled: (enemy: EnemyInstance) => void,
-    onBomberExplode: (x: number, y: number, radius: number) => void
+    onBomberExplode: (x: number, y: number, radius: number) => void,
+    onBossPhase2?: (boss: EnemyInstance) => void
   ): void {
     grid.clear();
     this.activeCount = 0;
@@ -296,6 +301,12 @@ export class EnemyAI {
       if (!e.active) continue;
 
       if (e.hitFlashTimer > 0) e.hitFlashTimer -= dt;
+
+      // Boss Phase 2 Awakening check (triggers once at HP <= 50%)
+      if (e.def.isBoss && !e.phase2Triggered && e.hp > 0 && e.hp <= e.maxHp * 0.5) {
+        e.phase2Triggered = true;
+        onBossPhase2?.(e);
+      }
 
       // Status effect tick (BURN DoT or CHILL slow)
       if (e.statusTimer > 0) {

@@ -13,9 +13,18 @@ import {
   ENVOY_DEALS,
   EnvoyDealDef,
   FACTION_RIVALS,
+  FactionBondTier,
   INITIAL_REPUTATION,
   getDominantFaction,
+  getFactionBondTier,
 } from '@/data/factions';
+import {
+  TAVERN_EVENT_TUNING,
+  TAVERN_EVENT_WAVES,
+  TavernEventId,
+  WEAPON_FORGE_OPTIONS,
+  WeaponForgeModId,
+} from '@/data/events';
 import { EnemyArchetypeId } from '@/data/enemies';
 import { AUGMENT_POOL, AugmentDef, SHOP_ECONOMY } from '@/data/augments';
 import { getRealmTier } from '@/data/meta';
@@ -53,6 +62,14 @@ export interface PlayerStats {
   dodgeSkillReset: number;
   /** 심안파갑 · 오행: 파갑 일섬 inflicts elemental status on hit. */
   mindEyeStatusApply: number;
+  /** 대장장이 벼리기 영구 개조 배율 */
+  weaponRangeMult: number;
+  finisherDamageMult: number;
+  critMultiplierBonus: number;
+  /** 4대 진영 결속 단계 (0=없음, 1=결속, 2=극의) — Zero-GC 스칼라 동기화 */
+  bloodBondTier: FactionBondTier;
+  outlandBondTier: FactionBondTier;
+  imperialBondTier: FactionBondTier;
 }
 
 export interface WaveModifiers {
@@ -170,6 +187,14 @@ interface GameStoreState {
   survivedImperialAmbush: boolean;
   clearedChaosNight: boolean;
   finalBossId: EnemyArchetypeId | null;
+  /** 객잔 기연 이벤트 상태 (Waves 3, 5, 8, 10) */
+  tavernEvent: TavernEventId | null;
+  tavernEventResolved: boolean;
+  tavernEventResult: string | null;
+  seenTavernEvents: TavernEventId[];
+  /** 보스 강림 컷인 & 2페이즈 각성 연출 상태 */
+  bossCutinId: EnemyArchetypeId | null;
+  bossPhase2Accent: string | null;
 
   // Actions
   startGameFromTitle: () => void;
@@ -202,6 +227,9 @@ interface GameStoreState {
   ) => void;
   triggerJustDodgeBanner: () => void;
   triggerSynergyBanner: (text: string) => void;
+  triggerBossCutin: (bossId: EnemyArchetypeId) => void;
+  dismissBossCutin: () => void;
+  setBossPhase2Accent: (accentHex: string | null) => void;
   incrementArmorBreak: () => void;
   markWaveDamaged: () => void;
   completeWave: () => void;
@@ -210,6 +238,11 @@ interface GameStoreState {
   discardSkill: (skillId: string) => void;
   rerollShop: () => void;
   acceptEnvoyDeal: (deal: EnvoyDealDef) => void;
+  resolveSmithEvent: (mod: WeaponForgeModId) => void;
+  resolveGamblerEvent: (accept: boolean) => void;
+  resolveSmugglerEvent: (accept: boolean) => void;
+  resolveHermitEvent: (accept: boolean) => void;
+  dismissTavernEvent: () => void;
   selectAugment: (aug: AugmentDef) => void;
   meditateHeal: () => void;
   startNextWave: () => void;
@@ -231,7 +264,22 @@ const INITIAL_STATS: PlayerStats = {
   statusDurationMultiplier: 1.0,
   dodgeSkillReset: 0,
   mindEyeStatusApply: 0,
+  weaponRangeMult: 1.0,
+  finisherDamageMult: 1.0,
+  critMultiplierBonus: 0,
+  bloodBondTier: 0,
+  outlandBondTier: 0,
+  imperialBondTier: 0,
 };
+
+function syncBondTiers(stats: PlayerStats, rep: Record<FactionId, number>): PlayerStats {
+  return {
+    ...stats,
+    bloodBondTier: getFactionBondTier(rep.BLOOD_SECT ?? 0),
+    outlandBondTier: getFactionBondTier(rep.OUTLAND ?? 0),
+    imperialBondTier: getFactionBondTier(rep.IMPERIAL ?? 0),
+  };
+}
 
 /** Returns the primary weapon's innate 보조 무공 (auto-equipped at ★1 when a run begins). */
 export function innateSkillOf(weaponId: string): AuxiliarySkillDef {
@@ -339,6 +387,36 @@ export function skillPrice(skill: AuxiliarySkillDef, purchaseCount: number): num
   return Math.round(
     skill.cost * Math.pow(1 + SHOP_ECONOMY.skillPriceGrowthPerPurchase, Math.max(0, purchaseCount))
   );
+}
+
+/** Price for the Smuggler's 2-scroll mystery bundle (35% off two consecutive ★1 scrolls). */
+export function smugglerBundlePrice(purchaseCount: number): number {
+  const baseSkill = AUXILIARY_SKILLS[0];
+  const raw = skillPrice(baseSkill, purchaseCount) + skillPrice(baseSkill, purchaseCount + 1);
+  return Math.round(raw * (1 - TAVERN_EVENT_TUNING.smugglerDiscount));
+}
+
+function rollTavernEvent(
+  wave: number,
+  coins: number,
+  equipped: readonly EquippedSkill[],
+  seen: readonly TavernEventId[]
+): TavernEventId | null {
+  if (!TAVERN_EVENT_WAVES.includes(wave)) return null;
+  const all: TavernEventId[] = ['smith', 'gambler', 'smuggler', 'hermit'];
+  const eligible = all.filter((id) => {
+    if (id === 'gambler' && coins < TAVERN_EVENT_TUNING.gamblerMinCoins) return false;
+    if (id === 'smuggler') {
+      const canGainAny =
+        equipped.length < MAX_AUX_SLOTS || equipped.some((eq) => eq.star < 3);
+      if (!canGainAny) return false;
+    }
+    return true;
+  });
+  const unseen = eligible.filter((id) => !seen.includes(id));
+  const pool = unseen.length > 0 ? unseen : eligible;
+  if (pool.length === 0) return null;
+  return pool[Math.floor(Math.random() * pool.length)];
 }
 
 /** Tavern reroll price (scales gently per reroll in the same visit + chapter; 일류+ gets 1st reroll free). */
@@ -464,6 +542,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   survivedImperialAmbush: false,
   clearedChaosNight: false,
   finalBossId: null,
+  tavernEvent: null,
+  tavernEventResolved: true,
+  tavernEventResult: null,
+  seenTavernEvents: [],
+  bossCutinId: null,
+  bossPhase2Accent: null,
 
   startGameFromTitle: () => {
     SoundSynth.playSlash();
@@ -554,6 +638,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({ synergyBannerText: text });
   },
 
+  triggerBossCutin: (bossId: EnemyArchetypeId) => {
+    set({ bossCutinId: bossId });
+  },
+
+  dismissBossCutin: () => {
+    set({ bossCutinId: null });
+  },
+
+  setBossPhase2Accent: (accentHex: string | null) => {
+    set({ bossPhase2Accent: accentHex });
+  },
+
   incrementArmorBreak: () => {
     set((s) => ({ armorBreakCount: s.armorBreakCount + 1 }));
   },
@@ -602,6 +698,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
     const tier = getRealmTier(useMetaStore.getState().realmLevel);
     const envoyCount = Math.min(3, 2 + tier.extraEnvoyOffer);
+    const rolledEvent = rollTavernEvent(currentWave, state.coins, equippedSkills, state.seenTavernEvents);
     set({
       phase: 'TAVERN',
       bossName: null,
@@ -613,6 +710,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       envoyOffers: rollEnvoyOffers(envoyCount, equippedSkills.length),
       hasChosenEnvoy: false,
       envoyNotice: null,
+      tavernEvent: rolledEvent,
+      tavernEventResolved: rolledEvent === null,
+      tavernEventResult: null,
+      seenTavernEvents: rolledEvent ? [...state.seenTavernEvents, rolledEvent] : state.seenTavernEvents,
       nextWaveMods: { ...DEFAULT_WAVE_MODS },
       augmentChoices: rollAugmentChoices(augmentStacks),
       hasChosenAugment: false,
@@ -703,6 +804,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       coins: state.coins - price,
       equippedSkills: updated,
       reputation: nextRep,
+      stats: syncBondTiers(state.stats, nextRep),
       shopSkills: state.shopSkills.filter((s) => s.id !== skill.id),
       skillPurchaseCount: state.skillPurchaseCount + 1,
       fusionNotice,
@@ -847,7 +949,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       coins: newCoins,
       maxHp: newMaxHp,
       hp: newHp,
-      stats: newStats,
+      stats: syncBondTiers(newStats, nextRep),
       equippedSkills: updatedSkills,
       reputation: nextRep,
       dealsAccepted: nextDeals,
@@ -856,6 +958,170 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       fusionNotice,
       envoyNotice: `${deal.envoyTitle}와 「${deal.dealName}」 밀약 체결${extraRewardNote}`,
     });
+  },
+
+  resolveSmithEvent: (mod: WeaponForgeModId) => {
+    const state = get();
+    if (state.tavernEvent !== 'smith' || state.tavernEventResolved) return;
+    const newStats = { ...state.stats };
+    const opt = WEAPON_FORGE_OPTIONS.find((o) => o.id === mod);
+    if (mod === 'reach') {
+      newStats.weaponRangeMult = Number((newStats.weaponRangeMult + TAVERN_EVENT_TUNING.forgeReachBonus).toFixed(2));
+    } else if (mod === 'finisher') {
+      newStats.finisherDamageMult = Number(
+        (newStats.finisherDamageMult + TAVERN_EVENT_TUNING.forgeFinisherBonus).toFixed(2)
+      );
+    } else if (mod === 'crit_mult') {
+      newStats.critMultiplierBonus = Number(
+        (newStats.critMultiplierBonus + TAVERN_EVENT_TUNING.forgeCritMultBonus).toFixed(2)
+      );
+    }
+    SoundSynth.playSynergy();
+    set({
+      stats: newStats,
+      tavernEventResolved: true,
+      tavernEventResult: `【 기연 · 무기 벼리기 】 ${opt?.name ?? '단련'} 완료 — ${opt?.desc ?? ''}`,
+    });
+  },
+
+  resolveGamblerEvent: (accept: boolean) => {
+    const state = get();
+    if (state.tavernEvent !== 'gambler' || state.tavernEventResolved) return;
+    if (!accept) {
+      set({
+        tavernEventResolved: true,
+        tavernEventResult: '도박꾼의 제안을 정중히 사양했습니다.',
+      });
+      return;
+    }
+    const bet = Math.max(10, Math.floor(state.coins * 0.5));
+    if (state.coins < bet) {
+      set({ tavernEventResolved: true, tavernEventResult: '판돈이 부족해 내기를 접었습니다.' });
+      return;
+    }
+    const won = Math.random() < 0.5;
+    if (won) {
+      SoundSynth.playSynergy();
+      set({
+        coins: state.coins + bet,
+        tavernEventResolved: true,
+        tavernEventResult: `【 기연 · 대승! 】 주사위가 길하게 떨어져 +${bet}냥을 땄습니다!`,
+      });
+    } else {
+      SoundSynth.playHit(false);
+      set({
+        coins: Math.max(0, state.coins - bet),
+        tavernEventResolved: true,
+        tavernEventResult: `【 기연 · 패배 】 운이 따르지 않아 판돈 ${bet}냥을 잃었습니다…`,
+      });
+    }
+  },
+
+  resolveSmugglerEvent: (accept: boolean) => {
+    const state = get();
+    if (state.tavernEvent !== 'smuggler' || state.tavernEventResolved) return;
+    if (!accept) {
+      set({
+        tavernEventResolved: true,
+        tavernEventResult: '암시장 밀상의 수상한 묶음을 지나쳤습니다.',
+      });
+      return;
+    }
+    const cost = smugglerBundlePrice(state.skillPurchaseCount);
+    if (state.coins < cost) return;
+
+    const prevFusionMask = computeFusionMask(state.equippedSkills);
+    const updated = state.equippedSkills.map((eq) => ({ ...eq }));
+    const nextRep = { ...state.reputation };
+    const meta = useMetaStore.getState();
+    const grantedNames: string[] = [];
+
+    for (let pick = 0; pick < 2; pick++) {
+      const candidates = AUXILIARY_SKILLS.filter((s) => {
+        const existing = updated.find((eq) => eq.skillId === s.id);
+        if (existing) return existing.star < 3;
+        return updated.length < MAX_AUX_SLOTS;
+      });
+      if (candidates.length === 0) break;
+      const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+      const idx = updated.findIndex((eq) => eq.skillId === chosen.id);
+      if (idx >= 0) {
+        const item = updated[idx];
+        item.count = Math.min(4, item.count + 1);
+        item.star = item.count >= 4 ? 3 : item.count >= 2 ? 2 : 1;
+      } else {
+        updated.push({ skillId: chosen.id, star: 1, count: 1 });
+      }
+      meta.recordSkillDiscovery(chosen.id);
+      nextRep[chosen.faction] = (nextRep[chosen.faction] ?? 0) + 1;
+      grantedNames.push(`${chosen.name}(★1)`);
+    }
+
+    const nextFusionMask = computeFusionMask(updated);
+    const newlyUnlockedBit = nextFusionMask & ~prevFusionMask;
+    let fusionNotice = state.fusionNotice;
+    if (newlyUnlockedBit !== 0) {
+      const unlocked = SECT_FUSIONS.find((f) => (newlyUnlockedBit & f.bit) !== 0);
+      if (unlocked) {
+        meta.recordFusionDiscovery(unlocked.id);
+        fusionNotice = `문파 융합 개방 · ${unlocked.name} (${unlocked.hanja})!`;
+      }
+    }
+
+    SoundSynth.playSynergy();
+    set({
+      coins: state.coins - cost,
+      equippedSkills: updated,
+      reputation: nextRep,
+      stats: syncBondTiers(state.stats, nextRep),
+      shopSkills: rollShopSkills(updated),
+      skillPurchaseCount: state.skillPurchaseCount + grantedNames.length,
+      fusionNotice,
+      tavernEventResolved: true,
+      tavernEventResult: `【 기연 · 암시장 거래 】 ${grantedNames.join(' · ')} 획득! (${cost}냥)`,
+    });
+  },
+
+  resolveHermitEvent: (accept: boolean) => {
+    const state = get();
+    if (state.tavernEvent !== 'hermit' || state.tavernEventResolved) return;
+    if (!accept) {
+      set({
+        tavernEventResolved: true,
+        tavernEventResult: '은둔 기인에게 예를 갖추고 발걸음을 돌렸습니다.',
+      });
+      return;
+    }
+    const pool = AUGMENT_POOL.filter((a) => (state.augmentStacks[a.id] ?? 0) < a.maxStacks);
+    if (pool.length === 0) {
+      set({ tavernEventResolved: true, tavernEventResult: '이미 모든 심법의 경지에 도달했습니다.' });
+      return;
+    }
+    const aug = pool[Math.floor(Math.random() * pool.length)];
+    const hpLoss = Math.max(1, Math.round(state.hp * TAVERN_EVENT_TUNING.hermitHpCostRatio));
+    let nextHp = Math.max(1, state.hp - hpLoss);
+    let nextMaxHp = state.maxHp;
+    const newStats = { ...state.stats };
+    if (!(aug.statKey === 'vampirism' && newStats.vampirismBlocked)) {
+      newStats[aug.statKey] += aug.value;
+    }
+    if (aug.statKey === 'maxHpBonus') {
+      nextMaxHp += aug.value;
+      nextHp = Math.min(nextMaxHp, nextHp + aug.value);
+    }
+    SoundSynth.playSynergy();
+    set({
+      hp: nextHp,
+      maxHp: nextMaxHp,
+      stats: newStats,
+      augmentStacks: { ...state.augmentStacks, [aug.id]: (state.augmentStacks[aug.id] ?? 0) + 1 },
+      tavernEventResolved: true,
+      tavernEventResult: `【 기연 · 내공 전수 】 체력 -${hpLoss} → 「${aug.name} (${aug.hanja})」 체득!`,
+    });
+  },
+
+  dismissTavernEvent: () => {
+    set({ tavernEventResolved: true });
   },
 
   selectAugment: (aug: AugmentDef) => {
@@ -916,6 +1182,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       bossName: null,
       fusionNotice: null,
       envoyNotice: null,
+      tavernEvent: null,
+      tavernEventResolved: true,
+      tavernEventResult: null,
       tookDamageLastWave: false,
       finalBossId,
       waveMods: {
@@ -980,6 +1249,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       survivedImperialAmbush: false,
       clearedChaosNight: false,
       finalBossId: null,
+      tavernEvent: null,
+      tavernEventResolved: true,
+      tavernEventResult: null,
+      seenTavernEvents: [],
+      bossCutinId: null,
+      bossPhase2Accent: null,
     });
   },
 

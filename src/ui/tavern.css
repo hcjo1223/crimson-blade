@@ -3405,6 +3405,299 @@ div.pause-weapon {
   line-height: 1.38;
 }
 
+/* =========================================================================
+   v2.2 Stage 1: Tavern Serendipity (객잔 기연) & 4-Faction Bond Passives
+   ========================================================================= */
+.event-cutin-card {
+  box-shadow:
+    0 20px 52px rgba(0, 0, 0, 0.82),
+    6px 6px 0 #c8861c;
+}
+
+.cutin-headline-pill.event-pill {
+  background: linear-gradient(90deg, rgba(132, 24, 14, 0.94), rgba(154, 107, 22, 0.94));
+  border-color: #ffdf8c;
+  color: #fff8e8;
+}
+
+.event-choice-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 14px 14px;
+}
+
+.event-choice-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 12px !important;
+  text-align: left;
+  line-height: 1.3;
+}
+
+.event-choice-main {
+  font-size: 0.88rem;
+  font-weight: 900;
+}
+
+.event-choice-sub {
+  font-size: 0.74rem;
+  font-weight: 700;
+  opacity: 0.88;
+}
+
+.event-pass-btn {
+  width: 100%;
+  padding: 9px 12px;
+  background: rgba(255, 250, 240, 0.9);
+  color: #3a332e;
+  border: 1.5px solid #524c46;
+  font-size: 0.8rem;
+}
+
+.event-result-banner {
+  margin-bottom: 10px;
+  padding: 8px 11px;
+  background: linear-gradient(90deg, rgba(154, 107, 22, 0.18), rgba(184, 74, 20, 0.14));
+  border: 2px solid #9a6b16;
+  color: #593a06;
+  font-size: 0.82rem;
+  font-weight: 900;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.reputation-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.reputation-panel-head .reputation-panel-title {
+  margin-bottom: 0;
+}
+
+.reputation-threshold-hint {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #6b5e54;
+}
+
+.rep-tier-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  background: currentColor;
+  color: #fff;
+  font-size: 0.64rem;
+  font-weight: 900;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+.rep-tier-tag {
+  background: #1a1817;
+  color: #ffdf8c;
+}
+
+.bond-empty-hint {
+  margin-top: 7px;
+  font-size: 0.73rem;
+  color: #5b524a;
+  line-height: 1.4;
+}
+
+.bond-status-list {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.bond-status-item {
+  padding: 5px 8px;
+  background: rgba(255, 252, 245, 0.92);
+  border-left: 3px solid #1a1817;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: #241f1c;
+}
+
+.bond-preview-grid {
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(26, 24, 23, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bond-preview-line {
+  font-size: 0.71rem;
+  color: #5a5048;
+  line-height: 1.35;
+}
+
+.hud-fusion-pill.bond-pill {
+  font-weight: 900;
+}
+
+/* =========================================================================
+   v2.2 Stage 3: Boss Entrance Sumi-e Cut-In & Phase 2 Awakening Vignette
+   ========================================================================= */
+.boss-cutin-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(14, 12, 11, 0.78);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 0;
+  pointer-events: auto;
+  animation: bossOverlayFadeIn 0.2s ease-out both;
+}
+
+@keyframes bossOverlayFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.boss-cutin-band {
+  width: 100%;
+  background: linear-gradient(180deg, rgba(244, 236, 223, 0.98), rgba(232, 222, 206, 0.98));
+  border-top: 4px solid #b81d13;
+  border-bottom: 4px solid #b81d13;
+  box-shadow:
+    0 18px 46px rgba(0, 0, 0, 0.78),
+    inset 0 0 28px rgba(26, 24, 23, 0.14);
+  padding: 16px 14px;
+  animation: bossBandSlam 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.boss-cutin-inner {
+  max-width: 560px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.boss-cutin-portrait-wrap {
+  flex: 0 0 112px;
+  width: 112px;
+  height: 112px;
+  border: 3px solid #b81d13;
+  background: #f4ead8;
+  box-shadow: 4px 4px 0 #1a1817;
+  overflow: hidden;
+}
+
+.boss-cutin-portrait {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.boss-cutin-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: keep-all;
+}
+
+.boss-cutin-sub {
+  font-size: 0.76rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  margin-bottom: 3px;
+}
+
+.boss-cutin-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.boss-cutin-title {
+  margin: 0;
+  font-family: 'East Sea Dokdo', 'Noto Serif KR', serif;
+  font-size: clamp(2.1rem, 8.5vw, 2.8rem);
+  font-weight: 400;
+  line-height: 0.95;
+  color: #1a1817;
+}
+
+.boss-cutin-seal {
+  padding: 2px 7px;
+  color: #fff8ec;
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  box-shadow: 2px 2px 0 #1a1817;
+}
+
+.boss-cutin-quote {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.48;
+  color: #26211f;
+}
+
+.boss-cutin-skip {
+  margin-top: 8px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #6b6058;
+  letter-spacing: 0.04em;
+}
+
+@keyframes bossBandSlam {
+  0% {
+    opacity: 0;
+    transform: scaleY(0.75) translateX(-18px);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.boss-phase2-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9;
+  box-shadow:
+    inset 0 0 65px 18px var(--phase2-color, #b81d13),
+    inset 0 0 24px 4px rgba(26, 24, 23, 0.72);
+  animation: bossPhase2Flash 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes bossPhase2Flash {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 0.95;
+  }
+}
+
+
+
 
 
 

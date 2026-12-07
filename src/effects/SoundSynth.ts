@@ -97,4 +97,28 @@ export class SoundSynth {
       zzfx(...[0.35, 0.02, 1150, 0.01, 0.06, 0.14, 0, 1.2, 0, 0, 350, 0.05, 0, 0, 0, 0, 0, 0.85, 0.02]);
     } catch {}
   }
+
+  /**
+   * Boss Entrance War Drum + Bronze Gong (보스 강림 북·징 소리)
+   */
+  public static playBossIntro(): void {
+    if (this.muted) return;
+    try {
+      // Deep taiko boom
+      zzfx(...[0.85, 0.03, 72, 0.01, 0.16, 0.45, 3, 2.6, -2.5, 0, 0, 0, 0, 1.1, 0, 0.25, 0.03, 0.9, 0.05]);
+      // Metallic bronze gong resonance
+      zzfx(...[0.45, 0.04, 240, 0.02, 0.35, 0.75, 2, 1.4, -1.2, 0, 0, 0, 0.08, 0.4, 0, 0.15, 0.06, 0.75, 0.08]);
+    } catch {}
+  }
+
+  /**
+   * Boss Phase 2 Awakening Roar + Gong Shatter (보스 2페이즈 각성)
+   */
+  public static playBossPhase2(): void {
+    if (this.muted) return;
+    try {
+      zzfx(...[0.9, 0.05, 64, 0.01, 0.25, 0.65, 4, 3.0, -1.8, 0, 0, 0, 0, 1.5, 0, 0.45, 0.05, 0.92, 0.06]);
+      zzfx(...[0.5, 0.02, 340, 0.02, 0.22, 0.55, 1, 1.8, 4.5, 0, 120, 0.08, 0, 0.3, 0, 0.1, 0.04, 0.8, 0.04]);
+    } catch {}
+  }
 }

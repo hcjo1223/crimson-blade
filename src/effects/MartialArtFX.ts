@@ -388,6 +388,10 @@ export class MartialArtFX {
       LIGHTNING_BOLT: orb,
       THUNDER_ORB: orb,
       INK_SWORD: Texture.from(TextureFactory.getInkSwordCanvas()),
+      IMPERIAL_CHAIN: orb,
+      CROSSBOW_BOLT: orb,
+      BLOOD_SEAL: Texture.from(TextureFactory.getFireballCanvas()),
+      FROST_LOTUS: Texture.from(TextureFactory.getIceNeedleCanvas()),
     };
 
     this.trailGfx = new Graphics();
@@ -612,6 +616,50 @@ export class MartialArtFX {
           const a = angle + Math.PI + (Math.random() - 0.5) * 1.6;
           const sp = 60 + Math.random() * 140;
           this.emit(TEX_INK, x + Math.cos(angle) * 18, y + Math.sin(angle) * 18, Math.cos(a) * sp, Math.sin(a) * sp, 0.25 + Math.random() * 0.2, 0.22 + Math.random() * 0.12, 0.05, INK, 0.8, 0.88, 0, 0);
+        }
+        break;
+      }
+
+      case 'IMPERIAL_CHAIN': {
+        // 금의위 철쇄: 자줏빛 먹사슬 발출 섬광
+        for (let i = 0; i < (big ? 10 : 6); i++) {
+          const a = angle + (Math.random() - 0.5) * 0.9;
+          const sp = 140 + Math.random() * 190;
+          this.emit(TEX_SHARD, x, y - 18, Math.cos(a) * sp, Math.sin(a) * sp, 0.24, 0.3, 0.05, i % 2 ? 0xb983ff : 0x5a3278, 0.95, 0.88, 0, 0);
+        }
+        break;
+      }
+
+      case 'CROSSBOW_BOLT': {
+        // 어림군 연노: 쇠뇌 발사 금빛 뇌전 섬광
+        const hx = x + Math.cos(angle) * 20;
+        const hy = y - 16 + Math.sin(angle) * 20;
+        for (let i = 0; i < 6; i++) {
+          const a = angle + (Math.random() - 0.5) * 0.6;
+          const sp = 200 + Math.random() * 180;
+          this.emit(TEX_GLOW, hx, hy, Math.cos(a) * sp, Math.sin(a) * sp, 0.14, 0.24, 0.04, i % 2 ? 0xffe066 : 0xb983ff, 0.95, 0.86, 0, 0);
+        }
+        break;
+      }
+
+      case 'BLOOD_SEAL': {
+        // 혈마강시진: 붉은 혈인 폭발 충격파 + 먹불꽃 비산
+        this.spawnBurst(B_SCORCH, x, y, 0, Math.max(40, radius * 0.72), star, 0xa81b12, 0xff6b35, 0.48, false);
+        const count = big ? 18 : 13;
+        for (let i = 0; i < count; i++) {
+          const a = (i * TAU) / count + (Math.random() - 0.5) * 0.35;
+          const sp = 120 + Math.random() * 210;
+          const isInk = i % 3 === 0;
+          this.emit(isInk ? TEX_INK : TEX_GLOW, x, y, Math.cos(a) * sp, Math.sin(a) * sp - 25, 0.36 + Math.random() * 0.16, isInk ? 0.24 : 0.36, 0.04, isInk ? INK : i % 2 ? 0xff6b35 : 0xb81d13, 0.92, 0.9, 60, 0);
+        }
+        break;
+      }
+
+      case 'FROST_LOTUS': {
+        // 천산설연: 발밑에 비취 서리 원진 펼침
+        for (let i = 0; i < (big ? 14 : 9); i++) {
+          const a = (i * TAU) / (big ? 14 : 9);
+          this.emit(TEX_SNOW, x + Math.cos(a) * 32, y + Math.sin(a) * 32, Math.cos(a) * 90, Math.sin(a) * 90, 0.38, 0.34, 0.06, i % 2 ? 0x99f2e4 : 0x256347, 0.9, 0.9, 0, 0);
         }
         break;
       }
@@ -1289,6 +1337,36 @@ export class MartialArtFX {
         case 'INK_SWORD': {
           sp.scale.set(base * SWORD_SPRITE_SCALE);
           this.drawInkSword(g, p, i, sp, base);
+          break;
+        }
+        case 'CROSSBOW_BOLT': {
+          // 어림군 연노: 고속 자줏빛·금빛 관통 쇠뇌 화살
+          sp.visible = false;
+          const tailLen = p.star === 3 ? 44 : 34;
+          const tx = p.x - dx * tailLen;
+          const ty = p.y - dy * tailLen;
+          g.moveTo(tx, ty).lineTo(p.x, p.y).stroke({ width: 5, color: 0x5a3278, alpha: 0.72, cap: 'round' });
+          g.moveTo(tx + dx * 6, ty + dy * 6).lineTo(p.x + dx * 4, p.y + dy * 4).stroke({ width: 2.2, color: 0xffe066, alpha: 0.96, cap: 'round' });
+          g.circle(p.x + dx * 3, p.y + dy * 3, 2.8).fill({ color: 0xfff8dc, alpha: 0.95 });
+          break;
+        }
+        case 'FROST_LOTUS': {
+          // 천산설연: 회전하는 6잎 비취 서리 연꽃
+          sp.visible = false;
+          const r = p.radius * 0.95;
+          const spin = p.age * 5.2 + p.seed * 6.28;
+          g.circle(p.x, p.y, r * 0.85).fill({ color: 0x256347, alpha: 0.24 });
+          for (let k = 0; k < 6; k++) {
+            const a = spin + (k * Math.PI) / 3;
+            const px = p.x + Math.cos(a) * (r * 0.62);
+            const py = p.y + Math.sin(a) * (r * 0.62);
+            g.circle(px, py, r * 0.36).fill({ color: k % 2 === 0 ? 0x99f2e4 : 0x3ba882, alpha: 0.88 });
+          }
+          g.circle(p.x, p.y, r * 0.28).fill({ color: 0xf0fffc, alpha: 0.95 });
+          g.circle(p.x, p.y, r * 0.92).stroke({ width: 1.5, color: 0x1a1817, alpha: 0.65 });
+          if (Math.random() < 0.22) {
+            this.emit(TEX_SNOW, p.x, p.y, (Math.random() - 0.5) * 40, -18 - Math.random() * 25, 0.28, 0.22, 0.04, 0x99f2e4, 0.75, 0.92, 0, 0);
+          }
           break;
         }
       }

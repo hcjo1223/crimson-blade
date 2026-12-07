@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MAX_AUX_SLOTS, useGameStore } from '@/store/useGameStore';
 import { AUXILIARY_SKILLS, FACTIONS, getActiveFusions } from '@/data/martialArts';
+import { getActiveFactionBonds } from '@/data/factions';
 import { WAVE_DEFS } from '@/data/waves';
 
 export interface JoystickVectorCallback {
@@ -32,9 +33,11 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
     coins,
     kills,
     equippedSkills,
+    reputation,
     bossName,
     bossHp,
     bossMaxHp,
+    bossPhase2Accent,
     justDodgeBannerTimer,
     synergyBannerText,
     pauseGame,
@@ -105,6 +108,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
   const showJustDodge = Date.now() - justDodgeBannerTimer < 1100;
   const overdriveReady = qi >= maxQi && !overdriveActive;
   const activeFusions = getActiveFusions(equippedSkills);
+  const activeBonds = getActiveFactionBonds(reputation);
   const auxCds = [auxCd0, auxCd1, auxCd2, auxCd3];
 
   return (
@@ -112,6 +116,14 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
       {/* Mind Eye (심안) Active Screen-Edge Crimson/Gold Vignette */}
       {mindEyeActive && phase === 'COMBAT' && (
         <div className="mind-eye-vignette" aria-hidden="true" />
+      )}
+      {/* Boss Phase 2 Awakening Screen-Edge Ink Wave */}
+      {bossPhase2Accent && phase === 'COMBAT' && (
+        <div
+          className="boss-phase2-vignette"
+          style={{ '--phase2-color': bossPhase2Accent } as React.CSSProperties}
+          aria-hidden="true"
+        />
       )}
 
       {/* Left-half touch zone for floating Virtual Joystick */}
@@ -270,8 +282,21 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
               );
             })}
           </div>
-          {activeFusions.length > 0 && (
+          {(activeFusions.length > 0 || activeBonds.length > 0) && (
             <div className="hud-fusion-strip">
+              {activeBonds.map((b) => {
+                const f = FACTIONS[b.def.faction];
+                return (
+                  <span
+                    key={b.def.faction}
+                    className="hud-fusion-pill bond-pill"
+                    style={{ borderColor: f.color, color: f.color, background: f.bg }}
+                    title={`${b.def.name} (${b.tier === 2 ? b.def.tier2Desc : b.def.tier1Desc})`}
+                  >
+                    印 {b.def.shortLabel} {b.tier === 2 ? 'II' : 'I'}
+                  </span>
+                );
+              })}
               {activeFusions.map((f) => (
                 <span
                   key={f.id}

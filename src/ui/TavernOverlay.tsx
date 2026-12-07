@@ -5,6 +5,7 @@ import {
   rerollPrice,
   shopPrice,
   skillPrice,
+  smugglerBundlePrice,
   useGameStore,
 } from "@/store/useGameStore";
 import {
@@ -18,11 +19,20 @@ import {
   getActiveFusions,
 } from "@/data/martialArts";
 import {
+  FACTION_BONDS,
+  FACTION_BOND_THRESHOLDS,
   TAVERN_ART,
+  getActiveFactionBonds,
   getDominantFaction,
+  getFactionBondTier,
   getInnkeeperDialogue,
   getTavernCutin,
 } from "@/data/factions";
+import {
+  TAVERN_EVENTS,
+  TAVERN_EVENT_TUNING,
+  WEAPON_FORGE_OPTIONS,
+} from "@/data/events";
 import { ENEMY_DEFS } from "@/data/enemies";
 import { CODEX_SEALS } from "@/data/meta";
 import { SHOP_ECONOMY } from "@/data/augments";
@@ -54,10 +64,18 @@ export const TavernOverlay: React.FC = () => {
     primaryWeaponId,
     augmentChoices,
     hasChosenAugment,
+    tavernEvent,
+    tavernEventResolved,
+    tavernEventResult,
     buySkill,
     discardSkill,
     rerollShop,
     acceptEnvoyDeal,
+    resolveSmithEvent,
+    resolveGamblerEvent,
+    resolveSmugglerEvent,
+    resolveHermitEvent,
+    dismissTavernEvent,
     selectAugment,
     meditateHeal,
     startNextWave,
@@ -176,8 +194,150 @@ export const TavernOverlay: React.FC = () => {
     );
   }
 
-  // Dramatic Tavern Entry Cut-In (Illustration + Contextual NPC Dialogue)
+  // Dramatic Tavern Entry Cut-In (Interactive 객잔 기연 on Waves 3, 5, 8, 10 OR standard NPC dialogue)
   if (showCutin) {
+    const activeEvent = tavernEvent && !tavernEventResolved ? TAVERN_EVENTS[tavernEvent] : null;
+    if (activeEvent) {
+      const gamblerBet = Math.max(10, Math.floor(coins * 0.5));
+      const bundleCost = smugglerBundlePrice(skillPurchaseCount);
+      const hermitHpLoss = Math.max(1, Math.round(hp * TAVERN_EVENT_TUNING.hermitHpCostRatio));
+      return (
+        <div
+          className="tavern-cutin-overlay"
+          role="dialog"
+          aria-label={`객잔 기연 · ${activeEvent.title}`}
+        >
+          <div className="tavern-cutin-card event-cutin-card" onClick={(e) => e.stopPropagation()}>
+            <div className="cutin-scene-banner">
+              <img
+                src={TAVERN_ART.scene}
+                alt="잔월객잔 내부"
+                className="cutin-scene-img"
+                draggable={false}
+              />
+              <div className="cutin-scene-gradient" />
+              <div className="cutin-headline-pill event-pill">
+                ✦ 객잔 기연 · {activeEvent.title}
+              </div>
+            </div>
+
+            <div className="cutin-character-row">
+              <div
+                className="cutin-portrait-frame"
+                style={{ borderColor: activeEvent.accentColor }}
+              >
+                <img
+                  src={activeEvent.portrait}
+                  alt={activeEvent.speaker}
+                  className="cutin-portrait-img"
+                  draggable={false}
+                />
+              </div>
+              <div className="cutin-speaker-meta">
+                <div className="cutin-speaker-top">
+                  <span className="cutin-speaker-name">{activeEvent.speaker}</span>
+                  <span
+                    className="cutin-role-seal"
+                    style={{ borderColor: activeEvent.accentColor, color: activeEvent.accentColor }}
+                  >
+                    {activeEvent.roleHanja}
+                  </span>
+                </div>
+                <p className="cutin-dialogue">{activeEvent.dialogue}</p>
+              </div>
+            </div>
+
+            <p className="cutin-sub-note">{activeEvent.subNote}</p>
+
+            <div className="event-choice-stack">
+              {activeEvent.id === "smith" &&
+                WEAPON_FORGE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className="ink-btn event-choice-btn"
+                    onClick={() => {
+                      resolveSmithEvent(opt.id);
+                      setShowCutin(false);
+                    }}
+                  >
+                    <span className="event-choice-main">
+                      {opt.name} ({opt.hanja})
+                    </span>
+                    <span className="event-choice-sub">{opt.desc}</span>
+                  </button>
+                ))}
+
+              {activeEvent.id === "gambler" && (
+                <button
+                  type="button"
+                  className="ink-btn crimson event-choice-btn"
+                  disabled={coins < gamblerBet}
+                  onClick={() => {
+                    resolveGamblerEvent(true);
+                    setShowCutin(false);
+                  }}
+                >
+                  <span className="event-choice-main">주사위 굴리기 ({gamblerBet}냥 베팅)</span>
+                  <span className="event-choice-sub">50% 성공 시 +{gamblerBet}냥 / 실패 시 -{gamblerBet}냥</span>
+                </button>
+              )}
+
+              {activeEvent.id === "smuggler" && (
+                <button
+                  type="button"
+                  className="ink-btn crimson event-choice-btn"
+                  disabled={coins < bundleCost}
+                  onClick={() => {
+                    resolveSmugglerEvent(true);
+                    setShowCutin(false);
+                  }}
+                >
+                  <span className="event-choice-main">
+                    봉인된 ★1 비급 2장 묶음 구매 ({bundleCost}냥)
+                  </span>
+                  <span className="event-choice-sub">
+                    {coins < bundleCost
+                      ? `엽전 부족 (보유 ${coins}냥)`
+                      : "시세 대비 35% 할인 · 보유 비급이면 자동 합성"}
+                  </span>
+                </button>
+              )}
+
+              {activeEvent.id === "hermit" && (
+                <button
+                  type="button"
+                  className="ink-btn crimson event-choice-btn"
+                  disabled={hp <= 1}
+                  onClick={() => {
+                    resolveHermitEvent(true);
+                    setShowCutin(false);
+                  }}
+                >
+                  <span className="event-choice-main">혈기 -{hermitHpLoss} 나누고 심법 전수받기</span>
+                  <span className="event-choice-sub">무작위 운기조식 심법 1종 즉시 추가 체득</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="ink-btn event-pass-btn"
+                onClick={() => {
+                  if (activeEvent.id === "gambler") resolveGamblerEvent(false);
+                  else if (activeEvent.id === "smuggler") resolveSmugglerEvent(false);
+                  else if (activeEvent.id === "hermit") resolveHermitEvent(false);
+                  else dismissTavernEvent();
+                  setShowCutin(false);
+                }}
+              >
+                사양하고 객잔으로 들어서기 →
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div
         className="tavern-cutin-overlay"
@@ -331,6 +491,11 @@ export const TavernOverlay: React.FC = () => {
         {/* Scrollable Tab Body */}
         <div className="tavern-tab-body">
           {/* Status Notices */}
+          {tavernEventResult && (
+            <div className="event-result-banner" role="status">
+              {tavernEventResult}
+            </div>
+          )}
           {fusionNotice && (
             <div className="fusion-unlock-banner" role="status">
               {fusionNotice}
@@ -573,11 +738,17 @@ export const TavernOverlay: React.FC = () => {
           {!isOpening && activeTab === "envoys" && (
             <div className="tavern-section">
               <div className="reputation-panel">
-                <div className="reputation-panel-title">강호 4대 진영 평판</div>
+                <div className="reputation-panel-head">
+                  <span className="reputation-panel-title">강호 4대 진영 평판 · 결속 패시브</span>
+                  <span className="reputation-threshold-hint">
+                    평판 {FACTION_BOND_THRESHOLDS.tier1}(I) / {FACTION_BOND_THRESHOLDS.tier2}(II)
+                  </span>
+                </div>
                 <div className="reputation-strip" aria-label="4대 진영 강호 평판">
                   {FACTION_ORDER.map((fid) => {
                     const f = FACTIONS[fid];
                     const score = reputation[fid] ?? 0;
+                    const tier = getFactionBondTier(score);
                     const isDom = dominantFaction === fid;
                     return (
                       <span
@@ -586,11 +757,53 @@ export const TavernOverlay: React.FC = () => {
                         style={{
                           borderColor: f.color,
                           color: f.color,
-                          background: isDom ? f.bg : "rgba(255,252,245,0.7)",
+                          background: tier > 0 || isDom ? f.bg : "rgba(255,252,245,0.7)",
                         }}
                       >
                         {f.name} <strong>{score}</strong>
+                        {tier > 0 && <span className="rep-tier-tag">{tier === 2 ? "II" : "I"}</span>}
                       </span>
+                    );
+                  })}
+                </div>
+                {(() => {
+                  const activeBonds = getActiveFactionBonds(reputation);
+                  if (activeBonds.length === 0) {
+                    return (
+                      <div className="bond-empty-hint">
+                        비급 구매(+1)나 밀사 거래(+2)로 한 진영의 평판 3에 도달하면 결속 패시브가 개방됩니다.
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="bond-status-list">
+                      {activeBonds.map((b) => {
+                        const f = FACTIONS[b.def.faction];
+                        return (
+                          <div
+                            key={b.def.faction}
+                            className="bond-status-item"
+                            style={{ borderLeftColor: f.color }}
+                          >
+                            <strong style={{ color: f.color }}>
+                              {b.def.name} {b.tier === 2 ? "극의(II)" : "결속(I)"}:
+                            </strong>{" "}
+                            <span>{b.tier === 2 ? b.def.tier2Desc : b.def.tier1Desc}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+                <div className="bond-preview-grid">
+                  {FACTION_ORDER.filter((fid) => getFactionBondTier(reputation[fid] ?? 0) === 0).map((fid) => {
+                    const b = FACTION_BONDS[fid];
+                    const f = FACTIONS[fid];
+                    return (
+                      <div key={fid} className="bond-preview-line">
+                        <span style={{ color: f.color, fontWeight: 800 }}>{b.shortLabel}(3):</span>{" "}
+                        {b.tier1Desc}
+                      </div>
                     );
                   })}
                 </div>

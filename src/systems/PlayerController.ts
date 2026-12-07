@@ -42,6 +42,10 @@ export class PlayerController {
   public mindEyeRemaining = 0;
   /** 권법 고유 패시브 「금강보법」: 3타 마무리 적중 시 1.5초간 이동속도 +12%. */
   public fistHasteRemaining = 0;
+  /** 구파일방 진영 결속 「정파호신」 (0=비활성, 1=경공 호신강 -35%, 2=호신강 -50% + 진기회복 +35%). */
+  public orthodoxTier: 0 | 1 | 2 = 0;
+  public orthodoxShieldRemaining = 0;
+  public orthodoxShieldReduction = 0;
 
   // Overdrive (심법 개방: 5 seconds duration)
   public overdriveRemaining = 0;
@@ -83,6 +87,8 @@ export class PlayerController {
     this.pendingCounterSlash = false;
     this.mindEyeRemaining = 0;
     this.fistHasteRemaining = 0;
+    this.orthodoxShieldRemaining = 0;
+    this.orthodoxShieldReduction = 0;
     this.overdriveRemaining = 0;
     this.joyX = 0;
     this.joyY = 0;
@@ -166,6 +172,14 @@ export class PlayerController {
     // 0.15 second Just Dodge (흘리기) window
     this.justDodgeWindowRemaining = 0.15;
     this.invulnerableRemaining = 0.2;
+    // 구파일방 결속 「정파호신」: 경공 시 짧은 호신강 보호막 생성
+    if (this.orthodoxTier === 1) {
+      this.orthodoxShieldRemaining = 2.0;
+      this.orthodoxShieldReduction = 0.35;
+    } else if (this.orthodoxTier >= 2) {
+      this.orthodoxShieldRemaining = 2.5;
+      this.orthodoxShieldReduction = 0.5;
+    }
     return true;
   }
 
@@ -192,12 +206,13 @@ export class PlayerController {
     onDashStarted: () => void,
     onOverdriveStarted: () => void
   ): void {
-    // Passive Qi trickle
+    // Passive Qi trickle (구파일방 2단계 극의 시 +35%)
     if (this.overdriveRemaining > 0) {
       this.overdriveRemaining = Math.max(0, this.overdriveRemaining - dt);
       this.overdriveBladeAngle += dt * 7.5;
     } else {
-      this.qi = Math.min(this.maxQi, this.qi + 3.8 * dt);
+      const qiRate = this.orthodoxTier >= 2 ? 3.8 * 1.35 : 3.8;
+      this.qi = Math.min(this.maxQi, this.qi + qiRate * dt);
     }
 
     if (this.dashCooldownRemaining > 0) {
@@ -214,6 +229,9 @@ export class PlayerController {
     }
     if (this.fistHasteRemaining > 0) {
       this.fistHasteRemaining = Math.max(0, this.fistHasteRemaining - dt);
+    }
+    if (this.orthodoxShieldRemaining > 0) {
+      this.orthodoxShieldRemaining = Math.max(0, this.orthodoxShieldRemaining - dt);
     }
 
     // Check Dash input: Mobile Touch Button / Shift / Right-Click
@@ -322,7 +340,11 @@ export class PlayerController {
       return 'INVULNERABLE';
     }
 
-    const taken = this.guardRemaining > 0 ? Math.max(1, Math.round(damage * (1 - this.guardReduction))) : damage;
+    let taken = this.guardRemaining > 0 ? Math.max(1, Math.round(damage * (1 - this.guardReduction))) : damage;
+    if (this.orthodoxShieldRemaining > 0) {
+      taken = Math.max(1, Math.round(taken * (1 - this.orthodoxShieldReduction)));
+      this.orthodoxShieldRemaining = 0;
+    }
     this.hp = Math.max(0, this.hp - taken);
     this.invulnerableRemaining = 0.35;
     this.hitThisFrame = true;
