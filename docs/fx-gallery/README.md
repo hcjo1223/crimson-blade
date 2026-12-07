@@ -1,0 +1,360 @@
+# 무공·공격 FX 갤러리
+
+전투 화면에서 보이는 모든 무공과 공격 이펙트를 한 장씩 캡처하고, 각각이 **어디서 어떤 방식으로** 그려지는지 정리한 문서입니다.
+
+- **캡처 방법:** 개발용 미리보기 페이지 `fx-preview.html`(`src/fxPreview.ts`)에서 실제 게임과 같은 FX 클래스와 같은 호출 순서로 장면을 재생했습니다.
+  - Playwright로 시간대별 3컷을 찍었습니다. 배율은 0.85입니다.
+  - 빨간 원은 적 대역입니다. 실제 적 스프라이트와 피격 틴트는 나오지 않습니다.
+- **나오지 않는 것:** 화면 흔들림, 역경직, DOM 연출(破招 섬광, 심법 개방 붓글씨 인장, 배너), 사운드, 진동.
+- **스트립 읽는 법:** 왼쪽에서 오른쪽으로 시간이 흐릅니다. 각 표의 `컷 시각`은 시전 직후부터 잰 초입니다.
+
+## 렌더링 계층 한눈에 보기
+
+| 계층 | 파일 | 그리는 방식 | 주요 용도 |
+|---|---|---|---|
+| pixelfx 아틀라스 | `src/effects/PixelFxBank.ts` | MIT 라이브러리 pixelfx(`src/vendor/pixelfx`)를 시작 시 한 번 시뮬레이션해 캔버스 아틀라스로 굽습니다. 이후에는 풀링된 스프라이트로 프레임만 넘깁니다. | 주무기 베기 호, 피격 스파크, 시너지 폭발, 구천뇌격, 철쇄·혈인·눈꽃·패링 |
+| 수묵 버스트·파티클 | `src/effects/MartialArtFX.ts` | `Graphics`로 직접 그리는 버스트 슬롯(`B_*`)과 6종 파티클 텍스처(`TEX_GLOW/SHARD/SNOW/INK/PETAL/BLOSSOM`) 풀 | 보조 무공 13종 시전·투사체·장판, 상태이상 |
+| 화염독장 픽셀 베이커 | `src/effects/PalmFxPainter.ts` | 자체 픽셀아트 아틀라스 | 날아가는 장풍, 장인(掌印) 장판, 착탄 |
+| 수묵 붓 텍스처 | `src/effects/OverdriveFX.ts` | 캔버스로 구운 갈필 텍스처 7종(도 베기·X자, 권 장풍·파열, 창 찌르기·회전, 먹 연기) | 패링, 파갑 일섬, 심법 개방 |
+| 검기 궤적 | `src/effects/SwordTrail.ts` | `Graphics` 부채꼴 붓선 | 파갑 일섬의 먹+주홍 이중 베기 |
+| 먹물 파편 | `src/effects/InkParticlePool.ts` | 풀링 먹방울 + 바닥 얼룩 | 피격 혈흔, 패링·시너지 먹 비산 |
+
+- 모든 텍스처는 코드로 생성합니다. 이미지 파일은 쓰지 않습니다.
+- pixelfx 이펙트는 어두운 화면용으로 만들어진 것이라, 한지 위에서 보이도록 먹색 1px 테두리(`RIM`)를 두르고 진영 먹빛 팔레트로 다시 칠해 굽습니다.
+- 장 시작 시 `MartialArtFX.prepare()`가 장착한 무공에 필요한 키만 미리 굽습니다.
+
+## 목차
+
+1. [주무기 3연타](#1-주무기-3연타)
+2. [패링 · 파갑 일섬 · 심법 개방](#2-패링--파갑-일섬--심법-개방)
+3. [보조 무공 13종](#3-보조-무공-13종)
+4. [오행 상생 시너지 4종](#4-오행-상생-시너지-4종)
+5. [문파 융합 10종](#5-문파-융합-10종)
+6. [피격 스파크 · 상태이상](#6-피격-스파크--상태이상)
+7. [정리하다 발견한 것](#7-정리하다-발견한-것)
+8. [다시 찍는 법](#8-다시-찍는-법)
+
+---
+
+## 1. 주무기 3연타
+
+- **흐름:** `WeaponSystem.primarySwing` → `SlashVisualEvent(PRIMARY)` → `App.handleSlashVisual` → `MartialArtFX.spawnSlash`
+- **베기 호:** pixelfx 근접 이펙트를 무기 사거리에 맞춰 늘리고 조준 방향으로 돌립니다.
+  - `squash`로 호를 판정 원뿔 폭에 맞게 좁힙니다.
+  - 2타는 반대 방향으로 휘두르도록 좌우 반전합니다.
+  - 3타 마무리는 크기 ×1.12입니다.
+- **적중 시:**
+  - 일반 적중은 `hitSpark`, 마무리·치명타는 `critHit`이 납니다.
+  - `InkParticlePool`이 피 6방울과 먹 4방울을 튀기고 바닥에 얼룩을 남깁니다.
+
+| 무기 | pixelfx 키 (원본) | 팔레트 | 고유 연출 |
+|---|---|---|---|
+| 도 · 패왕광도 | `slashHeavy` (melee/sword-slash, r 92) | 먹 → 주홍 → 살구빛 | 넓은 초승달 호 (`squash 0.6`) |
+| 권 · 금강나한권 | `punchBlood` (melee/thrust, reach 64) | `PAL.blood` | 짧은 권풍 찌르기, 3타 끝에 `critHit` 폭발 |
+| 창 · 탈명십삼창 | `thrustSteel` (melee/thrust, reach 128) | `PAL.ice` (강철 청백) | 가늘고 긴 직선 찌르기 |
+
+각 스트립은 1타 · 2타 · 3타이고, 컷마다 휘두른 뒤 0.08초 시점입니다.
+
+**도**
+![도 3연타](img/primary_saber.webp)
+
+**권**
+![권 3연타](img/primary_fist.webp)
+
+**창**
+![창 3연타](img/primary_spear.webp)
+
+---
+
+## 2. 패링 · 파갑 일섬 · 심법 개방
+
+### 1박자 · 패링 성공 (컷 시각 0.04 / 0.14 / 0.32초)
+
+`App.handleJustDodge`가 아래를 한꺼번에 재생합니다.
+
+1. `OverdriveFX.spawnParryCounter`: 무기별 수묵 갈필 패링
+   - 검: X자 발도 + 쌍 베기
+   - 권: 6방향 금강 파열
+   - 창: 360° 회전 + 3창풍
+2. `MartialArtFX.spawnParryClash`: pixelfx `impacts/parry`. 금빛 X자 칼날 충돌, 네 갈래 별빛, 불티가 납니다. 주인공을 따라 움직입니다.
+3. `InkParticlePool`: 금빛 24방울과 주홍 12방울이 사방으로 튑니다(얼룩 없음).
+4. 화면에 안 나오는 것: DOM `破招` 섬광, 역경직 0.075초, 카메라 흔들림, 진동
+
+| 도 | 권 | 창 |
+|---|---|---|
+| ![](img/parry_saber.webp) | ![](img/parry_fist.webp) | ![](img/parry_spear.webp) |
+
+### 2박자 · 파갑 일섬 (컷 시각 0.05 / 0.15 / 0.30초)
+
+`App.handleSlashVisual(ARMOR_BREAK)`가 아래를 재생합니다.
+
+- `OverdriveFX.spawnFlurryStrike`: 무기별 마무리 갈필. 사거리 ×1.15
+- `SwordTrail.spawnSlash` 두 겹: 먹 `#1a1817`과 주홍 `#d91c12`. 사거리 ×1.5, 호 ×1.35
+- 주홍 먹 비산 16방울
+- 적중한 적마다 `critHit`
+- 첫 발동 시 배너가 뜹니다(DOM, 캡처되지 않음).
+
+| 도 | 권 | 창 |
+|---|---|---|
+| ![](img/armorbreak_saber.webp) | ![](img/armorbreak_fist.webp) | ![](img/armorbreak_spear.webp) |
+
+> 창의 파갑 일섬은 사거리가 480px이라 붓선 호가 캡처 영역 밖으로 나갑니다.
+
+### 심법 개방 (컷 시각 0.12 / 0.6 / 1.6초)
+
+- **발동:** `OverdriveFX.spawnActivation`이 무기별 대형 갈필 인장을 그립니다. 붓글씨 인장 `劍域/金剛/雷槍`은 DOM이라 캡처되지 않습니다.
+- **5초 동안:**
+  - `WeaponSystem`이 0.095초마다 `AURA` 베기를 냅니다.
+  - App은 이를 `OverdriveFX.spawnFlurryStrike` + 주무기 pixelfx 호(반경 ×0.92)로 그립니다.
+  - `OverdriveFX.update`가 0.06초마다 주인공 주위에 먹 연기를 뿌립니다.
+
+| 도 · 劍域 | 권 · 金剛 | 창 · 雷槍 |
+|---|---|---|
+| ![](img/overdrive_saber.webp) | ![](img/overdrive_fist.webp) | ![](img/overdrive_spear.webp) |
+
+---
+
+## 3. 보조 무공 13종
+
+- **흐름:** `WeaponSystem`의 시전 이벤트는 `MartialArtFX.spawnCast`(시전 순간)로 갑니다.
+- **투사체:** 매 프레임 `MartialArtFX.update`가 `ProjectileRenderView`를 그립니다.
+- **부가 이펙트:** ★3 효과와 착탄은 `EffectVisualEvent` → `spawnEffect`로 그립니다.
+- 각 무공마다 위가 ★1, 아래가 ★3입니다.
+
+### 구파일방 (금빛)
+
+#### 이십사수매화검법 · 화 · `FINISHER_BURST` / `FLAME_LOTUS` (0.1 / 0.4 / 0.9초)
+
+- 주무기 3타 마무리에서만 발동합니다.
+- 시전하면 `B_PLUM_ZIGZAG`가 매화 검기를 지그재그로 그으며 꺾일 때마다 꽃잎을 뿌립니다.
+- 이어서 `spawnEffect('PLUM')`이 분홍 섬광을 터뜨리고 꽃잎(`TEX_PETAL`)과 매화(`TEX_BLOSSOM`) 꽃보라를 날립니다.
+- ★3: 꺾임과 꽃잎이 늘고 중심에 `critHit`이 터집니다. 0.25초 뒤 범위 ×1.25로 직각으로 다시 긋는 메아리가 따라옵니다.
+
+![](img/plum_s1.webp)
+![](img/plum_s3.webp)
+
+#### 태극혜검진 · 풍 · `AURA` / `WHIRLWIND` (0.2 / 0.6 / 1.2초)
+
+- `B_TAIJI`가 발밑에서 도는 먹 태극을 그리고, 흑백 검기 초승달 두 개가 몸 주위를 쫓고 쫓깁니다. 오라가 유지되는 동안 이어집니다.
+- ★3: 기류막이 적 탄을 삼키면 그 자리에 `B_RIPPLE` 먹 파문이 생깁니다(`DEFLECT`).
+
+![](img/taiji_s1.webp)
+![](img/taiji_s3.webp)
+
+#### 구천뇌격 · 뇌 · `SKY_STRIKE` / `LIGHTNING_BOLT` (0.05 / 0.2 / 0.5초)
+
+- `spawnEffect('SKY_BOLT')`가 재생됩니다.
+  - pixelfx `lightning/lightning-strike`를 `PAL.arcane` 보라로 칠해, 번개가 바닥에 닿는 순간부터 무너질 때까지 16fps로 구웠습니다(키 `skyStrike`).
+  - 그 아래 `B_SCORCH` 그을음과 불티가 남습니다.
+- ★3: 주변 적에게 보라 연쇄 번개(`CHAIN` look 0 + `zapHit`)가 갈라집니다.
+
+![](img/sky_s1.webp)
+![](img/sky_s3.webp)
+
+#### 백보신권·뇌전 · 뇌 · `CHAIN` / `THUNDER_ORB` (0.05 / 0.15 / 0.35초)
+
+- 시전하면 `B_PUNCH`가 주먹 끝에서 충격파를 터뜨립니다.
+- 첫 적에게는 `B_FIST`(뇌전 권풍)가 날아갑니다.
+- 이후 적들 사이를 푸른 번개가 연쇄로 건너뛰고(`CHAIN` look 1/2), 맞은 적 몸에는 `B_SHOCK` 전류가 흐릅니다.
+- ★3: 마지막 적에서 pixelfx `plasmaBlast`(explosions/plasma-explosion, electric) 폭발이 납니다.
+
+![](img/fist_s1.webp)
+![](img/fist_s3.webp)
+
+### 혈천교 (주홍)
+
+#### 화염독장 · 화 · `LOB_POOL` / `FIREBALL` (0.2 / 0.6 / 1.4초)
+
+- 시전하면 손바닥에서 불티와 먹독이 흩어집니다.
+- 투사체는 `PalmFxPainter` 픽셀아트 장풍으로, 포물선을 그리며 그림자와 잔상이 따라갑니다.
+- 착탄하면 `B_PALM_FLASH` 장인 충격파 + `B_POOL` 독화 장판(8방향 장인)이 생기고, 장판은 0.4초마다 `POOL_TICK` 불티를 피웁니다.
+- ★3: 장풍 여러 발이 시차를 두고 떨어집니다.
+
+![](img/palm_s1.webp)
+![](img/palm_s3.webp)
+
+#### 어검술·묵룡 · 무 · `ORBIT_SWORDS` / `INK_SWORD` (0.3 / 1.0 / 1.5초)
+
+- 시전하면 `B_ENSO`가 비검이 나타날 자리에 원상(圓相)을 한 붓으로 긋습니다.
+- 먹 비검이 주인공 뒤를 돌다가 가장 가까운 적에게 하나씩 발사됩니다.
+- 적중하면 일반 스파크 대신 먹 비산(주홍 한 방울)이 납니다.
+
+![](img/swords_s1.webp)
+![](img/swords_s3.webp)
+
+#### 혈마강시진 · 화 · `CORPSE_SEAL` / `BLOOD_SEAL` (0.05 / 0.2 / 0.5초)
+
+- `triggerBlast`가 `BLOOD_SEAL` 버스트로 이어지며 세 가지가 함께 납니다.
+  - `B_SCORCH` 붉은 혈인 충격파
+  - 먹불꽃 비산
+  - pixelfx `bloodSigil`: `shadow/hex-sigil`을 혈천 주홍(`BLOOD_INK`)으로 칠한 것. 주홍 부적이 타오르다 부서집니다.
+- 시체 패시브 폭발도 같은 연출을 씁니다.
+- 반경: ★1 110 / ★2 128 / ★3 155px
+
+![](img/corpse_s1.webp)
+![](img/corpse_s3.webp)
+
+### 새외무림 (비취)
+
+#### 만천화우 · 화(독) · `DISTINCT_VOLLEY` / `POISON_NEEDLE` (0.15 / 0.45 / 0.9초)
+
+- 시전하면 손목을 튕겨 독침 섬광과 독방울을 하늘로 던집니다.
+- 독침은 포물선을 그리며 서로 다른 적에게 꽂힙니다.
+- 착탄하면 `VENOM`이 재생됩니다: `B_VENOM` 독 얼룩, 녹색 비산, 독안개
+- ★3(마비): 독안개가 더 짙어지고 라임빛 전류가 튑니다.
+
+![](img/volley_s1.webp)
+![](img/volley_s3.webp)
+
+#### 현무빙갑 · 빙 · `REACTIVE_NOVA` / `FROST_NOVA` (0.1 / 0.3 / 0.6초)
+
+- `B_TORTOISE`: 거북 등껍질 얼음 돔이 닫혔다가 터지면서 서리 파동이 반경까지 퍼지고, 파면을 따라 얼음 가시가 솟습니다.
+- ★3: 범위 안 적의 발을 `B_ICE_ROOT` 얼음 가시가 가두고(`ROOT`), 3초 호신강 아우라가 생깁니다.
+
+![](img/nova_s1.webp)
+![](img/nova_s3.webp)
+
+#### 천산설연 · 빙 · `FROST_ORBIT` / `FROST_LOTUS` (0.3 / 1.6 / 3.5초)
+
+- 시전하면 발밑에 비취 서리 원진이 펼쳐집니다.
+- 투사체는 `Graphics`로 직접 그린 6잎 비취 연꽃으로, 회전하며 눈송이를 흘립니다.
+- ★3: 연꽃이 사라질 때 `ORB_BLAST`(x2=2) → pixelfx `jadeSnowBurst`(`ice/snowflake-burst`, `JADE_INK`) 비취 눈꽃 폭발이 납니다.
+
+![](img/lotus_s1.webp)
+![](img/lotus_s3.webp)
+
+### 황실 그림자 (자주)
+
+#### 무영쾌검·일섬 · 풍 · `MOVE_LINE` / `WIND_CRESCENT` (0.08 / 0.2 / 0.4초)
+
+- 시전 섬광은 없고, 발도 반대쪽으로 먹이 튑니다.
+- 투사체는 발도 지점에서 흰 칼빛 끝까지 이어지는 붓선이며, 지나간 자리에 베인 선(`CUT_LINE`)이 남습니다.
+- ★2는 평행선 2줄, ★3은 사방 십자 4방향(정면만 2줄)입니다.
+
+![](img/line_s1.webp)
+![](img/line_s3.webp)
+
+#### 금의위 철쇄 · 빙 · `CHAIN_PULL` / `IMPERIAL_CHAIN` (0.05 / 0.3 / 1.0초)
+
+- 시전하면 자줏빛 먹사슬 파편이 튑니다.
+- 대상까지 보라 연쇄 번개선(`CHAIN` look 0)이 이어집니다.
+- 속박: `SHACKLE` → pixelfx `shackleHands`(`shadow/grasping-hands`, `IMPERIAL_INK`). 웅덩이에서 그림자 손이 솟아 속박 시간 내내 움켜쥡니다.
+- 대상 수: ★1 1명 / ★2 2명 / ★3 3명, ★3 속박 1.8초
+
+![](img/chain_s1.webp)
+![](img/chain_s3.webp)
+
+#### 어림군 연노 · 뇌 · `RAPID_VOLLEY` / `CROSSBOW_BOLT` (0.1 / 0.35 / 0.7초)
+
+- 시전하면 금빛·자줏빛 섬광이 납니다.
+- 화살은 `Graphics` 선 3겹으로 그립니다: 자주 꼬리, 금빛 심, 흰 촉
+- 0.065초 간격으로 연사합니다.
+- ★3: 마지막 화살이 첫 적중 지점에서 `THUNDER_ORB` 버스트(백보신권 시전 충격파)로 한 번 터집니다.
+
+![](img/crossbow_s1.webp)
+![](img/crossbow_s3.webp)
+
+---
+
+## 4. 오행 상생 시너지 4종
+
+- **흐름:** `SynergyResolver` → `App.handleSynergyTriggered` → `MartialArtFX.spawnSynergy`
+- 모두 pixelfx입니다. 진영색 먹 22방울 비산과 오행상생 배너(DOM)가 함께 나옵니다.
+- 컷 시각은 0.1 / 0.35 / 0.7초입니다.
+
+| 시너지 | pixelfx 키 (원본) | 연출 |
+|---|---|---|
+| 화풍연환 火風連環 (r 150) | `fireRing` (바닥) + `fireTornado` | 불의 고리에서 화염 회오리가 솟습니다. |
+| 빙뢰파쇄 氷雷破碎 (r 130) | `iceShatter` + `zapHit` | 얼어붙은 대상이 파편으로 부서지고 중심에 전격 매듭이 생깁니다. |
+| 뇌화폭렬 雷火爆裂 (r 140) | `thunderclap` | 불붙은 천둥 돔이 터집니다. |
+| 빙풍한파 氷風寒波 (r 170) | `blizzard` (ice/blizzard-vortex) | 원뿔 방향 앞쪽으로 눈보라 회오리를 던집니다. |
+
+**화풍연환**
+![](img/syn_fire_wind_chain.webp)
+
+**빙뢰파쇄**
+![](img/syn_ice_thunder_shatter.webp)
+
+**뇌화폭렬**
+![](img/syn_thunder_fire_burst.webp)
+
+**빙풍한파**
+![](img/syn_ice_wind_blizzard.webp)
+
+---
+
+## 5. 문파 융합 10종
+
+융합은 **전용 이펙트가 없고**, 기존 무공의 투사체와 효과를 추가로 발사해 그 FX를 그대로 재사용합니다. 그래서 위 3장의 이미지 조합이 곧 융합의 모습입니다.
+
+| 융합 | 재료 | 추가로 나오는 FX |
+|---|---|---|
+| 독화태극진 毒火太極陣 | 화염독장 + 태극혜검진 | 태극 펄스마다 화상 피격 스파크, 4펄스마다 발밑 소형 `POOL` 장판 |
+| 자전매화뇌 紫電梅花雷 | 매화검법 + 구천뇌격 | 매화 폭발 범위의 적에게 `SKY_BOLT` 낙뢰 |
+| 천독검우 千毒劍雨 | 어검술 + 만천화우 | 비검 발사 시 좌우 `POISON_NEEDLE` 2발 |
+| 뇌광일섬 雷光一閃 | 무영쾌검 + 백보신권 | 일섬 관통 시 푸른 연쇄 번개(`CHAIN` look 2) 3갈래 |
+| 빙화호신강 冰火護身罡 | 현무빙갑 + 화염독장 | 거북 돔과 동시에 발밑 `POOL` 장판 |
+| 풍독선풍 風毒旋風 | 만천화우 + 태극혜검진 | 360° 관통 독풍침 6발(`POISON_NEEDLE`, 풍 속성) |
+| 뇌쇄참수진 雷鎖斬首陣 | 금의위 철쇄 + 어림군 연노 | 속박된 적에게 연노 적중 시 반경 110px `THUNDER_ORB` 버스트 |
+| 혈화연옥 血火煉獄 | 혈마강시진 + 화염독장 | 장판 위 처치 시 `BLOOD_SEAL`(혈인 부적 포함) 반경 ×1.6 |
+| 자전철쇄검 紫電鐵鎖劍 | 금의위 철쇄 + 어검술 | 속박할 때마다 `INK_SWORD` 비검 2자루 |
+| 설연폭풍진 雪蓮暴風陣 | 천산설연 + 무영쾌검 | 일섬 시전 시 대각 4방향으로 `FROST_LOTUS` 연꽃 4송이 |
+
+---
+
+## 6. 피격 스파크 · 상태이상
+
+### 속성별 피격 (`MartialArtFX.spawnHit`, 컷 시각 0.04 / 0.12 / 0.25초)
+
+적 5명에게 왼쪽부터 무속성 · 화 · 빙 · 뇌 · 풍(치명) 순으로 맞혔습니다.
+
+| 속성 | 연출 |
+|---|---|
+| 무속성 | pixelfx `hitSpark` (치명타는 `critHit`) |
+| 화 (내상) | 붉은·금빛 불티 |
+| 빙 | 서리 파편(`TEX_SHARD`) |
+| 뇌 | pixelfx `zapHit` 보라 전격. 백보신권은 푸른 `B_SHOCK` |
+| 풍 | 짧은 먹 십자 베기 |
+
+![](img/hits.webp)
+
+### 상태이상 잔류 연출 (`updateStatusAmbience`, 컷 시각 0.5 / 1.0 / 1.6초)
+
+적 5명에게 왼쪽부터 화상 · 빙결 · 기절 · 화상 · 빙결을 걸었습니다.
+
+- **화상:** 불티가 피어오릅니다(초당 약 9개).
+- **빙결:** `FROST_WHITE` 눈송이가 떨어집니다(초당 약 5개).
+- **기절:** 머리 위에 금빛 점 3개가 공전합니다.
+- 적 몸의 색 틴트와 깜빡임은 `EnemyAnimator` 담당이라 여기서는 보이지 않습니다.
+
+![](img/status.webp)
+
+---
+
+## 7. 정리하다 발견한 것
+
+이번 문서 작업에서는 코드를 고치지 않았고, 관찰한 것만 기록합니다.
+
+1. **구워지지만 쓰이지 않는 pixelfx 키 8개:** `windDisc`, `voltShot`, `leafStormBack`, `leafStormFront`, `frostNova`, `slashCrimson`, `freeze`, `iceRoot`
+   - `PixelFxBank.SPECS`에는 있지만 `MartialArtFX`에서 재생하는 곳이 없습니다.
+   - 요청될 때만 구워지므로 메모리 손해는 없고, 코드만 남아 있습니다.
+2. **불필요하게 구워지는 투사체 아틀라스 3개:** `PROJ_PIXEL`이 `FLAME_LOTUS → fireball`, `FROST_NOVA → iceLance`, `THUNDER_ORB → voltOrb`를 매핑합니다.
+   - 그런데 이 세 무공은 투사체를 쏘지 않습니다(`FINISHER_BURST` / `REACTIVE_NOVA` / `CHAIN`).
+   - 그래도 `prepare()`가 매화검법·현무빙갑·백보신권을 장착하면 이 아틀라스를 미리 굽습니다. 쓰이지 않는 텍스처 메모리입니다.
+3. **패링의 pixelfx `spinCounter` 경로가 실제 게임에서는 실행되지 않습니다.** `App.handleSlashVisual`이 `COUNTER`를 `OverdriveFX.spawnParryCounter`로 처리하고 바로 `return`하기 때문에, `MartialArtFX.spawnSlash('COUNTER')`에 닿지 않습니다.
+4. **빙결 눈송이(`FROST_WHITE`)와 빙뢰파쇄의 `iceShatter`가 한지 위에서 잘 보이지 않습니다.** 밝은 흰색·하늘색이라 종이 배경과 대비가 약합니다. 신규 이펙트처럼 `ICE_INK`와 `RIM` 테두리를 적용할 후보입니다.
+
+---
+
+## 8. 다시 찍는 법
+
+```bash
+npm run dev -- --port 5174 --strictPort &
+node docs/fx-gallery/capture.cjs /tmp/fx-frames            # 전체 44장면 (특정 장면만: 두 번째 인자에 "parry_fist,lotus_s3")
+python3 docs/fx-gallery/stitch.py /tmp/fx-frames docs/fx-gallery/img
+```
+
+- 장면 정의는 `capture.cjs`의 `scenes`에 있습니다.
+- 각 장면은 `src/fxPreview.ts`의 `window.__fx.*` 함수를 호출합니다: `primary` `parry` `armorBreak` `overdrive` `chain` `crossbow` `lotus` `corpse` `synergy` `hits` `status` 및 기존 무공 함수
+- 브라우저 콘솔에서 `__fx.parry('spear'); __fx.step(0.1)`처럼 직접 재생해 볼 수도 있습니다.
+- 필요 환경: Playwright(chromium), Python Pillow(webp 지원)
