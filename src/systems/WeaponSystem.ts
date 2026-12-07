@@ -487,15 +487,19 @@ export class WeaponSystem {
       }
     }
 
-    // 0.5 Overdrive (심법 개방) Rotating Sword Aura (회전 검강)
+    // 0.5 Overdrive (심법 개방) Weapon-Specific Aura (도법 패왕검역 / 권법 금강불괴 / 창법 뇌창폭풍)
     if (player.overdriveRemaining > 0) {
       this.overdriveAuraTimer -= dt;
       if (this.overdriveAuraTimer <= 0) {
         this.overdriveAuraTimer = 0.22;
-        const auraRadius = 135;
-        const auraDmg = Math.round(26 * stats.attackMultiplier);
+        const isFist = primaryWeaponId === 'fist';
+        const isSpear = primaryWeaponId === 'spear';
+        const auraRadius = isSpear ? 158 : isFist ? 136 : 142;
+        const auraColor = isSpear ? 0x2b8a9c : isFist ? 0xd99b26 : 0xb81d13;
+        const auraKnock = isFist ? 230 : isSpear ? 135 : 110;
+        const auraDmg = Math.round(28 * stats.attackMultiplier);
 
-        this.emitSlash(onSlashVisual, 'AURA', primaryWeaponId, player.overdriveBladeAngle, auraRadius, Math.PI * 1.4, 0xd97724, 0.18);
+        this.emitSlash(onSlashVisual, 'AURA', primaryWeaponId, player.overdriveBladeAngle, auraRadius, Math.PI * 1.4, auraColor, 0.22);
 
         const count = this.query(player.x, player.y, auraRadius + 25, this.scratchA);
         for (let i = 0; i < count; i++) {
@@ -503,7 +507,7 @@ export class WeaponSystem {
           if (!enemy.active) continue;
           if (Collision.checkCircleCircle(player.x, player.y, auraRadius, enemy.x, enemy.y, enemy.def.radius)) {
             const hitAngle = Math.atan2(enemy.y - player.y, enemy.x - player.x);
-            this.damageEnemy(enemy, auraDmg, 'NONE', hitAngle, false, false);
+            this.damageEnemy(enemy, auraDmg, 'NONE', hitAngle, false, false, auraKnock, isFist ? 0.14 : 0.06);
           }
         }
       }

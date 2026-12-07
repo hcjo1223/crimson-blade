@@ -33,6 +33,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
     auxCd3,
     coins,
     kills,
+    primaryWeaponId,
     equippedSkills,
     reputation,
     bossName,
@@ -109,12 +110,17 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
   const qiPercent = Math.max(0, Math.min(100, (qi / Math.max(1, maxQi)) * 100));
   const showJustDodge = Date.now() - justDodgeBannerTimer < 1100;
   const overdriveReady = qi >= maxQi && !overdriveActive;
+  const overdriveStyle = primaryWeaponId === 'fist' ? 'fist' : primaryWeaponId === 'spear' ? 'spear' : 'saber';
   const activeFusions = getActiveFusions(equippedSkills);
   const activeBonds = getActiveFactionBonds(reputation);
   const auxCds = [auxCd0, auxCd1, auxCd2, auxCd3];
 
   return (
     <div className="combat-hud">
+      {/* Weapon-Specific Overdrive (심법개방) Screen-Edge Vignette */}
+      {overdriveActive && phase === 'COMBAT' && (
+        <div className={`overdrive-vignette weapon-${overdriveStyle}`} aria-hidden="true" />
+      )}
       {/* Mind Eye (심안) Active Screen-Edge Crimson/Gold Vignette */}
       {mindEyeActive && phase === 'COMBAT' && (
         <div className="mind-eye-vignette" aria-hidden="true" />
@@ -364,8 +370,24 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
           <span className="seal-key" aria-hidden="true">
             Space
           </span>
-          <span className="seal-hanja">心法</span>
-          <span className="seal-kor">{overdriveActive ? '개방중' : '심법개방'}</span>
+          <span className="seal-hanja">
+            {overdriveActive
+              ? overdriveStyle === 'fist'
+                ? '金剛'
+                : overdriveStyle === 'spear'
+                  ? '雷槍'
+                  : '劍域'
+              : '心法'}
+          </span>
+          <span className="seal-kor">
+            {overdriveActive
+              ? overdriveStyle === 'fist'
+                ? '금강불괴'
+                : overdriveStyle === 'spear'
+                  ? '뇌창폭풍'
+                  : '패왕검역'
+              : '심법개방'}
+          </span>
           <span className="seal-sub">{qi}%</span>
         </button>
 

@@ -3719,6 +3719,44 @@ div.pause-weapon {
   }
 }
 
+/* =========================================================================
+   v2.3+: Weapon-Differentiated Overdrive (심법개방) Screen-Edge Vignettes
+   ========================================================================= */
+.overdrive-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  animation: overdriveEdgePulse 0.55s ease-in-out infinite alternate;
+}
+
+.overdrive-vignette.weapon-saber {
+  box-shadow:
+    inset 0 0 64px 16px rgba(184, 29, 19, 0.58),
+    inset 0 0 22px 4px rgba(26, 24, 23, 0.65);
+}
+
+.overdrive-vignette.weapon-fist {
+  box-shadow:
+    inset 0 0 64px 16px rgba(217, 155, 38, 0.56),
+    inset 0 0 24px 4px rgba(255, 224, 102, 0.55);
+}
+
+.overdrive-vignette.weapon-spear {
+  box-shadow:
+    inset 0 0 64px 16px rgba(43, 138, 156, 0.56),
+    inset 0 0 24px 4px rgba(184, 246, 255, 0.55);
+}
+
+@keyframes overdriveEdgePulse {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 0.95;
+  }
+}
+
 
 
 
