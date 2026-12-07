@@ -192,6 +192,9 @@ interface GameStoreState {
   tavernEventResolved: boolean;
   tavernEventResult: string | null;
   seenTavernEvents: TavernEventId[];
+  /** 보스 강림 컷인 & 2페이즈 각성 연출 상태 */
+  bossCutinId: EnemyArchetypeId | null;
+  bossPhase2Accent: string | null;
 
   // Actions
   startGameFromTitle: () => void;
@@ -224,6 +227,9 @@ interface GameStoreState {
   ) => void;
   triggerJustDodgeBanner: () => void;
   triggerSynergyBanner: (text: string) => void;
+  triggerBossCutin: (bossId: EnemyArchetypeId) => void;
+  dismissBossCutin: () => void;
+  setBossPhase2Accent: (accentHex: string | null) => void;
   incrementArmorBreak: () => void;
   markWaveDamaged: () => void;
   completeWave: () => void;
@@ -540,6 +546,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   tavernEventResolved: true,
   tavernEventResult: null,
   seenTavernEvents: [],
+  bossCutinId: null,
+  bossPhase2Accent: null,
 
   startGameFromTitle: () => {
     SoundSynth.playSlash();
@@ -628,6 +636,18 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   triggerSynergyBanner: (text: string) => {
     set({ synergyBannerText: text });
+  },
+
+  triggerBossCutin: (bossId: EnemyArchetypeId) => {
+    set({ bossCutinId: bossId });
+  },
+
+  dismissBossCutin: () => {
+    set({ bossCutinId: null });
+  },
+
+  setBossPhase2Accent: (accentHex: string | null) => {
+    set({ bossPhase2Accent: accentHex });
   },
 
   incrementArmorBreak: () => {
@@ -1233,6 +1253,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       tavernEventResolved: true,
       tavernEventResult: null,
       seenTavernEvents: [],
+      bossCutinId: null,
+      bossPhase2Accent: null,
     });
   },
 

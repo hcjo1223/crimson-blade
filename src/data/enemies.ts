@@ -189,3 +189,63 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     dashSpeed: 660,
   },
 };
+
+export interface BossCutinDef {
+  id: EnemyArchetypeId;
+  portrait: string;
+  title: string;
+  subtitle: string;
+  hanja: string;
+  accentHex: string;
+  accentColor: number;
+  introQuote: string;
+  phase2Quote: string;
+}
+
+export const BOSS_CUTIN_META: Partial<Record<EnemyArchetypeId, BossCutinDef>> = {
+  BOSS_LEFT_GUARD: {
+    id: 'BOSS_LEFT_GUARD',
+    portrait: './bosses/boss-left-guard.webp',
+    title: '흑혈도',
+    subtitle: '사파 좌호법 · 제6장 강적',
+    hanja: '邪派左護法 黑血刀',
+    accentHex: '#b81d13',
+    accentColor: 0xb81d13,
+    introQuote: '“문파도 없는 송사리가 감히 여기까지 기어왔군. 내 흑혈도의 제물이 되어라!”',
+    phase2Quote: '【 2페이즈 각성 】 흑혈도: “제법이군… 이제 피바다를 보여 주마!”',
+  },
+  BOSS_BLOOD_LORD: {
+    id: 'BOSS_BLOOD_LORD',
+    portrait: './bosses/boss-blood-lord.webp',
+    title: '천마혈존',
+    subtitle: '혈천교 교주 · 종장 결전',
+    hanja: '血敎敎主 天魔血尊',
+    accentHex: '#a81b12',
+    accentColor: 0xa81b12,
+    introQuote: '“강호의 비급을 훔쳐 섞은 이단아여… 네 뼈와 피로 천마신공을 완성하리라!”',
+    phase2Quote: '【 2페이즈 각성 · 혈해검진 】 천마혈존: “천마강림! 핏빛 검진 속에서 찢겨라!”',
+  },
+  BOSS_SWORD_SAINT: {
+    id: 'BOSS_SWORD_SAINT',
+    portrait: './bosses/boss-sword-saint.webp',
+    title: '검선',
+    subtitle: '구파일방 대장로 · 정파 심판',
+    hanja: '九派一幫 劍仙',
+    accentHex: '#9a6b16',
+    accentColor: 0xb8860b,
+    introQuote: '“사파의 마공에 물든 무문의 검이여… 천검의 이름으로 강호의 질서를 바로잡겠다.”',
+    phase2Quote: '【 2페이즈 각성 · 천검진 】 검선: “만검귀종! 하늘의 심판을 받아라!”',
+  },
+  BOSS_IMPERIAL_CHIEF: {
+    id: 'BOSS_IMPERIAL_CHIEF',
+    portrait: './bosses/boss-imperial-chief.webp',
+    title: '백면수라',
+    subtitle: '황실 금의위 총통 · 토사구팽',
+    hanja: '錦衣衛 總統',
+    accentHex: '#5a3278',
+    accentColor: 0x6b3fa0,
+    introQuote: '“황실의 밀약은 쓸모가 다하면 피로 지우는 법… 이제 조용히 목을 내놓거라.”',
+    phase2Quote: '【 2페이즈 각성 · 토사구팽 】 백면수라: “도망칠 곳은 없다. 만천암기로 꿰뚫어 주마!”',
+  },
+};
+

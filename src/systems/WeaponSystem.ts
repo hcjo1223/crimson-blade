@@ -272,6 +272,7 @@ export class WeaponSystem {
   /** Pre-allocated neighbor buffer for 새외 결속 status spread on kill (Zero-GC). */
   private readonly scratchC = new Int32Array(128);
   private outlandSpreading = false;
+  private corpseDetonating = false;
 
   // Per-frame context (set at the top of update, so helpers need no long parameter lists)
   private player!: PlayerController;
@@ -620,32 +621,50 @@ export class WeaponSystem {
       if (!p.active) continue;
 
       if (p.orbitT > 0) {
-        // 어검술: circling behind the hero, then launched at the nearest enemy
-        p.orbitT -= dt;
+        if (p.fx === 'FROST_LOTUS') {
+          // 천산설연: orbits the hero while slicing enemies continuously; expires with ★3 frost ring
+          const prevTick = Math.floor(p.age / 0.45);
+          p.orbitT -= dt;
+          p.age += dt;
+          if (Math.floor(p.age / 0.45) !== prevTick) p.hitCount = 0;
+          p.orbitA += 4.2 * dt;
+          p.x = player.x + Math.cos(p.orbitA) * p.orbitR;
+          p.y = player.y + Math.sin(p.orbitA) * p.orbitR;
+          p.vx = -Math.sin(p.orbitA) * 200;
+          p.vy = Math.cos(p.orbitA) * 200;
+          if (p.orbitT <= 0) {
+            this.endProjectile(p);
+            continue;
+          }
+          // Fall through to contact damage check below (without adding vx*dt)
+        } else {
+          // 어검술: circling behind the hero, then launched at the nearest enemy
+          p.orbitT -= dt;
+          p.age += dt;
+          p.orbitA += ORBIT_SPIN * dt;
+          p.x = player.x + Math.cos(p.orbitA) * p.orbitR;
+          p.y = player.y - 18 + Math.sin(p.orbitA) * p.orbitR * ORBIT_SQUASH;
+          p.vx = -Math.sin(p.orbitA);
+          p.vy = Math.cos(p.orbitA) * ORBIT_SQUASH;
+          if (p.orbitT <= 0) this.launchOrbitSword(p);
+          continue;
+        }
+      } else {
+        p.life -= dt;
+        if (p.life <= 0) {
+          this.endProjectile(p);
+          continue;
+        }
+
+        if (p.homeIdx >= 0) {
+          this.stepThrownNeedle(p, dt);
+          continue;
+        }
+
         p.age += dt;
-        p.orbitA += ORBIT_SPIN * dt;
-        p.x = player.x + Math.cos(p.orbitA) * p.orbitR;
-        p.y = player.y - 18 + Math.sin(p.orbitA) * p.orbitR * ORBIT_SQUASH;
-        p.vx = -Math.sin(p.orbitA);
-        p.vy = Math.cos(p.orbitA) * ORBIT_SQUASH;
-        if (p.orbitT <= 0) this.launchOrbitSword(p);
-        continue;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
       }
-
-      p.life -= dt;
-      if (p.life <= 0) {
-        this.endProjectile(p);
-        continue;
-      }
-
-      if (p.homeIdx >= 0) {
-        this.stepThrownNeedle(p, dt);
-        continue;
-      }
-
-      p.age += dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
       if (p.noContact) continue;
 
       const count = this.query(p.x, p.y, p.radius + 36, this.scratchA);
@@ -658,7 +677,14 @@ export class WeaponSystem {
           p.hitIds[p.hitCount % HIT_MEMORY] = idx;
           p.hitCount++;
           const hitAngle = Math.atan2(p.vy, p.vx);
-          const isCrit = Math.random() < stats.critChance + ((stats.bloodBondTier ?? 0) >= 2 ? 0.1 : 0);
+          // 문파 융합 — 뇌쇄참수진: 속박된 적에게 어림군 연노 적중 시 확정 치명 + 110px 빙뢰 폭발
+          const isChainCrossbowProc =
+            p.fx === 'CROSSBOW_BOLT' &&
+            enemy.rootTimer > 0 &&
+            (this.fusionMask & FUSION_BITS.chain_crossbow) !== 0;
+          const isCrit =
+            isChainCrossbowProc ||
+            Math.random() < stats.critChance + ((stats.bloodBondTier ?? 0) >= 2 ? 0.1 : 0);
           const dmg = isCrit
             ? Math.round(p.damage * (COMBAT_RULES.critMultiplier + (stats.critMultiplierBonus ?? 0)))
             : p.damage;
@@ -668,6 +694,10 @@ export class WeaponSystem {
           this.hitFx = p.fx === 'INK_SWORD' ? p.fx : null;
           this.damageEnemy(enemy, dmg, p.element, hitAngle, isCrit, true);
           this.hitFx = null;
+
+          if (isChainCrossbowProc) {
+            this.triggerBlast(ex, ey, 110, Math.round(p.damage * 1.4), 'THUNDER', 0x7b4b94, 0xffe066);
+          }
 
           if (p.freeze > 0 && enemy.active) {
             // ★3 stun on hit (만천화우 needles thrown with no target in range fly straight)
@@ -761,6 +791,153 @@ export class WeaponSystem {
       case 'ORBIT_SWORDS':
         this.castOrbit(def, star, damage, range);
         return;
+      case 'CHAIN_PULL':
+        this.castChainPull(def, star, damage, range);
+        return;
+      case 'RAPID_VOLLEY':
+        this.castRapidVolley(def, star, damage, range);
+        return;
+      case 'CORPSE_SEAL':
+        this.castCorpseSeal(def, star, damage, range);
+        return;
+      case 'FROST_ORBIT':
+        this.castFrostOrbit(def, star, damage, range);
+        return;
+    }
+  }
+
+  /** 금의위 철쇄: violet chain(s) snare, chill & pull surrounding enemies inward. */
+  private castChainPull(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    const player = this.player;
+    const s3 = star === 3;
+    const targets = s3 ? (def.evo?.count3 ?? 3) : star === 2 ? 2 : 1;
+    const found = this.pickNearest(player.x, player.y, range, targets, false, 0);
+    if (found === 0) return;
+    const rootDur = s3 ? (def.evo?.root3 ?? 1.8) : 1.2;
+    this.emitCast(def, star, this.angleTo(this.pickIdx[0]), 22);
+    const inkDef = AUX_SKILL_BY_ID.ink_shadow;
+
+    for (let i = 0; i < found; i++) {
+      const target = this.enemyAI.pool[this.pickIdx[i]];
+      if (!target.active) continue;
+      const tx = target.x;
+      const ty = target.y;
+      this.emitEffect('CHAIN', player.x, player.y - 18, tx, ty, 0);
+      this.emitEffect('ROOT', tx, ty, 0, 0, target.def.radius);
+      const hitAngle = Math.atan2(ty - player.y, tx - player.x);
+      this.damageEnemy(target, damage, 'CHILL', hitAngle, false, false, 0, 0.15);
+      if (target.active) {
+        target.rootTimer = Math.max(target.rootTimer, WeaponSystem.ccFor(target, rootDur));
+      }
+      // Pull surrounding enemies within 115px gently toward the snared target
+      const pullR = s3 ? 145 : 115;
+      const nCount = this.query(tx, ty, pullR, this.scratchB);
+      for (let k = 0; k < nCount; k++) {
+        const nb = this.enemyAI.pool[this.scratchB[k]];
+        if (!nb.active || nb === target || nb.def.isBoss) continue;
+        const dx = tx - nb.x;
+        const dy = ty - nb.y;
+        const d = Math.hypot(dx, dy) || 1;
+        if (d > pullR) continue;
+        nb.knockVx = (dx / d) * 260;
+        nb.knockVy = (dy / d) * 260;
+        nb.statusEffect = 'CHILL';
+        nb.statusTimer = Math.max(nb.statusTimer, COMBAT_RULES.statusDuration * 0.75);
+      }
+      // 문파 융합 — 자전철쇄검: 속박할 때마다 먹물 비검 2자루 즉시 협공 사출
+      if ((this.fusionMask & FUSION_BITS.chain_swords) && inkDef) {
+        const swordDmg = Math.round(damage * 0.8);
+        this.fireProjectile(inkDef, star, hitAngle - 0.18, swordDmg, 420, 12, 3);
+        this.fireProjectile(inkDef, star, hitAngle + 0.18, swordDmg, 420, 12, 3);
+      }
+    }
+  }
+
+  /** 어림군 연노: rapid piercing thunder crossbow burst along facing direction. */
+  private castRapidVolley(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    const evo = def.evo;
+    const s3 = star === 3;
+    const total = s3 ? (evo?.count3 ?? 8) : def.count + (star === 2 ? 1 : 0);
+    const pierce = s3 ? (evo?.pierce3 ?? 4) : (evo?.basePierce ?? 2) + (star === 2 ? 1 : 0);
+    const gap = evo?.volleyGap3 ?? 0.065;
+    const base = this.player.facingAngle;
+    this.emitCast(def, star, base, 14);
+    for (let i = 0; i < total; i++) {
+      const spread = (Math.random() - 0.5) * 0.09;
+      if (i === 0) {
+        this.fireProjectile(def, star, base + spread, damage, range, 10, pierce);
+      } else {
+        this.queue(0, i * gap, def, star, base + spread, damage, range, 10, pierce, 0, 0);
+      }
+    }
+  }
+
+  /** 혈마강시진: crimson blood-seal detonation under enemy cluster (plus passive corpse blasts). */
+  private castCorpseSeal(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    const found = this.pickNearest(this.player.x, this.player.y, range, 1, false, 0);
+    if (found === 0) return;
+    const target = this.enemyAI.pool[this.pickIdx[0]];
+    if (!target.active) return;
+    const blastR = star === 3 ? (def.evo?.blastRadius3 ?? 155) : star === 2 ? 128 : 110;
+    this.triggerBlast(target.x, target.y, blastR, damage, 'BURN', def.color, def.accentColor);
+  }
+
+  /** 천산설연: jade-frost lotus petals orbiting continuously around the hero. */
+  private castFrostOrbit(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    const evo = def.evo;
+    const s3 = star === 3;
+    const count = s3 ? (evo?.count3 ?? 5) : def.count + (star === 2 ? 1 : 0);
+    const orbitR = (evo?.orbitRadius ?? 96) * (s3 ? 1.18 : 1);
+    const orbitT = evo?.orbitTime ?? 3.4;
+    this.emitCast(def, star, this.player.facingAngle, orbitR);
+    for (let c = 0; c < count; c++) {
+      const a = this.orbitPhase + (c * Math.PI * 2) / count;
+      const p = this.fireProjectile(def, star, a, damage, range, 18, PIERCE_ALL);
+      if (!p) break;
+      p.orbitT = orbitT;
+      p.orbitA = a;
+      p.orbitR = orbitR;
+      p.life = orbitT + 0.2;
+      p.x = this.player.x + Math.cos(a) * orbitR;
+      p.y = this.player.y + Math.sin(a) * orbitR;
+      if (s3) {
+        p.blastRadius = evo?.blastRadius3 ?? 115;
+        p.blastDamage = evo?.blastDamage3 ?? 1.2;
+      }
+    }
+    this.orbitPhase += 0.85;
+  }
+
+  /** Helper: instant elemental AOE detonation (used by 혈마강시진 & 뇌쇄참수진). */
+  private triggerBlast(
+    cx: number,
+    cy: number,
+    radius: number,
+    damage: number,
+    element: ElementType,
+    color: number,
+    accent: number
+  ): void {
+    const ev = this.castEvent;
+    ev.fx = element === 'BURN' ? 'BLOOD_SEAL' : 'THUNDER_ORB';
+    ev.x = cx;
+    ev.y = cy;
+    ev.angle = 0;
+    ev.radius = radius;
+    ev.star = 2;
+    ev.color = color;
+    ev.accentColor = accent;
+    ev.isBurst = true;
+    ev.duration = 0.45;
+    ev.isEcho = false;
+    this.onSkillCast(ev);
+
+    const nCount = this.query(cx, cy, radius, this.scratchB);
+    for (let i = 0; i < nCount; i++) {
+      const e = this.enemyAI.pool[this.scratchB[i]];
+      if (!e.active) continue;
+      if (!Collision.checkCircleCircle(cx, cy, radius, e.x, e.y, e.def.radius)) continue;
+      this.damageEnemy(e, damage, element, Math.atan2(e.y - cy, e.x - cx), false, false, 240, 0.14);
     }
   }
 
@@ -872,6 +1049,21 @@ export class WeaponSystem {
       const dmg = d === 0 ? damage : Math.round(damage * (evo?.crossDamage3 ?? 1));
       for (let c = 0; c < perDir; c++) {
         this.fireProjectile(def, star, a + (c - (perDir - 1) * 0.5) * 0.09, dmg, range, radius, pierce);
+      }
+    }
+    // 문파 융합 — 설연폭풍진: 일섬 시전 시 사방으로 비취 서리 연꽃 4송이 관통 비산
+    if (this.fusionMask & FUSION_BITS.lotus_gale) {
+      const lotusDef = AUX_SKILL_BY_ID.outland_frost_lotus;
+      if (lotusDef) {
+        const petalDmg = Math.round(damage * 0.72);
+        for (let k = 0; k < 4; k++) {
+          const p = this.fireProjectile(lotusDef, star, base + Math.PI * 0.25 + k * (Math.PI * 0.5), petalDmg, 360, 14, PIERCE_ALL);
+          if (p) {
+            p.vx = Math.cos(base + Math.PI * 0.25 + k * (Math.PI * 0.5)) * 460;
+            p.vy = Math.sin(base + Math.PI * 0.25 + k * (Math.PI * 0.5)) * 460;
+            p.life = 0.75;
+          }
+        }
       }
     }
   }
@@ -1803,6 +1995,44 @@ export class WeaponSystem {
           }
         }
         this.outlandSpreading = false;
+      }
+
+      // 혈마강시진 패시브 & 문파 융합(혈화연옥): 적 처치 시 화염 시체 폭발
+      if (!this.corpseDetonating) {
+        let corpseStar: 0 | 1 | 2 | 3 = 0;
+        for (let s = 0; s < this.equipped.length; s++) {
+          if (this.equipped[s].skillId === 'blood_corpse_nova') {
+            corpseStar = this.equipped[s].star;
+            break;
+          }
+        }
+        if (corpseStar > 0) {
+          let inPool = false;
+          if (this.fusionMask & FUSION_BITS.blood_inferno) {
+            for (let pi = 0; pi < MAX_POOLS; pi++) {
+              const z = this.pools[pi];
+              if (!z.active) continue;
+              const dx = deadX - z.x;
+              const dy = deadY - z.y;
+              if (dx * dx + dy * dy <= z.radius * z.radius) {
+                inPool = true;
+                break;
+              }
+            }
+          }
+          const procChance = inPool ? 1.0 : corpseStar === 3 ? 0.75 : 0.4;
+          if (Math.random() < procChance) {
+            this.corpseDetonating = true;
+            const cDef = AUX_SKILL_BY_ID.blood_corpse_nova;
+            const baseR = corpseStar === 3 ? 150 : corpseStar === 2 ? 122 : 105;
+            const finalR = inPool ? Math.round(baseR * 1.6) : baseR;
+            const cDmg = Math.round(
+              (cDef?.damage ?? 48) * this.stats.attackMultiplier * (corpseStar === 3 ? 1.7 : corpseStar === 2 ? 1.25 : 0.9)
+            );
+            this.triggerBlast(deadX, deadY, finalR, cDmg, 'BURN', 0xa81b12, 0xff6b35);
+            this.corpseDetonating = false;
+          }
+        }
       }
     }
 

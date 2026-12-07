@@ -37,6 +37,7 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
     bossName,
     bossHp,
     bossMaxHp,
+    bossPhase2Accent,
     justDodgeBannerTimer,
     synergyBannerText,
     pauseGame,
@@ -115,6 +116,14 @@ export const CombatHUD: React.FC<CombatHUDProps> = ({ onJoystickChange }) => {
       {/* Mind Eye (심안) Active Screen-Edge Crimson/Gold Vignette */}
       {mindEyeActive && phase === 'COMBAT' && (
         <div className="mind-eye-vignette" aria-hidden="true" />
+      )}
+      {/* Boss Phase 2 Awakening Screen-Edge Ink Wave */}
+      {bossPhase2Accent && phase === 'COMBAT' && (
+        <div
+          className="boss-phase2-vignette"
+          style={{ '--phase2-color': bossPhase2Accent } as React.CSSProperties}
+          aria-hidden="true"
+        />
       )}
 
       {/* Left-half touch zone for floating Virtual Joystick */}
