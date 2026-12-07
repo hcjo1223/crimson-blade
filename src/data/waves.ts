@@ -17,6 +17,14 @@ export const BOSS_DEATH_GRACE = 1.8;
 /** Seconds to linger after the last enemy dies before opening the tavern (마지막 유닛 사망 후 유예). */
 export const WAVE_CLEAR_GRACE = 1.0;
 
+/**
+ * Coin economy outside regular kill drops (see docs/balance-sheet.md · 경제).
+ * Kill drops were cut to 1~2냥 so the 4-slot ★3 build completes around chapter 10 instead of 6.
+ */
+export const WAVE_CLEAR_COINS = 30;
+/** 황실 군수 수레 (9~12장) destroyed in time: coins & HP restored. */
+export const IMPERIAL_CART_REWARD = { coins: 20, hp: 25 } as const;
+
 export const WAVE_DEFS: WaveDef[] = [
   {
     wave: 1,

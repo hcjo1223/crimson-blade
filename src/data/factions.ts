@@ -273,10 +273,13 @@ export const FACTION_BONDS: Record<FactionId, FactionBondDef> = {
     name: '황실암살',
     shortLabel: '황실',
     hanja: '皇室暗殺',
-    tier1Desc: '치명타 처치 시 엽전 +2냥 · 정예/보스 피해 +15%',
-    tier2Desc: '치명타 처치 시 엽전 +4냥 · 정예/보스 피해 +28%',
+    tier1Desc: '치명타 처치 시 엽전 +1냥 · 정예/보스 피해 +15%',
+    tier2Desc: '치명타 처치 시 엽전 +2냥 · 정예/보스 피해 +28%',
   },
 };
+
+/** 황실암살 결속: coins added per critical-hit kill, by bond tier (index 0 = no bond). */
+export const IMPERIAL_BOND_CRIT_KILL_COINS = [0, 1, 2] as const;
 
 export function getFactionBondTier(repValue: number): FactionBondTier {
   if (repValue >= FACTION_BOND_THRESHOLDS.tier2) return 2;

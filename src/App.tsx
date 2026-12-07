@@ -31,6 +31,7 @@ import {
 import type { ElementType, MartialFxKind } from '@/data/martialArts';
 import { BOSS_CUTIN_META } from '@/data/enemies';
 import { getFactionBondTier, getWaveHanjiTheme, HanjiThemeId } from '@/data/factions';
+import { WAVE_CLEAR_COINS } from '@/data/waves';
 import { BossAnimator } from '@/effects/BossAnimator';
 import { EnemyAnimator } from '@/effects/EnemyAnimator';
 import { SoundSynth } from '@/effects/SoundSynth';
@@ -722,7 +723,7 @@ export const App: React.FC = () => {
             player.overdriveRemaining > 0,
             dashRatio,
             0,
-            store.coins + coinsEarned + 25,
+            store.coins + coinsEarned + WAVE_CLEAR_COINS,
             store.kills + killsEarned,
             null,
             0,

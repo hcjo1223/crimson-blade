@@ -101,6 +101,11 @@ export const COMBAT_RULES = {
   statusDuration: 4.5,
   /** Internal cooldown (s) between vampirism on-kill heals so crowd kills cannot grant invincibility. */
   vampirismCooldown: 0.3,
+  /**
+   * 화풍연환 lock (s): every enemy caught in a blast can't detonate or be blasted again for this long.
+   * Without it each blast re-burned its neighbours and the next wind tick blew all of them up (damage ∝ n²).
+   */
+  synergyLockSec: 0.6,
 };
 
 /** Data-driven tuning constants for the 3 Primary Weapon passive personalities (패키지 A). */
@@ -164,9 +169,15 @@ export const PARRY_TIMING_RULES = {
   /** Harmony Art (주무기 3타 마무리 / 파갑 일섬 적중 후 1.4초 이내 자연 시전 무공) damage multiplier. */
   harmonyAuxDamageMult: 1.25,
   harmonyWindowSec: 1.4,
+  /** A 3rd-hit finisher opens the Harmony window at most once per this many seconds (fast weapons hit it every swing). */
+  harmonyFinisherMinGapSec: 2.0,
   /** Cooldown refunds (s) on all equipped auxiliary skills for active timing play. */
   parryCooldownRefundSec: 1.5,
-  finisherCooldownRefundSec: 0.75,
+  /**
+   * 3rd-hit finisher refund = this × the weapon's base cooldown (도 0.75s · 창 0.5s · 권 0.26s), so every weapon
+   * gets the same aux cooldown speed-up (was a flat 0.75s: 권 ×2.07 vs 도 ×1.375).
+   */
+  finisherCooldownRefundRatio: 0.375,
   armorBreakCooldownRefundSec: 1.4,
 };
 
@@ -781,7 +792,7 @@ export const SYNERGY_RULES: SynergyRule[] = [
     hanja: '火風連環',
     statusTrigger: 'BURN',
     incomingTrigger: 'WIND',
-    bonusMultiplier: 2.1,
+    bonusMultiplier: 1.6,
     aoeRadius: 150,
     color: 0xd94814,
     description: 'BURN + WIND: 반경 150px 화염 폭발 피해 및 범위 내 모든 적에게 내상(內傷) 전이!',

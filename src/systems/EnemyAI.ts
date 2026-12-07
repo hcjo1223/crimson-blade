@@ -45,6 +45,8 @@ export interface EnemyInstance {
   bonusCoins: number;
   /** Boss 2nd-phase awakening flag (triggers dramatic burst once at HP <= 50%). */
   phase2Triggered: boolean;
+  /** 화풍연환 lock (s): while > 0 this enemy neither detonates nor takes another 화풍연환 blast. */
+  synergyLockTimer: number;
 }
 
 export interface EnemyProjectile {
@@ -144,6 +146,7 @@ export class EnemyAI {
         ambushColor: 0,
         bonusCoins: 0,
         phase2Triggered: false,
+        synergyLockTimer: 0,
       });
     }
 
@@ -231,6 +234,7 @@ export class EnemyAI {
       e.ambushColor = ambushColor;
       e.bonusCoins = bonusCoins;
       e.phase2Triggered = false;
+      e.synergyLockTimer = 0;
       this.activeCount++;
       return e;
     }
@@ -444,6 +448,7 @@ export class EnemyAI {
       if (!e.active) continue;
 
       if (e.hitFlashTimer > 0) e.hitFlashTimer -= dt;
+      if (e.synergyLockTimer > 0) e.synergyLockTimer -= dt;
 
       // Boss Phase 2 Awakening check (triggers once at HP <= 50%)
       if (e.def.isBoss && !e.phase2Triggered && e.hp > 0 && e.hp <= e.maxHp * 0.5) {

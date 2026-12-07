@@ -15,6 +15,7 @@ import {
   WEAPON_PASSIVE_RULES,
   computeFusionMask,
 } from '@/data/martialArts';
+import { IMPERIAL_BOND_CRIT_KILL_COINS } from '@/data/factions';
 import { Collision } from '@/core/Collision';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
 import { PlayerController } from './PlayerController';
@@ -330,6 +331,8 @@ export class WeaponSystem {
   private readonly effectEvent: EffectVisualEvent = { kind: 'VENOM', x: 0, y: 0, x2: 0, y2: 0, radius: 0 };
   /** Active window (s) after Primary 3rd-hit Finisher / Armor Break where the next natural aux cast upgrades to 1.25× 합격! */
   private harmonyWindowRemaining = 0;
+  /** Time until a 3rd-hit finisher may open the Harmony window again (PARRY_TIMING_RULES.harmonyFinisherMinGapSec). */
+  private harmonyFinisherGapRemaining = 0;
 
   constructor() {
     for (let i = 0; i < this.maxProjectiles; i++) {
@@ -404,6 +407,7 @@ export class WeaponSystem {
     }
     this.auraFusionTick = 0;
     this.harmonyWindowRemaining = 0;
+    this.harmonyFinisherGapRemaining = 0;
   }
 
   /** New run: on top of {@link clearProjectiles}, drops cooldowns and combo state left over from the last run. */
@@ -452,6 +456,9 @@ export class WeaponSystem {
     }
     if (this.harmonyWindowRemaining > 0) {
       this.harmonyWindowRemaining = Math.max(0, this.harmonyWindowRemaining - dt);
+    }
+    if (this.harmonyFinisherGapRemaining > 0) {
+      this.harmonyFinisherGapRemaining = Math.max(0, this.harmonyFinisherGapRemaining - dt);
     }
 
     // 0. Beat 1 — Parry (흘리기·패링): Pure defense/posture-break deflect (NO damage, NO instant aux-skill clutter!)
@@ -1941,9 +1948,13 @@ export class WeaponSystem {
         this.refundAllAuxCooldowns(PARRY_TIMING_RULES.armorBreakCooldownRefundSec);
         this.harmonyWindowRemaining = PARRY_TIMING_RULES.harmonyWindowSec;
       } else if (isFinisher) {
-        // 주무기 3타 마무리 적중: 전 무공 쿨타임 0.75초 단축 + 1.4초간 다음 무공 1.25배 「합격」 강화!
-        this.refundAllAuxCooldowns(PARRY_TIMING_RULES.finisherCooldownRefundSec);
-        this.harmonyWindowRemaining = PARRY_TIMING_RULES.harmonyWindowSec;
+        // 주무기 3타 마무리 적중: 전 무공 쿨타임 (무기 쿨 × 0.375) 단축 + 1.4초간 다음 무공 1.25배 「합격」 강화
+        // (합격은 마무리 기준 최소 2초 간격 — 빠른 무기가 매 연타 합격을 독점하지 않도록)
+        this.refundAllAuxCooldowns(PARRY_TIMING_RULES.finisherCooldownRefundRatio * weapon.cooldown);
+        if (this.harmonyFinisherGapRemaining <= 0) {
+          this.harmonyWindowRemaining = PARRY_TIMING_RULES.harmonyWindowSec;
+          this.harmonyFinisherGapRemaining = PARRY_TIMING_RULES.harmonyFinisherMinGapSec;
+        }
         this.castFinisherLinked(cx, cy);
       }
     }
@@ -2066,7 +2077,7 @@ export class WeaponSystem {
     if (killed) {
       // 황실 그림자 결속: 치명타 처치 시 추가 엽전 드랍
       if (isCrit && impTier > 0) {
-        enemy.bonusCoins += impTier >= 2 ? 4 : 2;
+        enemy.bonusCoins += IMPERIAL_BOND_CRIT_KILL_COINS[impTier >= 2 ? 2 : 1];
       }
       const prevStatus = enemy.statusEffect;
       const deadX = enemy.x;

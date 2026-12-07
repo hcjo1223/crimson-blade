@@ -54,6 +54,8 @@ export class SynergyResolver {
     for (let r = 0; r < SYNERGY_RULES.length; r++) {
       const rule = SYNERGY_RULES[r];
       if (rule.statusTrigger === currentStatus && rule.incomingTrigger === incomingElement) {
+        // 화풍연환 lock: a target caught in a blast moments ago keeps its BURN and doesn't detonate yet
+        if (rule.id === 'fire_wind_chain' && target.synergyLockTimer > 0) return;
         // Consume status effect
         target.statusEffect = 'NONE';
         target.statusTimer = 0;
@@ -73,7 +75,7 @@ export class SynergyResolver {
             const count = grid.queryRadius(target.x, target.y, rule.aoeRadius);
             for (let i = 0; i < count; i++) {
               const neighbor = enemyAI.pool[grid.queryResult[i]];
-              if (!neighbor.active) continue;
+              if (!neighbor.active || neighbor.synergyLockTimer > 0) continue;
               if (
                 Collision.checkCircleCircle(
                   target.x,
@@ -85,6 +87,7 @@ export class SynergyResolver {
                 )
               ) {
                 neighbor.hp -= baseSynergyDmg;
+                neighbor.synergyLockTimer = COMBAT_RULES.synergyLockSec;
                 // spread 내상 to the others only: re-burning the detonated target would let every
                 // following wind hit set off another blast (an endless chain)
                 if (neighbor.index !== target.index) {

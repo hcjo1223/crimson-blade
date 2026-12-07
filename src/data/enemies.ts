@@ -48,7 +48,7 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     telegraphTime: 0.58,
     executeTime: 0.16,
     recoverTime: 0.42,
-    coinDrop: 3,
+    coinDrop: 1,
     meleeArc: Math.PI * 0.62,
   },
   ENM_ASSASSIN: {
@@ -63,7 +63,7 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     telegraphTime: 0.48,
     executeTime: 0.22,
     recoverTime: 0.4,
-    coinDrop: 4,
+    coinDrop: 1,
     dashSpeed: 520,
   },
   ENM_ARCHER: {
@@ -78,7 +78,7 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     telegraphTime: 0.54,
     executeTime: 0.15,
     recoverTime: 0.85,
-    coinDrop: 4,
+    coinDrop: 1,
     isRangedArcher: true,
   },
   ENM_SHIELD: {
@@ -93,7 +93,7 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     telegraphTime: 0.68,
     executeTime: 0.22,
     recoverTime: 0.65,
-    coinDrop: 7,
+    coinDrop: 2,
     frontShieldReduction: 0.7,
     knockbackScale: 0.45,
     meleeArc: Math.PI * 0.72,
@@ -110,7 +110,7 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     telegraphTime: 0.7,
     executeTime: 0.1,
     recoverTime: 0.2,
-    coinDrop: 5,
+    coinDrop: 1,
     isBomber: true,
   },
   ENM_MAGE: {
@@ -125,7 +125,7 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     telegraphTime: 0.55,
     executeTime: 0.2,
     recoverTime: 1.1,
-    coinDrop: 8,
+    coinDrop: 2,
     isBloodMage: true,
   },
   BOSS_LEFT_GUARD: {
@@ -140,7 +140,7 @@ export const ENEMY_DEFS: Record<EnemyArchetypeId, EnemyDef> = {
     telegraphTime: 0.58,
     executeTime: 0.3,
     recoverTime: 0.6,
-    coinDrop: 90,
+    coinDrop: 60,
     isBoss: true,
     dashSpeed: 540,
   },
