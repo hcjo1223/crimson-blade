@@ -473,6 +473,7 @@ export const App: React.FC = () => {
         gameLoop?.triggerHitStop(PARRY_TIMING_RULES.parryHitStop);
         triggerCameraShake(0.22, 9);
         showImpactFlash('parry', style, '破招');
+        martialFx.spawnParryClash(player.x, player.y);
         useGameStore
           .getState()
           .triggerJustDodgeBanner(
