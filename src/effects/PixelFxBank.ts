@@ -33,7 +33,6 @@ export type PixelFxKey =
   | 'thunderCloud'
   | 'plumFlurry'
   | 'iceShield'
-  | 'shackleHands'
   | 'bloodSigil'
   | 'jadeSnowBurst'
   | 'parrySaber'
@@ -110,8 +109,7 @@ const STORM_INK = ['#0c0b10', '#17151d', '#23212b', '#302d3a', '#423e4e', '#5853
 const STORM_RAIN = ['#3a3848', '#55526a', '#7a7890', '#a8a6ba'];
 const ICE_INK = ['#0a0e26', '#151a3d', '#212f6b', '#2c58aa', '#3a8bd8', '#62c8f4', '#a6ecff', '#e8fbff'];
 
-// 4대 진영 먹빛 ramps (dark → bright) for the pixelfx pieces recoloured to a faction: 황실 자주 / 혈천교 주홍 / 새외 비취.
-const IMPERIAL_INK = ['#0a0610', '#1c0f2a', '#331a4c', '#5a3278', '#7d4aa8', '#a476d0', '#cfaaf0', '#f4e8ff'];
+// 4대 진영 먹빛 ramps (dark → bright) for the pixelfx pieces recoloured to a faction: 혈천교 주홍 / 새외 비취.
 const BLOOD_INK = ['#0c0406', '#2a080c', '#5a0e12', '#a81b12', '#d42a20', '#ff5a3c', '#ffa080', '#ffe0c8'];
 const JADE_INK = ['#06140f', '#0e2a20', '#1a4a38', '#256347', '#3a8a6a', '#62c0a0', '#99f2e4', '#e0fff8'];
 
@@ -249,9 +247,8 @@ const SPECS: readonly BakeSpec[] = [
   // 현무빙갑: a bubble of ice-blue light round the hero, meridians turning, a sheen sweeping across
   { key: 'iceShield', mod: pfx.divineShield, opts: { palette: ICE_INK, radius: 29 }, outline: RIM_SOFT, fps: 24, light: 0.45 },
   // 백보신권·뇌전 ★3: the blue thunder orb bursting out of the last enemy
-  // 금의위 철쇄: violet shadow arms burst out of a pool under the snared enemy, clench and drag it down —
+  // 금의포박쇄: violet shadow arms burst out of a pool under the snared enemy, clench and drag it down —
   // sampled from the splash to just before they sink, stretched over the root's duration
-  { key: 'shackleHands', mod: pfx.graspingHands, opts: { palette: IMPERIAL_INK }, t0: 0.05, t1: 2.75, outline: RIM, fps: 16, light: 0.4 },
   // 혈마강시진: a crimson hex sigil, its glyphs already lit, flaring and crumbling into embers over the blast
   { key: 'bloodSigil', mod: pfx.hexSigil, opts: { palette: BLOOD_INK }, t0: 1.55, t1: 3.7, outline: RIM, fps: 20, light: 0.45, centre: true },
   // 천잠빙화검 ★3: the finisher ice flowers end in a pop of jade snowflakes

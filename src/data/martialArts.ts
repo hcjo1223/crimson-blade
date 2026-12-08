@@ -72,7 +72,7 @@ export type MartialFxKind =
   | 'LIGHTNING_BOLT' // 구천뇌격: 하늘 벼락
   | 'THUNDER_ORB' // 백보신권·뇌전: 연쇄 번개
   | 'INK_SWORD' // 어검술·묵룡: 공전 먹물 비검
-  | 'IMPERIAL_CHAIN' // 금의위 철쇄: 자줏빛 속박 사슬
+  | 'IMPERIAL_CHAIN' // 금의포박쇄: 자줏빛 속박 사슬
   | 'CROSSBOW_BOLT' // 어림군 연노: 고속 관통 쇠뇌
   | 'BLOOD_SEAL' // 혈마강시진: 혈인 시체 폭발
   | 'FROST_LOTUS'; // 천잠빙화검: 사방으로 날아가는 얼음꽃 검기
@@ -318,6 +318,13 @@ export interface SkillEvolution {
   /** Seconds the swords circle before they launch. */
   orbitTime?: number;
 
+  // ── CHAIN_WHIRL (금의포박쇄) ──
+  /** Seconds the chains whirl; each struck enemy is held (root, ★3 root3) after it is batted away. */
+  whirlTime?: number;
+  root?: number;
+  /** ★3 적열화: extra BURN hit, as a fraction of the chain's damage. */
+  burn3?: number;
+
   // ── SWING_BLOSSOM (천잠빙화검) ──
   /** Seconds the stance lasts after a cast. */
   stanceTime?: number;
@@ -337,6 +344,7 @@ export interface SkillEvolution {
  * - SKY_STRIKE: instant bolt from the sky, preferring enemies with 내상/결빙 (synergy detonator)
  * - CHAIN: lightning hopping from enemy to enemy
  * - ORBIT_SWORDS: swords circle the hero, then launch at the nearest enemies
+ * - CHAIN_WHIRL: steel chains whirl round the hero for a while, batting enemies away and swatting shots
  * - SWING_BLOSSOM: a stance — while it lasts every primary swing throws ice-flower sword qi all around the hero
  */
 export type AuxBehavior =
@@ -349,7 +357,7 @@ export type AuxBehavior =
   | 'SKY_STRIKE'
   | 'CHAIN'
   | 'ORBIT_SWORDS'
-  | 'CHAIN_PULL'
+  | 'CHAIN_WHIRL'
   | 'RAPID_VOLLEY'
   | 'CORPSE_SEAL'
   | 'SWING_BLOSSOM';
@@ -751,25 +759,25 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
   },
   {
     id: 'imperial_chain',
-    name: '금의위 철쇄',
-    shortName: '철쇄',
-    hanja: '錦衣鐵鎖',
+    name: '금의포박쇄',
+    shortName: '포박',
+    hanja: '錦衣捕縛鎖',
     sect: '금의위',
     faction: 'IMPERIAL',
     element: 'CHILL',
-    behavior: 'CHAIN_PULL',
-    description: '가까운 적에게 자줏빛 철쇄를 던져 결빙과 함께 1.2초 속박하고 주변 적을 끌어당깁니다.',
-    evolutionDesc: '★3 초식 진화: 철쇄 3줄기를 동시 투척해 1.8초간 속박하고 결빙 범위를 넓힙니다.',
-    cooldown: 4.4,
-    damage: 60,
-    range: 320,
+    behavior: 'CHAIN_WHIRL',
+    description: '거대한 강철 철쇄 2가닥이 3.2초간 몸 주위를 믹서기 날처럼 고속 회전하며 다가오는 적을 후려쳐 튕겨내고 포박하며, 날아드는 암기를 쳐냅니다.',
+    evolutionDesc: '★3 초식 진화: 철쇄 3가닥이 붉게 달아오르는 적열화 — 후려칠 때마다 화상 추가 피해를 입히고 더 오래 포박합니다.',
+    cooldown: 6.0,
+    damage: 18,
+    range: 105,
     projectileSpeed: 0,
-    count: 1,
-    color: 0x5a3278,
-    accentColor: 0xb983ff,
+    count: 2,
+    color: 0x5f7488,
+    accentColor: 0xffb347,
     fx: 'IMPERIAL_CHAIN',
     cost: 35,
-    evo: { count3: 3, root3: 1.8 },
+    evo: { count3: 3, whirlTime: 3.2, tickInterval: 0.25, root: 0.45, root3: 0.75, burn3: 0.45 },
   },
   {
     id: 'imperial_crossbow',
@@ -1020,7 +1028,7 @@ export const SECT_FUSIONS: readonly SectFusionDef[] = [
     skillB: 'imperial_crossbow',
     minStar: 2,
     color: '#5a3278',
-    description: '금의위 철쇄에 속박된 적에게 어림군 연노가 적중하면 확정 치명타 및 반경 110px 빙뢰 폭발을 일으킵니다.',
+    description: '금의포박쇄에 포박된 적에게 어림군 연노가 적중하면 확정 치명타 및 반경 110px 빙뢰 폭발을 일으킵니다.',
   },
   {
     id: 'blood_inferno',
@@ -1042,7 +1050,7 @@ export const SECT_FUSIONS: readonly SectFusionDef[] = [
     skillB: 'ink_shadow',
     minStar: 2,
     color: '#4c2c69',
-    description: '금의위 철쇄로 적을 속박할 때마다 그 주변으로 먹물 비검 2자루가 즉시 사출되어 협공합니다.',
+    description: '금의포박쇄가 적을 후려칠 때마다(0.9초 간격) 그 적에게 먹물 비검 2자루가 즉시 사출되어 협공합니다.',
   },
   {
     id: 'lotus_gale',

@@ -184,8 +184,6 @@ export type EffectVisualKind =
   /** 만천화우: poison needle landing (radius); x2 = 1 when it paralyses (★3) */
   | 'VENOM'
   | 'ROOT'
-  /** 금의위 철쇄: violet shadow arms hold the snared enemy (x2 = seconds) */
-  | 'SHACKLE'
   /** lightning hop (x, y) → (x2, y2); radius = look: 0 violet, 1 백보신권 punch (first hop), 2 백보신권 blue hop */
   | 'CHAIN'
   /** round blast (radius); x2 = 1 혈천파쇄권 landing, 2 a frost blast (천잠빙화검 ★3), 0 other */
@@ -197,7 +195,7 @@ export type EffectVisualKind =
   | 'POOL_TICK'
   /** 매화검법: plum petals bursting (radius); x2 = 1 for the ★3 blossoming tree */
   | 'PLUM'
-  /** 태극혜검진 ★3: an enemy shot swallowed by the qi wall */
+  /** an enemy shot destroyed: x2 = 0 태극혜검진 ★3 qi wall, 1 금의포박쇄 chain */
   | 'DEFLECT';
 
 export interface EffectVisualEvent {
@@ -236,6 +234,8 @@ const SWORD_TURN = 11;
 const SWORD_ACCEL = 7;
 /** 천잠빙화검: shortest gap (s) between two swings' ice-flower rings. */
 const BLOSSOM_GAP = 0.12;
+/** 금의포박쇄: knockback speed (px/s, decays at knockbackDecay) of a chain blow — about a 60 px bat outward. */
+const WHIRL_KNOCK = 790;
 const ORBIT_SQUASH = 0.55;
 /** 만천화우 thrown needle: safety cap on its flight (s) if the target keeps fleeing. */
 const THROWN_NEEDLE_MAX_LIFE = 3;
@@ -291,6 +291,14 @@ export class WeaponSystem {
   /** Counter for 독화태극진 periodic pool drop under the hero. */
   private auraFusionTick = 0;
   private orbitPhase = 0;
+  /** 금의포박쇄 whirl: seconds left, next damage tick, the cast's numbers and the 자전철쇄검 sword gap. */
+  private whirlT = 0;
+  private whirlTick = 0;
+  private whirlSwordGap = 0;
+  private whirlDef: AuxiliarySkillDef | null = null;
+  private whirlStar: 1 | 2 | 3 = 1;
+  private whirlDamage = 0;
+  private whirlRange = 0;
   /** 천잠빙화검 stance: seconds left, the cast's numbers, a short gap between rings and the ring's turning phase. */
   private blossomT = 0;
   private blossomGap = 0;
@@ -473,6 +481,9 @@ export class WeaponSystem {
     this.blossomT = 0;
     this.blossomGap = 0;
     this.blossomDef = null;
+    this.whirlT = 0;
+    this.whirlDef = null;
+    this.whirlSwordGap = 0;
     this.mouseWasDown = false;
   }
 
@@ -733,6 +744,9 @@ export class WeaponSystem {
       }
     }
 
+    // 2.6 금의포박쇄 chain whirl
+    if (this.whirlDef) this.stepChainWhirl(dt);
+
     // 2.7 혈천파쇄권 burning pools (장판)
     for (let i = 0; i < MAX_POOLS; i++) {
       const z = this.pools[i];
@@ -946,8 +960,8 @@ export class WeaponSystem {
       case 'ORBIT_SWORDS':
         this.castOrbit(def, star, damage, range);
         return;
-      case 'CHAIN_PULL':
-        this.castChainPull(def, star, damage, range);
+      case 'CHAIN_WHIRL':
+        this.castChainWhirl(def, star, damage, range);
         return;
       case 'RAPID_VOLLEY':
         this.castRapidVolley(def, star, damage, range);
@@ -961,53 +975,95 @@ export class WeaponSystem {
     }
   }
 
-  /** 금의위 철쇄: violet chain(s) snare, chill & pull surrounding enemies inward. */
-  private castChainPull(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
-    const player = this.player;
-    const s3 = star === 3;
-    const targets = s3 ? (def.evo?.count3 ?? 3) : star === 2 ? 2 : 1;
-    const found = this.pickNearest(player.x, player.y, range, targets, false, 0);
-    if (found === 0) return;
-    const rootDur = s3 ? (def.evo?.root3 ?? 1.8) : 1.2;
-    this.emitCast(def, star, this.angleTo(this.pickIdx[0]), 22);
-    const inkDef = AUX_SKILL_BY_ID.ink_shadow;
+  /** 금의포박쇄: starts (or refreshes) the chain whirl; stepChainWhirl does the work each frame. */
+  private castChainWhirl(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    const evo = def.evo;
+    this.whirlDef = def;
+    this.whirlStar = star;
+    this.whirlDamage = damage;
+    this.whirlRange = range;
+    this.whirlT = evo?.whirlTime ?? 3.2;
+    this.whirlTick = 0;
+    const strands = star === 3 ? (evo?.count3 ?? 3) : def.count;
+    // radius = reach; angle carries the strand count for the renderer
+    const cast = this.castEvent;
+    cast.fx = def.fx;
+    cast.x = this.player.x;
+    cast.y = this.player.y;
+    cast.star = star;
+    cast.color = def.color;
+    cast.accentColor = def.accentColor;
+    cast.angle = strands;
+    cast.radius = range;
+    cast.isBurst = true;
+    cast.duration = this.whirlT;
+    cast.isEcho = false;
+    this.onSkillCast(cast);
+  }
 
-    for (let i = 0; i < found; i++) {
-      const target = this.enemyAI.pool[this.pickIdx[i]];
-      if (!target.active) continue;
-      const tx = target.x;
-      const ty = target.y;
-      this.emitEffect('CHAIN', player.x, player.y - 18, tx, ty, 0);
-      const hitAngle = Math.atan2(ty - player.y, tx - player.x);
-      this.damageEnemy(target, damage, 'CHILL', hitAngle, false, false, 0, 0.15);
-      if (target.active) {
-        const holdFor = WeaponSystem.ccFor(target, rootDur);
-        target.rootTimer = Math.max(target.rootTimer, holdFor);
-        this.emitEffect('SHACKLE', tx, ty, holdFor, 0, target.def.radius);
+  /**
+   * 금의포박쇄 whirl: every frame it swats enemy shots inside the chains' reach; every tickInterval it bats the
+   * enemies inside it outward (damage, knockback slide, a short hold so 뇌쇄참수진 can fire), ★3 adding a
+   * burn hit. 자전철쇄검 throws two ink swords at a struck enemy at most every 0.9 s.
+   */
+  private stepChainWhirl(dt: number): void {
+    const def = this.whirlDef;
+    if (!def) return;
+    this.whirlT -= dt;
+    if (this.whirlSwordGap > 0) this.whirlSwordGap -= dt;
+    if (this.whirlT <= 0) {
+      this.whirlDef = null;
+      return;
+    }
+    const player = this.player;
+    const cx = player.x;
+    const cy = player.y;
+    const R = this.whirlRange;
+    // the chains swat enemy shots that reach them
+    const shots = this.enemyAI.enemyProjectiles;
+    const r2 = (R + 6) * (R + 6);
+    for (let i = 0; i < shots.length; i++) {
+      const sp = shots[i];
+      if (!sp.active) continue;
+      const dx = sp.x - cx;
+      const dy = sp.y - cy;
+      if (dx * dx + dy * dy <= r2) {
+        sp.active = false;
+        this.emitEffect('DEFLECT', sp.x, sp.y, 1, 0, 22);
       }
-      // Pull surrounding enemies within 115px gently toward the snared target
-      const pullR = s3 ? 145 : 115;
-      const buf = this.acquireScratchB();
-      const nCount = buf ? this.query(tx, ty, pullR, buf) : 0;
-      for (let k = 0; k < nCount; k++) {
-        const nb = this.enemyAI.pool[buf![k]];
-        if (!nb.active || nb === target || nb.def.isBoss) continue;
-        const dx = tx - nb.x;
-        const dy = ty - nb.y;
-        const d = Math.hypot(dx, dy) || 1;
-        if (d > pullR) continue;
-        nb.knockVx = (dx / d) * 260;
-        nb.knockVy = (dy / d) * 260;
-        nb.statusEffect = 'CHILL';
-        nb.statusTimer = Math.max(nb.statusTimer, COMBAT_RULES.statusDuration * 0.75);
-      }
-      if (buf) this.scratchBDepth--;
-      // 문파 융합 — 자전철쇄검: 속박할 때마다 먹물 비검 2자루 즉시 협공 사출
-      if ((this.fusionMask & FUSION_BITS.chain_swords) && inkDef) {
-        const swordDmg = Math.round(damage * 0.8);
-        this.fireProjectile(inkDef, star, hitAngle - 0.18, swordDmg, 420, 12, 3);
-        this.fireProjectile(inkDef, star, hitAngle + 0.18, swordDmg, 420, 12, 3);
-      }
+    }
+    this.whirlTick -= dt;
+    if (this.whirlTick > 0) return;
+    const evo = def.evo;
+    this.whirlTick += evo?.tickInterval ?? 0.25;
+    const s3 = this.whirlStar === 3;
+    const hold = s3 ? (evo?.root3 ?? 0.75) : (evo?.root ?? 0.45);
+    const burn = s3 ? Math.max(1, Math.round(this.whirlDamage * (evo?.burn3 ?? 0.45))) : 0;
+    const count = this.query(cx, cy, R + 40, this.scratchA);
+    let swordTarget = -1;
+    for (let i = 0; i < count; i++) {
+      const idx = this.scratchA[i];
+      const enemy = this.enemyAI.pool[idx];
+      if (!enemy.active) continue;
+      if (!Collision.checkCircleCircle(cx, cy, R, enemy.x, enemy.y, enemy.def.radius)) continue;
+      const a = Math.atan2(enemy.y - cy, enemy.x - cx);
+      this.hitFx = 'IMPERIAL_CHAIN';
+      if (burn > 0) this.damageEnemy(enemy, burn, 'BURN', a, false, false, 0);
+      if (enemy.active) this.damageEnemy(enemy, this.whirlDamage, def.element, a, false, false, WHIRL_KNOCK, 0.12);
+      this.hitFx = null;
+      if (!enemy.active) continue;
+      const holdFor = WeaponSystem.ccFor(enemy, hold);
+      enemy.rootTimer = Math.max(enemy.rootTimer, holdFor);
+      if (swordTarget < 0) swordTarget = idx;
+    }
+    // 문파 융합 — 자전철쇄검: 철쇄가 후려친 적에게 먹물 비검 2자루 즉시 협공 사출
+    const inkDef = AUX_SKILL_BY_ID.ink_shadow;
+    if (swordTarget >= 0 && this.whirlSwordGap <= 0 && (this.fusionMask & FUSION_BITS.chain_swords) && inkDef) {
+      this.whirlSwordGap = 0.9;
+      const a = this.angleTo(swordTarget);
+      const swordDmg = Math.round(this.whirlDamage * 2.2);
+      this.fireProjectile(inkDef, this.whirlStar, a - 0.18, swordDmg, 420, 12, 3);
+      this.fireProjectile(inkDef, this.whirlStar, a + 0.18, swordDmg, 420, 12, 3);
     }
   }
 

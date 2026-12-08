@@ -400,18 +400,22 @@ const simStep = (dt: number) => {
     cast();
     repeat = { every: 0.095, next: 0.095, cast };
   },
-  /** 금의위 철쇄 (CHAIN_PULL): violet chains to the nearest 1/2/3 foes, held by shadow hands */
+  /** 금의포박쇄 (CHAIN_WHIRL): steel chains whirl round the hero, batting the foes in reach every tick (★3 red-hot) */
   chain(star: 1 | 2 | 3) {
     const def = skill('imperial_chain');
-    const n = star === 3 ? 3 : star;
-    const order = foes.map((_, i) => i).sort((a, b) => Math.hypot(foes[a].x - heroX, foes[a].y - heroY) - Math.hypot(foes[b].x - heroX, foes[b].y - heroY));
-    fx.spawnCast(def.fx, heroX, heroY, Math.atan2(foes[order[0]].y - heroY, foes[order[0]].x - heroX), 22, star, def.color, def.accentColor);
-    for (let i = 0; i < n; i++) {
-      const f = foes[order[i]];
-      fx.spawnEffect('CHAIN', heroX, heroY - 18, f.x, f.y, 0);
-      fx.spawnHit(f.x, f.y, Math.atan2(f.y - heroY, f.x - heroX), 'CHILL', false);
-      fx.spawnEffect('SHACKLE', f.x, f.y, star === 3 ? 1.8 : 1.2, 0, 16);
-    }
+    const evo = def.evo!;
+    const strands = star === 3 ? evo.count3! : def.count;
+    const R = def.range * starRange(star);
+    fx.spawnCast(def.fx, heroX, heroY, strands, R, star, def.color, def.accentColor, evo.whirlTime!);
+    let left = Math.round(evo.whirlTime! / evo.tickInterval!);
+    const tick = () => {
+      for (const f of foes) {
+        if (Math.hypot(f.x - heroX, f.y - heroY) > R + 16) continue;
+        fx.spawnHit(f.x, f.y, Math.atan2(f.y - heroY, f.x - heroX), 'CHILL', false, 'IMPERIAL_CHAIN');
+      }
+      if (--left <= 0) repeat = null;
+    };
+    repeat = { every: evo.tickInterval!, next: 0.05, cast: tick };
   },
   /** 어림군 연노 (RAPID_VOLLEY): a burst of piercing bolts along the facing; ★3 the last bolt bursts */
   crossbow(star: 1 | 2 | 3) {
@@ -497,15 +501,9 @@ const simStep = (dt: number) => {
       stunTimer: i === 2 ? 3 : 0, def: { id: 'ENM_THUG' as const, radius: 16 },
     }));
   },
-  /** pixelfx pieces added for 금의위 철쇄 · 혈마강시진 · 천잠빙화검 ★3 · 패링 성공, all at once */
+  /** pixelfx pieces added for 혈마강시진 · 천잠빙화검 ★3 · 패링 성공, all at once */
   newfx() {
     repeat = null;
-    const chain = skill('imperial_chain');
-    fx.spawnCast('IMPERIAL_CHAIN', heroX, heroY, Math.atan2(foes[0].y - heroY, foes[0].x - heroX), 22, 3, chain.color, chain.accentColor);
-    for (const f of foes.slice(0, 3)) {
-      fx.spawnEffect('CHAIN', heroX, heroY - 18, f.x, f.y, 0);
-      fx.spawnEffect('SHACKLE', f.x, f.y, 1.8, 0, 16);
-    }
     const seal = skill('blood_corpse_nova');
     fx.spawnCast('BLOOD_SEAL', foes[4].x, foes[4].y, 0, 155, 2, seal.color, seal.accentColor);
     fx.spawnEffect('ORB_BLAST', foes[3].x, foes[3].y - 40, 2, 0, 115);
