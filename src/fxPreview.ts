@@ -51,7 +51,7 @@ const skill = (id: string): AuxiliarySkillDef => AUXILIARY_SKILLS.find((d) => d.
 const starRange = (star: number) => (star === 3 ? 1.38 : star === 2 ? 1.15 : 1);
 
 // minimal projectile sim: straight flight, pierce everything, a hit visual per foe passed
-type Proj = ProjectileRenderView & { life: number; hit: Set<number>; element: ElementType; home?: number; freeze?: boolean; orbitA?: number; orbitR?: number; speed?: number; pierce?: number; pool?: number; blast?: number };
+type Proj = ProjectileRenderView & { life: number; hit: Set<number>; element: ElementType; home?: number; homeX?: number; homeY?: number; freeze?: boolean; orbitA?: number; orbitR?: number; steerIdx?: number; steerT?: number; speed?: number; pierce?: number; pool?: number; blast?: number };
 const pools: { x: number; y: number; r: number; life: number; tick: number }[] = [];
 const projs: Proj[] = [];
 const none: never[] = [];
@@ -108,22 +108,41 @@ const simStep = (dt: number) => {
       // 어검술: circle the hero, then launch at the nearest foe (mirrors WeaponSystem's orbit + launchOrbitSword)
       p.orbitT -= dt;
       p.age += dt;
-      p.orbitA! += 7 * dt;
+      p.orbitA! += 5.2 * dt;
       p.x = heroX + Math.cos(p.orbitA!) * p.orbitR!;
       p.y = heroY - 18 + Math.sin(p.orbitA!) * p.orbitR! * 0.55;
       p.vx = -Math.sin(p.orbitA!);
       p.vy = Math.cos(p.orbitA!) * 0.55;
       if (p.orbitT <= 0) {
-        let best = Infinity, ang = p.orbitA!;
-        for (const f of foes) { const d = Math.hypot(f.x - p.x, f.y - p.y); if (d < best) { best = d; ang = Math.atan2(f.y - p.y, f.x - p.x); } }
-        p.vx = Math.cos(ang) * p.speed!;
-        p.vy = Math.sin(ang) * p.speed!;
+        // leave along the tangent at orbit speed, then bend toward the nearest foe (WeaponSystem.steerSword)
+        let best = Infinity, tgt = -1;
+        foes.forEach((f, i) => { const d = Math.hypot(f.x - p.x, f.y - p.y); if (d < best) { best = d; tgt = i; } });
+        const tl = Math.hypot(p.vx, p.vy) || 1;
+        p.vx = (p.vx / tl) * 5.2 * p.orbitR!;
+        p.vy = (p.vy / tl) * 5.2 * p.orbitR!;
+        p.steerIdx = tgt;
+        p.steerT = 0.42;
       }
       continue;
     }
+    if (p.steerT !== undefined && p.steerT > 0) {
+      p.steerT -= dt;
+      const f = p.steerIdx! >= 0 ? foes[p.steerIdx!] : undefined;
+      const cur = Math.atan2(p.vy, p.vx);
+      const want = f ? Math.atan2(f.y - p.y, f.x - p.x) : cur;
+      let diff = want - cur;
+      if (diff > Math.PI) diff -= Math.PI * 2;
+      else if (diff < -Math.PI) diff += Math.PI * 2;
+      const a = cur + Math.max(-11 * dt, Math.min(11 * dt, diff));
+      let sp = Math.hypot(p.vx, p.vy);
+      sp += (p.speed! - sp) * Math.min(1, 7 * dt);
+      if (p.steerT <= 0) sp = p.speed!;
+      p.vx = Math.cos(a) * sp;
+      p.vy = Math.sin(a) * sp;
+    }
     if (p.home !== undefined) {
-      // 만천화우 thrown needle: steer at its foe and land on it (mirrors WeaponSystem.stepThrownNeedle)
-      const f = foes[p.home];
+      // 만천화우 thrown needle: steer at its foe (or its spot on the floor) and land (WeaponSystem.stepThrownNeedle)
+      const f = p.home >= 0 ? foes[p.home] : { x: p.homeX!, y: p.homeY! };
       const sp = Math.hypot(p.vx, p.vy);
       p.age += dt;
       const d = Math.hypot(f.x - p.x, f.y - p.y);
@@ -136,8 +155,11 @@ const simStep = (dt: number) => {
         p.arcU = flown / (flown + d - sp * dt);
       } else {
         p.active = false;
-        fx.spawnHit(f.x, f.y, Math.atan2(p.vy, p.vx), p.element, false, p.fx);
-        fx.spawnEffect('VENOM', f.x, f.y, p.freeze ? 1 : 0, 0, 16);
+        const struck = p.home >= 0 ? f : foes.find((e) => Math.hypot(e.x - f.x, e.y - f.y) <= 22 + 16);
+        if (struck) {
+          fx.spawnHit(struck.x, struck.y, Math.atan2(p.vy, p.vx), p.element, false, p.fx);
+          fx.spawnEffect('VENOM', struck.x, struck.y, p.freeze ? 1 : 0, 0, 16);
+        } else fx.spawnEffect('VENOM', f.x, f.y, 0, 0, 12);
       }
       continue;
     }
@@ -188,18 +210,28 @@ const simStep = (dt: number) => {
   /** 만천화우 (DISTINCT_VOLLEY): needles thrown up and poured onto distinct foes (nearest first); ★3 six that paralyse */
   volley(star: 1 | 2 | 3) {
     const def = skill('ice_needle');
-    const n = star === 3 ? 6 : def.count + (star === 2 ? 1 : 0);
+    const n = star === 3 ? def.evo!.count3! : def.count + (star === 2 ? 1 : 0);
     const order = foes.map((_, i) => i).sort((a, b) => Math.hypot(foes[a].x - heroX, foes[a].y - heroY) - Math.hypot(foes[b].x - heroX, foes[b].y - heroY));
-    const ang = (i: number) => Math.atan2(foes[i].y - heroY, foes[i].x - heroX);
-    fx.spawnCast(def.fx, heroX, heroY, ang(order[0]), star === 3 ? 13 : 10, star, def.color, def.accentColor);
+    const first = foes[order[0]];
+    fx.spawnCast(def.fx, heroX, heroY, Math.atan2(first.y - heroY, first.x - heroX), star === 3 ? 13 : 10, star, def.color, def.accentColor);
+    // the first needle drops onto the nearest foe, the rest rain down on the floor round it (WeaponSystem.castVolley)
+    const spread = star === 3 ? 110 : 85;
     for (let c = 0; c < n; c++) {
-      const home = order[c % order.length];
-      const a = ang(home);
+      let hx = first.x;
+      let hy = first.y;
+      if (c > 0) {
+        const a = Math.random() * Math.PI * 2;
+        const r = spread * Math.sqrt(0.08 + 0.92 * Math.random());
+        hx += Math.cos(a) * r;
+        hy += Math.sin(a) * r * 0.75;
+      }
+      const a = Math.atan2(hy - heroY, hx - heroX);
+      const sp = def.projectileSpeed * (1 - c * 0.035);
       projs.push({
-        active: true, x: heroX, y: heroY, vx: Math.cos(a) * def.projectileSpeed, vy: Math.sin(a) * def.projectileSpeed,
+        active: true, x: heroX, y: heroY, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
         radius: star === 3 ? 13 : 10, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
         seed: Math.random(), life: 3, hit: new Set<number>(), element: def.element,
-        home, freeze: star === 3, arcD0: Math.hypot(foes[home].x - heroX, foes[home].y - heroY), arcU: 0, orbitT: 0,
+        home: c === 0 ? order[0] : -1, homeX: hx, homeY: hy, freeze: star === 3, arcD0: Math.hypot(hx - heroX, hy - heroY), arcU: 0, orbitT: 0,
       });
     }
   },

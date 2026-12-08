@@ -115,6 +115,9 @@ export interface ProjectileInstance {
   /** distance to the target when thrown (sets the arc's height) and flight progress 0..1 (MartialArtFX) */
   arcD0: number;
   arcU: number;
+  /** 어검술: after launch the sword keeps its orbit momentum and bends toward steerIdx for steerT seconds. */
+  steerIdx: number;
+  steerT: number;
 }
 
 /** 혈천파쇄권 lingering burning ground (장판). */
@@ -226,10 +229,22 @@ interface PendingCast {
 
 const MAX_POOLS = 12;
 /** 어검술 orbit spin (rad/s) and its vertical squash on the 2.5D floor. */
-const ORBIT_SPIN = 7;
+const ORBIT_SPIN = 5.2;
+/** 어검술 launch: seconds the sword bends from its orbit tangent toward its target, turn rate (rad/s), speed-up rate. */
+const SWORD_STEER_T = 0.42;
+const SWORD_TURN = 11;
+const SWORD_ACCEL = 7;
 const ORBIT_SQUASH = 0.55;
 /** 만천화우 thrown needle: safety cap on its flight (s) if the target keeps fleeing. */
 const THROWN_NEEDLE_MAX_LIFE = 3;
+/** 만천화우: homeIdx of a needle thrown at a spot on the floor (not at an enemy) */
+const NEEDLE_GROUND = 1 << 20;
+/** 만천화우: most needles in one cast, how far round the first needle the rest rain down (★1-2, ★3), and how
+ * close to a landing needle an enemy must stand (on top of its body radius) to be struck */
+const MAX_NEEDLES = 12;
+const NEEDLE_SPREAD = 85;
+const NEEDLE_SPREAD3 = 110;
+const NEEDLE_LAND_R = 22;
 /** chainFrom looks: 구천뇌격 / thunder projectiles (violet) or 백보신권·뇌전 (blue, opening with the punch) */
 const CHAIN_LOOK_SKY = 0;
 const CHAIN_LOOK_FIST = 1;
@@ -393,6 +408,8 @@ export class WeaponSystem {
         homeY: 0,
         arcD0: 0,
         arcU: 0,
+        steerIdx: -1,
+        steerT: 0,
       });
     }
     for (let i = 0; i < MAX_PENDING; i++) {
@@ -766,6 +783,7 @@ export class WeaponSystem {
           this.stepThrownNeedle(p, dt);
           continue;
         }
+        if (p.steerT > 0) this.steerSword(p, dt);
 
         p.age += dt;
         p.x += p.vx * dt;
@@ -1272,28 +1290,42 @@ export class WeaponSystem {
     const player = this.player;
     const evo = def.evo;
     const s3 = star === 3;
-    const n = Math.min(MAX_CHAIN, s3 ? (evo?.count3 ?? 6) : def.count + (star === 2 ? 1 : 0));
-    const found = this.pickNearest(player.x, player.y, range, n, false, 0);
+    const n = Math.min(MAX_NEEDLES, s3 ? (evo?.count3 ?? 10) : def.count + (star === 2 ? 1 : 0));
+    const found = this.pickNearest(player.x, player.y, range, 1, false, 0);
     const radius = s3 ? (evo?.radius3 ?? 13) : 10;
     const pierce = s3 ? 2 : 1;
     this.emitCast(def, star, found > 0 ? this.angleTo(this.pickIdx[0]) : player.facingAngle, radius);
-    for (let c = 0; c < n; c++) {
-      if (found === 0) {
-        // nobody in range: a straight fan ahead
-        this.fireProjectile(def, star, player.facingAngle + (c - (n - 1) * 0.5) * 0.2, damage, range * 1.15, radius, pierce);
-        continue;
-      }
-      // 만천화우: each needle is thrown up and drops onto its own target (extra needles double up)
-      const idx = this.pickIdx[c % found];
+    if (found === 0) {
+      // nobody in range: a straight fan ahead
+      for (let c = 0; c < n; c++) this.fireProjectile(def, star, player.facingAngle + (c - (n - 1) * 0.5) * 0.16, damage, range * 1.15, radius, pierce);
+    } else {
+      // 만천화우: the first needle drops onto the nearest enemy; the rest rain down on the floor round it
+      // (a patch of poison rain, not a homing volley — they strike whoever stands where they land)
+      const idx = this.pickIdx[0];
       const target = this.enemyAI.pool[idx];
-      const p = this.fireProjectile(def, star, this.angleTo(idx), damage, range * 1.15, radius, pierce);
-      if (!p) break;
-      p.homeIdx = idx;
-      p.homeX = target.x;
-      p.homeY = target.y;
-      p.arcD0 = Math.max(1, Math.hypot(target.x - player.x, target.y - player.y));
-      // fly until it lands, however the target runs (a safety cap only)
-      p.life = THROWN_NEEDLE_MAX_LIFE;
+      const cx = target.x;
+      const cy = target.y;
+      const spread = s3 ? NEEDLE_SPREAD3 : NEEDLE_SPREAD;
+      for (let c = 0; c < n; c++) {
+        let hx = cx;
+        let hy = cy;
+        if (c > 0) {
+          const a = Math.random() * Math.PI * 2;
+          const r = spread * Math.sqrt(0.08 + 0.92 * Math.random());
+          hx = cx + Math.cos(a) * r;
+          hy = cy + Math.sin(a) * r * 0.75;
+        }
+        const p = this.fireProjectile(def, star, Math.atan2(hy - player.y, hx - player.x), damage, range * 1.15, radius, pierce);
+        if (!p) break;
+        p.homeIdx = c === 0 ? idx : NEEDLE_GROUND;
+        p.homeX = hx;
+        p.homeY = hy;
+        // each needle is thrown a touch slower than the last, so they patter down one after another
+        p.speed *= 1 - c * 0.035;
+        p.arcD0 = Math.max(1, Math.hypot(hx - player.x, hy - player.y));
+        // fly until it lands, however the target runs (a safety cap only)
+        p.life = THROWN_NEEDLE_MAX_LIFE;
+      }
     }
     // 문파 융합 — 풍독선풍: 태극 기류가 독침을 재가속해 사방 360° 관통 독풍침 6발 추가 방사
     if (this.fusionMask & FUSION_BITS.gale_venom) {
@@ -1312,8 +1344,9 @@ export class WeaponSystem {
    * paralysis, and a burst of venom. The arc itself is only drawn (MartialArtFX); on the ground it runs straight.
    */
   private stepThrownNeedle(p: ProjectileInstance, dt: number): void {
-    const target = this.enemyAI.pool[p.homeIdx];
-    if (target.active) {
+    const ground = p.homeIdx === NEEDLE_GROUND;
+    let target = this.enemyAI.pool[ground ? 0 : p.homeIdx];
+    if (!ground && target.active) {
       p.homeX = target.x;
       p.homeY = target.y;
     }
@@ -1334,6 +1367,32 @@ export class WeaponSystem {
     p.x = p.homeX;
     p.y = p.homeY;
     p.arcU = 1;
+    if (ground) {
+      // a needle that fell on the floor strikes the enemy nearest where it landed, if any stands there
+      let best = -1;
+      let bestD = Infinity;
+      const count = this.grid.queryRadius(p.x, p.y, NEEDLE_LAND_R + 40);
+      for (let i = 0; i < count; i++) {
+        const idx = this.grid.queryResult[i];
+        const e = this.enemyAI.pool[idx];
+        if (!e.active) continue;
+        const dx = e.x - p.x;
+        const dy = e.y - p.y;
+        const dd = dx * dx + dy * dy;
+        const reach = NEEDLE_LAND_R + e.def.radius;
+        if (dd <= reach * reach && dd < bestD) {
+          bestD = dd;
+          best = idx;
+        }
+      }
+      if (best < 0) {
+        this.emitEffect('VENOM', p.x, p.y, 0, 0, 12);
+        p.homeIdx = -1;
+        this.endProjectile(p);
+        return;
+      }
+      target = this.enemyAI.pool[best];
+    }
     let paralysed = false;
     if (target.active) {
       const isCrit = Math.random() < this.stats.critChance + ((this.stats.bloodBondTier ?? 0) >= 2 ? 0.1 : 0);
@@ -1423,7 +1482,7 @@ export class WeaponSystem {
     const pierce = s3 ? (evo?.pierce3 ?? PIERCE_ALL) : (evo?.basePierce ?? 2) + (star === 2 ? 1 : 0);
     const radius = s3 ? 14 : 11;
     const orbitR = (evo?.orbitRadius ?? 54) * (s3 ? 1.25 : 1);
-    const orbitT = evo?.orbitTime ?? 0.9;
+    const orbitT = evo?.orbitTime ?? 1.25;
     this.orbitPhase += 1.3;
     this.emitCast(def, star, this.player.facingAngle, radius);
     for (let k = 0; k < n; k++) {
@@ -1437,10 +1496,14 @@ export class WeaponSystem {
     }
   }
 
-  /** An orbiting sword leaves the circle toward the enemy nearest to it (else straight outward). */
+  /**
+   * An orbiting sword leaves the circle along its orbit tangent (keeping the spin's momentum) and bends toward
+   * the enemy nearest to it over SWORD_STEER_T (steerSword); with none in reach it curls straight outward.
+   */
   private launchOrbitSword(p: ProjectileInstance): void {
     p.orbitT = 0;
     let angle = p.orbitA;
+    let target = -1;
     let best = (p.life * p.speed) * (p.life * p.speed);
     const pool = this.enemyAI.pool;
     for (let i = 0; i < this.enemyAI.maxEnemies; i++) {
@@ -1452,10 +1515,18 @@ export class WeaponSystem {
       if (d2 < best) {
         best = d2;
         angle = Math.atan2(dy, dx);
+        target = i;
       }
     }
-    p.vx = Math.cos(angle) * p.speed;
-    p.vy = Math.sin(angle) * p.speed;
+    // leave along the tangent at the orbit's own speed, then speed up while turning
+    const tl = Math.hypot(p.vx, p.vy) || 1;
+    const v0 = ORBIT_SPIN * p.orbitR;
+    p.vx = (p.vx / tl) * v0;
+    p.vy = (p.vy / tl) * v0;
+    p.steerIdx = target;
+    p.orbitA = angle; // after launch: the heading to hold if the target dies mid-turn
+    p.steerT = SWORD_STEER_T;
+    p.life += SWORD_STEER_T * 0.5;
     // 문파 융합 — 천독검우: 비검 발사 시 좌우로 맹독침 2발을 흩뿌림
     if (this.fusionMask & FUSION_BITS.venom_swords) {
       const needleDef = AUX_SKILL_BY_ID.ice_needle;
@@ -1469,6 +1540,32 @@ export class WeaponSystem {
         }
       }
     }
+  }
+
+  /** 어검술 launch turn: rotate the velocity toward the target at SWORD_TURN rad/s and ease up to full speed. */
+  private steerSword(p: ProjectileInstance, dt: number): void {
+    p.steerT -= dt;
+    let want = p.orbitA;
+    if (p.steerIdx >= 0) {
+      const e = this.enemyAI.pool[p.steerIdx];
+      if (e.active) want = Math.atan2(e.y - p.y, e.x - p.x);
+      else p.steerIdx = -1;
+    }
+    p.orbitA = want;
+    const cur = Math.atan2(p.vy, p.vx);
+    let diff = want - cur;
+    if (diff > Math.PI) diff -= Math.PI * 2;
+    else if (diff < -Math.PI) diff += Math.PI * 2;
+    const step = SWORD_TURN * dt;
+    const a = cur + (diff > step ? step : diff < -step ? -step : diff);
+    let sp = Math.hypot(p.vx, p.vy);
+    sp += (p.speed - sp) * Math.min(1, SWORD_ACCEL * dt);
+    if (p.steerT <= 0) {
+      p.steerT = 0;
+      sp = p.speed;
+    }
+    p.vx = Math.cos(a) * sp;
+    p.vy = Math.sin(a) * sp;
   }
 
   private angleTo(idx: number): number {
@@ -1687,6 +1784,8 @@ export class WeaponSystem {
       p.homeIdx = -1;
       p.arcD0 = 0;
       p.arcU = 0;
+      p.steerIdx = -1;
+      p.steerT = 0;
       return p;
     }
     return null;
