@@ -29,3 +29,8 @@ export * as graspingHands from "./fx/shadow/grasping-hands.js";
 export * as hexSigil from "./fx/shadow/hex-sigil.js";
 export * as snowflakeBurst from "./fx/ice/snowflake-burst.js";
 export * as parry from "./fx/impacts/parry.js";
+export * as doubleSlash from "./fx/melee/double-slash.js";
+export * as heavyCleave from "./fx/melee/heavy-cleave.js";
+export * as hammerSmash from "./fx/melee/hammer-smash.js";
+export * as groundSlam from "./fx/impacts/ground-slam.js";
+export * as shieldBlock from "./fx/impacts/shield-block.js";

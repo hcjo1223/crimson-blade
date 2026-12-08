@@ -8,8 +8,8 @@ const scenes = {};
 for (const w of ['saber', 'fist', 'spear']) {
   scenes[`primary_${w}`] = [['call', '__fx.reset()'], ...[0, 1, 2].flatMap((s) => [['call', `__fx.primary('${w}', ${s})`], ['step', 0.08], ['shot'], ['step', 0.35]])];
   scenes[`parry_${w}`] = T(`__fx.parry('${w}')`, [0.04, 0.14, 0.32]);
-  scenes[`armorbreak_${w}`] = T(`__fx.armorBreak('${w}')`, [0.05, 0.15, 0.3]);
-  scenes[`overdrive_${w}`] = T(`__fx.overdrive('${w}')`, [0.12, 0.6, 1.6]);
+  scenes[`armorbreak_${w}`] = T(`__fx.armorBreak('${w}')`, [0.06, 0.2, 0.4]);
+  scenes[`overdrive_${w}`] = T(`__fx.overdrive('${w}')`, [0.1, 0.35, 1.2]);
 }
 const aux = {
   plum: [0.1, 0.4, 0.9], taiji: [0.2, 0.6, 1.2], swords: [0.3, 1.0, 1.5], fist: [0.05, 0.15, 0.35], palm: [0.2, 0.6, 1.4],

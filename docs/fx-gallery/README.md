@@ -12,11 +12,11 @@
 
 | 계층 | 파일 | 그리는 방식 | 주요 용도 |
 |---|---|---|---|
-| pixelfx 아틀라스 | `src/effects/PixelFxBank.ts` | MIT 라이브러리 pixelfx(`src/vendor/pixelfx`)를 시작 시 한 번 시뮬레이션해 캔버스 아틀라스로 굽습니다. 이후에는 풀링된 스프라이트로 프레임만 넘깁니다. | 주무기 베기 호, 피격 스파크, 시너지 폭발, 구천뇌격, 철쇄·혈인·눈꽃·패링 |
+| pixelfx 아틀라스 | `src/effects/PixelFxBank.ts` | MIT 라이브러리 pixelfx(`src/vendor/pixelfx`)를 시작 시 한 번 시뮬레이션해 캔버스 아틀라스로 굽습니다. 이후에는 풀링된 스프라이트로 프레임만 넘깁니다. | 주무기 베기 호, 무기별 패링·파갑 일섬·심법 개방, 피격 스파크, 시너지 폭발, 구천뇌격, 철쇄·혈인·눈꽃 |
 | 수묵 버스트·파티클 | `src/effects/MartialArtFX.ts` | `Graphics`로 직접 그리는 버스트 슬롯(`B_*`)과 6종 파티클 텍스처(`TEX_GLOW/SHARD/SNOW/INK/PETAL/BLOSSOM`) 풀 | 보조 무공 13종 시전·투사체·장판, 상태이상 |
 | 화염독장 픽셀 베이커 | `src/effects/PalmFxPainter.ts` | 자체 픽셀아트 아틀라스 | 날아가는 장풍, 장인(掌印) 장판, 착탄 |
-| 수묵 붓 텍스처 | `src/effects/OverdriveFX.ts` | 캔버스로 구운 갈필 텍스처 7종(도 베기·X자, 권 장풍·파열, 창 찌르기·회전, 먹 연기) | 패링, 파갑 일섬, 심법 개방 |
-| 검기 궤적 | `src/effects/SwordTrail.ts` | `Graphics` 부채꼴 붓선 | 파갑 일섬의 먹+주홍 이중 베기 |
+| 심법 개방 먹 기류 | `src/effects/OverdriveFX.ts` | 캔버스로 구운 먹 연기 텍스처 1종 + 16칸 스프라이트 풀 | 심법 개방 5초 동안 주인공 주위 기류 |
+| 검기 궤적 | `src/effects/SwordTrail.ts` | `Graphics` 부채꼴 붓선 | 보스 진법 고리, pixelfx가 없는 베기의 대체 궤적 |
 | 먹물 파편 | `src/effects/InkParticlePool.ts` | 풀링 먹방울 + 바닥 얼룩 | 피격 혈흔, 패링·시너지 먹 비산 |
 
 - 모든 텍스처는 코드로 생성합니다. 이미지 파일은 쓰지 않습니다.
@@ -68,28 +68,33 @@
 
 ## 2. 패링 · 파갑 일섬 · 심법 개방
 
+무기마다 패링 · 파갑 일섬 · 심법 개방을 서로 다른 pixelfx 모듈로 굽습니다. 팔레트는 도 주홍 먹(`SABER_INK`), 권 금빛(`FIST_GOLD`), 창 청록(`SPEAR_TEAL`)입니다. 장 시작 시 `MartialArtFX.prepareWeapon()`이 장착한 주무기의 3종만 미리 굽습니다.
+
+| | 도 | 권 | 창 |
+|---|---|---|---|
+| 패링 | `melee/double-slash` X자 이중 베기 | `impacts/shield-block` 금강 방벽 | `melee/spin-slash` 360° 회전 |
+| 파갑 일섬 | `melee/heavy-cleave` 내려찍기 + 먹 흙먼지 | `melee/hammer-smash` 철퇴 강타 + 금빛 흙먼지 | `melee/thrust` 관통 찌르기 + 창끝 `critHit` |
+| 심법 개방 | `melee/spin-slash` 대형 회전 베기 | `impacts/ground-slam` 지면 충격파 | `lightning/lightning-strike` 낙뢰 |
+
 ### 1박자 · 패링 성공 (컷 시각 0.04 / 0.14 / 0.32초)
 
-`App.handleJustDodge`가 아래를 한꺼번에 재생합니다.
+`App.handleSlashVisual(COUNTER)`와 `App.handleJustDodge`가 아래를 재생합니다.
 
-1. `OverdriveFX.spawnParryCounter`: 무기별 수묵 갈필 패링
-   - 검: X자 발도 + 쌍 베기
-   - 권: 6방향 금강 파열
-   - 창: 360° 회전 + 3창풍
-2. `MartialArtFX.spawnParryClash`: pixelfx `impacts/parry`. 금빛 X자 칼날 충돌, 네 갈래 별빛, 불티가 납니다. 주인공을 따라 움직입니다.
-3. `InkParticlePool`: 금빛 24방울과 주홍 12방울이 사방으로 튑니다(얼룩 없음).
-4. 화면에 안 나오는 것: DOM `破招` 섬광, 역경직 0.075초, 카메라 흔들림, 진동
+1. `MartialArtFX.spawnWeaponParry`: 무기별 패링 pixelfx. 주인공을 따라 움직이고, 왼쪽을 보면 좌우 반전합니다.
+2. `InkParticlePool`: 금빛 24방울과 주홍 12방울이 사방으로 튑니다(얼룩 없음).
+3. 화면에 안 나오는 것: DOM `破招` 섬광, 역경직 0.075초, 카메라 흔들림, 진동
 
 | 도 | 권 | 창 |
 |---|---|---|
 | ![](img/parry_saber.webp) | ![](img/parry_fist.webp) | ![](img/parry_spear.webp) |
 
-### 2박자 · 파갑 일섬 (컷 시각 0.05 / 0.15 / 0.30초)
+### 2박자 · 파갑 일섬 (컷 시각 0.06 / 0.2 / 0.4초)
 
 `App.handleSlashVisual(ARMOR_BREAK)`가 아래를 재생합니다.
 
-- `OverdriveFX.spawnFlurryStrike`: 무기별 마무리 갈필. 사거리 ×1.15
-- `SwordTrail.spawnSlash` 두 겹: 먹 `#1a1817`과 주홍 `#d91c12`. 사거리 ×1.5, 호 ×1.35
+- `MartialArtFX.spawnArmorBreak`: 무기별 마무리 pixelfx
+  - 도·권: 사거리의 45% 지점에 내려찍습니다. 크기는 사거리에 맞춰 늘어납니다.
+  - 창: 바라보는 방향으로 사거리 끝까지 찌르고, 창끝에서 `critHit`이 터집니다.
 - 주홍 먹 비산 16방울
 - 적중한 적마다 `critHit`
 - 첫 발동 시 배너가 뜹니다(DOM, 캡처되지 않음).
@@ -98,14 +103,14 @@
 |---|---|---|
 | ![](img/armorbreak_saber.webp) | ![](img/armorbreak_fist.webp) | ![](img/armorbreak_spear.webp) |
 
-> 창의 파갑 일섬은 사거리가 480px이라 붓선 호가 캡처 영역 밖으로 나갑니다.
+> 창의 파갑 일섬은 사거리가 480px이라 찌르기 끝이 캡처 영역 밖으로 나갑니다.
 
-### 심법 개방 (컷 시각 0.12 / 0.6 / 1.6초)
+### 심법 개방 (컷 시각 0.1 / 0.35 / 1.2초)
 
-- **발동:** `OverdriveFX.spawnActivation`이 무기별 대형 갈필 인장을 그립니다. 붓글씨 인장 `劍域/金剛/雷槍`은 DOM이라 캡처되지 않습니다.
+- **발동:** `MartialArtFX.spawnAwaken`이 무기별 개방 pixelfx를 주인공 위치에 재생합니다. 붓글씨 인장 `劍域/金剛/雷槍`은 DOM이라 캡처되지 않습니다.
 - **5초 동안:**
   - `WeaponSystem`이 0.095초마다 `AURA` 베기를 냅니다.
-  - App은 이를 `OverdriveFX.spawnFlurryStrike` + 주무기 pixelfx 호(반경 ×0.92)로 그립니다.
+  - App은 이를 주무기 pixelfx 호(반경 ×0.92)로 그립니다.
   - `OverdriveFX.update`가 0.06초마다 주인공 주위에 먹 연기를 뿌립니다.
 
 | 도 · 劍域 | 권 · 金剛 | 창 · 雷槍 |
@@ -333,7 +338,7 @@
 
 ## 7. 정리하다 발견한 것
 
-처음 문서를 만들 때 관찰한 것입니다. 2번과 4번은 이후 고쳤습니다.
+처음 문서를 만들 때 관찰한 것입니다. 2·3·4번은 이후 고쳤습니다.
 
 1. **구워지지만 쓰이지 않는 pixelfx 키 8개:** `windDisc`, `voltShot`, `leafStormBack`, `leafStormFront`, `frostNova`, `slashCrimson`, `freeze`, `iceRoot`
    - `PixelFxBank.SPECS`에는 있지만 `MartialArtFX`에서 재생하는 곳이 없습니다.
@@ -342,7 +347,7 @@
    - 원래 상태: `PROJ_PIXEL`이 `FLAME_LOTUS → fireball`, `FROST_NOVA → iceLance`, `THUNDER_ORB → voltOrb`를 매핑합니다.
      그런데 이 세 무공은 투사체를 쏘지 않습니다(`FINISHER_BURST` / `REACTIVE_NOVA` / `CHAIN`).
      그래도 `prepare()`가 매화검법·현무빙갑·백보신권을 장착하면 이 아틀라스를 미리 굽습니다. 쓰이지 않는 텍스처 메모리입니다.
-3. **패링의 pixelfx `spinCounter` 경로가 실제 게임에서는 실행되지 않습니다.** `App.handleSlashVisual`이 `COUNTER`를 `OverdriveFX.spawnParryCounter`로 처리하고 바로 `return`하기 때문에, `MartialArtFX.spawnSlash('COUNTER')`에 닿지 않습니다.
+3. ~~**패링의 pixelfx `spinCounter` 경로가 실제 게임에서는 실행되지 않습니다.**~~ **고침.** 무기별 패링 FX로 바꾸면서 `spinCounter`·`parryClash` 경로와 `OverdriveFX`의 갈필 패링·파갑·개방 텍스처를 지웠습니다.
 4. ~~**빙결 눈송이와 빙뢰파쇄 `iceShatter`가 한지 위에서 잘 보이지 않음**~~ **고침.**
    - 빙결 눈송이와 빙 피격 파편: `FROST_WHITE`(거의 흰색)를 진한 얼음 먹 `ICE_INK_DEEP`(#2c58aa)과 `ICE_BLUE`(#4a89bc)로 바꿨습니다.
    - `iceShatter`: 테두리를 `RIM_STRONG`(#0a0e26, 0.75)으로 진하게 하고, 크기를 반경 ×1.1에서 ×2.2로 키웠습니다. 샘플 구간도 0.5초부터로 당겨서 금 가는 블록이 보입니다.
