@@ -26,7 +26,6 @@ export type PixelFxKey =
   | 'slashHeavy'
   | 'thrustSteel'
   | 'punchBlood'
-  | 'spinCounter'
   | 'freeze'
   | 'iceRoot'
   | 'plasmaBlast'
@@ -34,7 +33,15 @@ export type PixelFxKey =
   | 'shackleHands'
   | 'bloodSigil'
   | 'jadeSnowBurst'
-  | 'parryClash';
+  | 'parrySaber'
+  | 'parryFist'
+  | 'parrySpear'
+  | 'breakSaber'
+  | 'breakFist'
+  | 'breakSpear'
+  | 'awakenSaber'
+  | 'awakenFist'
+  | 'awakenSpear';
 
 interface BakeSpec {
   key: PixelFxKey;
@@ -62,6 +69,8 @@ interface BakeSpec {
   outline?: [string, number];
   /** Playback speed multiplier (the frames are sampled at `fps`, played at fps × rate). */
   rate?: number;
+  /** Fade the last fraction (0-1) of a one-shot's frames out, so lingering dust or smoke never pops off. */
+  fadeTail?: number;
 }
 
 export interface BakedFx {
@@ -94,6 +103,16 @@ const ICE_INK = ['#0a0e26', '#151a3d', '#212f6b', '#2c58aa', '#3a8bd8', '#62c8f4
 const IMPERIAL_INK = ['#0a0610', '#1c0f2a', '#331a4c', '#5a3278', '#7d4aa8', '#a476d0', '#cfaaf0', '#f4e8ff'];
 const BLOOD_INK = ['#0c0406', '#2a080c', '#5a0e12', '#a81b12', '#d42a20', '#ff5a3c', '#ffa080', '#ffe0c8'];
 const JADE_INK = ['#06140f', '#0e2a20', '#1a4a38', '#256347', '#3a8a6a', '#62c0a0', '#99f2e4', '#e0fff8'];
+
+// 주무기 3종 먹빛: 도 주홍+금 / 권 금빛 / 창 청록 (top colours kept off pure white, which vanishes on the paper)
+const SABER_INK = ['#0c0606', '#2a0c0c', '#5c1414', '#a3241a', '#d9361c', '#ff7a2a', '#ffc23d', '#fff0a0'];
+const FIST_GOLD = ['#1e1206', '#4a2c08', '#86520c', '#c48412', '#f0b424', '#ffe066', '#fff6c4', '#fff0b0'];
+const SPEAR_TEAL = ['#041014', '#0a2229', '#123c47', '#1d5e6b', '#257485', '#3aa6b4', '#7ed8e0', '#c8f8ff'];
+const GOLD_SPARKS = ['#fff3a6', '#ffe26b', '#ff8a2a', '#c9281f'];
+// rubble & dust kicked up by the slams: ink-dark for the 도, earthy gold for the 권 (pixelfx's own is a violet grey)
+const INK_DUST = '#5a4842';
+const GOLD_DUST = '#a88a52';
+const TEAL_SPARKS = ['#e8fdff', '#b8f6ff', '#5fd0dc', '#257485'];
 
 const SPECS: readonly BakeSpec[] = [
   // projectiles (loops, played on the moving projectile sprites)
@@ -171,18 +190,40 @@ const SPECS: readonly BakeSpec[] = [
     fps: 30,
     light: 0.45,
   },
+  // ── 주무기별 패링 (1박자) — drawn facing right from the hero, mirrored when the hero faces left ──
+  // 도: a down cut and an up cut cross in a crimson X that bursts with gold sparks
+  { key: 'parrySaber', mod: pfx.doubleSlash, opts: { palette: SABER_INK.slice(1), sparks: GOLD_SPARKS }, t0: 0, t1: 0.75, outline: RIM, fps: 30, light: 0.45 },
+  // 권: the blow is caught on a golden half-dome of 금강 qi, its lattice flashing and rippling
+  { key: 'parryFist', mod: pfx.shieldBlock, opts: { palette: FIST_GOLD, sparks: GOLD_SPARKS }, t0: 0, t1: 1.0, outline: RIM, fps: 30, light: 0.45 },
+  // 창: the shaft whirls once round the waist in a teal ring
+  { key: 'parrySpear', mod: pfx.spinSlash, opts: { palette: SPEAR_TEAL.slice(1), sparks: TEAL_SPARKS, radius: 62 }, size: [220, 110], origin: [110, 88], pivot: [0, -17], t0: 0, t1: 0.6, outline: RIM_SOFT, fps: 30, light: 0.45 },
+  // ── 주무기별 파갑 일섬 (2박자) ──
+  // 도: a glint overhead, then a thick ember arc slams into the floor ahead — cracks, dust, sparks
+  { key: 'breakSaber', mod: pfx.heavyCleave, opts: { palette: SABER_INK, stone: INK_DUST }, t0: 0.15, t1: 0.85, outline: RIM_SOFT, fps: 30, light: 0.45, fadeTail: 0.4 },
+  // 권: a golden force comes down in a wedge — white slam with rays, a dome of force, a dent with cracks
+  { key: 'breakFist', mod: pfx.hammerSmash, opts: { palette: FIST_GOLD, stone: GOLD_DUST }, t0: 0.05, t1: 0.85, outline: RIM_SOFT, fps: 30, light: 0.45, fadeTail: 0.4 },
+  // 창: one long teal pierce with a four-point star at the tip (turned to face the target)
   {
-    key: 'spinCounter',
-    mod: pfx.spinSlash,
-    opts: { palette: pfx.PAL.gold, radius: 62 },
-    size: [220, 110],
-    origin: [110, 88],
-    pivot: [0, -17],
+    key: 'breakSpear',
+    mod: pfx.thrust,
+    opts: { palette: SPEAR_TEAL.slice(1), sparks: TEAL_SPARKS, reach: 170 },
+    size: [290, 90],
+    origin: [24, 68],
+    pivot: [9, -20],
+    aim: true,
     t0: 0,
-    t1: 0.6,
+    t1: 0.55,
+    outline: RIM,
     fps: 30,
     light: 0.45,
   },
+  // ── 주무기별 심법 개방 ──
+  // 도 劍域: a great crimson ring of sword-qi whirls round the hero
+  { key: 'awakenSaber', mod: pfx.spinSlash, opts: { palette: SABER_INK.slice(1), sparks: GOLD_SPARKS, radius: 78 }, size: [260, 130], origin: [130, 104], pivot: [0, -17], t0: 0, t1: 0.7, outline: RIM, fps: 30, light: 0.45 },
+  // 권 金剛: the floor flashes and cracks, two golden shock fronts race out
+  { key: 'awakenFist', mod: pfx.groundSlam, opts: { palette: FIST_GOLD.slice(1), stone: GOLD_DUST, reach: 110 }, t0: 0, t1: 1.1, outline: RIM, fps: 20, light: 0.45, fadeTail: 0.35 },
+  // 창 雷槍: a teal thunder spear strikes down onto the hero (sampled from the instant the bolt lands)
+  { key: 'awakenSpear', mod: pfx.lightningStrike, opts: { palette: SPEAR_TEAL, sparks: TEAL_SPARKS }, t0: 0.79, t1: 1.8, outline: RIM, fps: 16, light: 0.45 },
   // ★3 evolutions
   { key: 'freeze', mod: pfx.freeze, opts: { palette: ICE_INK }, t0: 0.35, t1: 1.6, outline: RIM, fps: 24, light: 0.4 },
   { key: 'iceRoot', mod: pfx.iceSpikes, opts: { palette: ICE_INK, reach: 44, height: 30 }, t0: 0.15, t1: 1.4, outline: RIM, fps: 24, light: 0.4 },
@@ -199,7 +240,6 @@ const SPECS: readonly BakeSpec[] = [
   // 천산설연 ★3: the orbiting lotus petals end in a pop of jade snowflakes
   { key: 'jadeSnowBurst', mod: pfx.snowflakeBurst, opts: { palette: JADE_INK }, t0: 0, t1: 1.9, outline: RIM, fps: 20, light: 0.45, centre: true },
   // 패링 성공: two blades clash in a gold X, a four-point star rings out and gold sparks rain down
-  { key: 'parryClash', mod: pfx.parry, t0: 0, t1: 0.85, outline: RIM_SOFT, fps: 30, light: 0.45, centre: true },
   { key: 'plasmaBlast', mod: pfx.plasmaExplosion, opts: { accent: pfx.PAL.electric.slice(0, 5), palette: pfx.PAL.electric }, t0: 0.03, t1: 0.75, outline: RIM, fps: 24, light: 0.45, centre: true },
 ];
 
@@ -427,6 +467,7 @@ export class PixelFxBank {
     let sumX = 0;
     let sumY = 0;
     const rim = spec.outline ? new Uint8Array(w * h) : null;
+    const fadeFrom = !loop && spec.fadeTail ? Math.floor(count * (1 - spec.fadeTail)) : count;
     for (let i = 0; i < count; i++) {
       pfx.clearFrame(frame);
       inst.draw(frame, spec.layer);
@@ -434,6 +475,10 @@ export class PixelFxBank {
       pfx.composite(frame, img.data, null, spec.light);
       const d = img.data;
       if (spec.outline) PixelFxBank.outline(d, w, h, spec.outline[0], spec.outline[1], rim);
+      if (fadeFrom < count && i >= fadeFrom) {
+        const k = (count - i) / (count - fadeFrom + 1);
+        for (let j = 3; j < d.length; j += 4) d[j] = d[j] * k;
+      }
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const a = d[(y * w + x) * 4 + 3];

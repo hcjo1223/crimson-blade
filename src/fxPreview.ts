@@ -338,37 +338,34 @@ const simStep = (dt: number) => {
     }
   },
   /** 1박자 패링 성공 (App.handleJustDodge + the COUNTER slash; the DOM 破招 flash is not drawn here) */
-  parry(w: string) {
+  parry(w: string, aim?: number) {
     weapon = w;
     hero.setWeapon(PRIMARY_WEAPONS[w].heroStyle);
-    const a = Math.atan2(foes[0].y - heroY, foes[0].x - heroX);
+    const a = aim ?? Math.atan2(foes[0].y - heroY, foes[0].x - heroX);
     hero.triggerSlash(a, 2);
-    od.spawnParryCounter(w, heroX, heroY, a);
-    fx.spawnParryClash(heroX, heroY);
+    fx.spawnWeaponParry(w, heroX, heroY, a);
     ink.spawnBurst(heroX, heroY, 0xffca3a, 24, 0, Math.PI * 2, 140, 380, false);
     ink.spawnBurst(heroX, heroY, 0xd91c12, 12, 0, Math.PI * 2, 110, 300, false);
     void PARRY_TIMING_RULES;
   },
   /** 2박자 파갑 일섬 (App.handleSlashVisual ARMOR_BREAK) */
-  armorBreak(w: string) {
+  armorBreak(w: string, aim?: number) {
     weapon = w;
     const def = PRIMARY_WEAPONS[w];
     hero.setWeapon(def.heroStyle);
-    const a = Math.atan2(foes[0].y - heroY, foes[0].x - heroX);
+    const a = aim ?? Math.atan2(foes[0].y - heroY, foes[0].x - heroX);
     const reach = def.range * PARRY_TIMING_RULES.armorBreakRangeMult;
     const arc = Math.min(Math.PI * 1.35, def.arcAngle * 1.35);
     hero.triggerSlash(a, 2);
-    od.spawnFlurryStrike(w, heroX, heroY, a, reach * 1.15, 2);
-    trail.spawnSlash(heroX, heroY, a, reach * 1.06, arc, 0x1a1817, 0.36);
-    trail.spawnSlash(heroX, heroY, a, reach * 0.94, arc, 0xd91c12, 0.36 * 0.92);
+    fx.spawnArmorBreak(w, heroX, heroY, a, reach);
     ink.spawnBurst(heroX, heroY, 0xd91c12, 16, a, arc * 0.7, 150, 420, true);
     for (const f of foes) fx.spawnHit(f.x, f.y, Math.atan2(f.y - heroY, f.x - heroX), 'NONE', true);
   },
-  /** 심법 개방: activation seal + the 0.095 s 360° flurry (App: spawnActivation, AURA slashes) */
+  /** 심법 개방: activation seal + the 0.095 s 360° flurry (App: martialFx.spawnAwaken, AURA slashes) */
   overdrive(w: string) {
     weapon = w;
     hero.setWeapon(PRIMARY_WEAPONS[w].heroStyle);
-    od.spawnActivation(w, heroX, heroY);
+    fx.spawnAwaken(w, heroX, heroY);
     odLeft = 5;
     const radius = w === 'spear' ? 166 : w === 'fist' ? 138 : 148;
     let k = 0;
@@ -377,7 +374,6 @@ const simStep = (dt: number) => {
       k++;
       const f = foes[k % foes.length];
       const a = k % 3 === 0 ? k * 2.39996 : Math.atan2(f.y - heroY, f.x - heroX);
-      od.spawnFlurryStrike(w, heroX, heroY, a, radius, k % 3);
       fx.spawnSlash('PRIMARY', w, heroX, heroY, a, radius * 0.92, k % 3);
     };
     cast();
@@ -475,7 +471,6 @@ const simStep = (dt: number) => {
     const seal = skill('blood_corpse_nova');
     fx.spawnCast('BLOOD_SEAL', foes[4].x, foes[4].y, 0, 155, 2, seal.color, seal.accentColor);
     fx.spawnEffect('ORB_BLAST', foes[3].x, foes[3].y - 40, 2, 0, 115);
-    fx.spawnParryClash(heroX, heroY);
   },
   /** baked pixelfx atlas pixels per key (texture memory ≈ pixels × 4 bytes) */
   atlas(keys: string[]) {

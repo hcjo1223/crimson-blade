@@ -168,6 +168,12 @@ const PRIMARY_SLASH: Readonly<Record<string, { key: PixelFxKey; reach: number; s
   spear: { key: 'thrustSteel', reach: 140, squash: 0.8 },
 };
 
+/** 주무기별 패링 · 파갑 일섬 · 심법 개방 pixelfx (only the equipped weapon's three are baked). */
+const WEAPON_FX: Readonly<Record<string, { parry: PixelFxKey; brk: PixelFxKey; awaken: PixelFxKey }>> = {
+  saber: { parry: 'parrySaber', brk: 'breakSaber', awaken: 'awakenSaber' },
+  fist: { parry: 'parryFist', brk: 'breakFist', awaken: 'awakenFist' },
+  spear: { parry: 'parrySpear', brk: 'breakSpear', awaken: 'awakenSpear' },
+};
 /** Hits and synergies are always possible, so they are baked when combat starts. */
 const ALWAYS_PIXEL: readonly PixelFxKey[] = [
   'hitSpark',
@@ -176,8 +182,6 @@ const ALWAYS_PIXEL: readonly PixelFxKey[] = [
   'slashHeavy',
   'thrustSteel',
   'punchBlood',
-  'spinCounter',
-  'parryClash',
 ];
 
 // Visual-only palette (not balance data)
@@ -723,10 +727,6 @@ export class MartialArtFX {
     radius: number,
     comboStep = 0
   ): boolean {
-    if (kind === 'COUNTER') {
-      this.pixel.play('spinCounter', x, y, radius / 62, 0.42, 0, false, true, this.playerX, this.playerY);
-      return true;
-    }
     if (kind !== 'PRIMARY') return false;
     const s = PRIMARY_SLASH[weaponId] ?? PRIMARY_SLASH.saber;
     const fx = this.pixel.get(s.key);
@@ -744,9 +744,67 @@ export class MartialArtFX {
     return true;
   }
 
-  /** 패링 성공: 금빛 칼날이 X자로 맞부딪혀 사방 별빛과 불티가 튄다 (follows the hero for its short life). */
-  public spawnParryClash(x: number, y: number): void {
-    this.pixel.play('parryClash', x, y - 26, 1.9, 0.55, 0, false, true, x, y);
+  /** Bakes the equipped weapon's parry / 파갑 일섬 / 심법 개방 effects (call at chapter load). */
+  public prepareWeapon(weaponId: string): void {
+    const w = WEAPON_FX[weaponId] ?? WEAPON_FX.saber;
+    this.pixel.get(w.parry);
+    this.pixel.get(w.brk);
+    this.pixel.get(w.awaken);
+  }
+
+  /**
+   * 1박자 패링 성공, per weapon (follows the hero): 도 crimson X cut / 권 golden 금강 half-dome / 창 teal whirl.
+   * The side-view pieces face the way the hero faces (mirrored to the left).
+   */
+  public spawnWeaponParry(weaponId: string, x: number, y: number, angle: number): void {
+    const w = WEAPON_FX[weaponId] ?? WEAPON_FX.saber;
+    const left = Math.cos(angle) < 0;
+    if (weaponId === 'spear') {
+      this.pixel.play(w.parry, x, y, 2.1, 0.42, 0, false, true, x, y);
+    } else if (weaponId === 'fist') {
+      this.pixel.play(w.parry, x, y, 2.4, 0.55, 0, left, true, x, y);
+    } else {
+      this.pixel.play(w.parry, x, y, 2.5, 0.45, 0, left, true, x, y);
+    }
+  }
+
+  /**
+   * 2박자 파갑 일섬, per weapon: 도 an ember arc slams into the floor at the target / 권 a golden force crashes
+   * down at the target / 창 one long teal pierce turned to the target with a star at its tip.
+   */
+  public spawnArmorBreak(weaponId: string, x: number, y: number, angle: number, reach: number): void {
+    const w = WEAPON_FX[weaponId] ?? WEAPON_FX.saber;
+    const fx = this.pixel.get(w.brk);
+    if (weaponId === 'spear') {
+      const mirror = Math.cos(angle) < 0;
+      const rot = mirror ? angle - Math.PI + fx.aimAngle : angle - fx.aimAngle;
+      this.pixel.play(w.brk, x, y, reach / 190, 0.4, rot, mirror, false, 0, 0, false, 0.85, angle);
+      this.pixel.play('critHit', x + Math.cos(angle) * reach * 0.92, y + Math.sin(angle) * reach * 0.92 - 10, 1.3, 0.4);
+      return;
+    }
+    // side-view slam: its drawn pixels lie right of the pivot, so it is set down where the blow lands,
+    // ahead along the swing, facing the way the hero faces
+    const left = Math.cos(angle) < 0;
+    const span = fx.width * (1 - fx.anchorX);
+    // the 권's reach is short, so its slam is drawn relatively larger to carry the same weight
+    const scale = (reach * (weaponId === 'fist' ? 1.05 : 0.8)) / span;
+    const tx = x + Math.cos(angle) * reach * 0.45;
+    const ty = y + Math.sin(angle) * reach * 0.45;
+    // the slam lands about a third of the way out from the pivot (the rest is sparks and dust thrown on)
+    const back = span * scale * 0.3;
+    this.pixel.play(w.brk, tx + (left ? back : -back), ty + 10, scale, weaponId === 'fist' ? 0.6 : 0.55, 0, left);
+  }
+
+  /** 심법 개방 activation, per weapon: 도 劍域 crimson ring / 권 金剛 golden ground slam / 창 雷槍 teal thunder spear. */
+  public spawnAwaken(weaponId: string, x: number, y: number): void {
+    const w = WEAPON_FX[weaponId] ?? WEAPON_FX.saber;
+    if (weaponId === 'fist') {
+      this.pixel.play(w.awaken, x, y + 4, 1.5, 0.75, 0, false, true, x, y);
+    } else if (weaponId === 'spear') {
+      this.pixel.play(w.awaken, x, y + 8, 1.15, 0.75, 0, false, true, x, y);
+    } else {
+      this.pixel.play(w.awaken, x, y, 2.0, 0.5, 0, false, true, x, y);
+    }
   }
 
   /** ★3 side effects: freeze, root, chain lightning, orb blast. */

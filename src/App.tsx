@@ -292,7 +292,7 @@ export const App: React.FC = () => {
         gameLoop?.triggerHitStop(0.085);
         triggerCameraShake(0.3, 9);
         showImpactFlash('overdrive', style, theme.sealHanja);
-        overdriveFx.spawnActivation(store.primaryWeaponId, player.x, player.y);
+        martialFx.spawnAwaken(store.primaryWeaponId, player.x, player.y);
         inkPool.spawnBurst(player.x, player.y, theme.primaryColor, 28, 0, Math.PI * 2, 130, 400, false);
         inkPool.spawnBurst(player.x, player.y, theme.accentColor, 16, 0, Math.PI * 2, 110, 340, false);
         showBanner(theme.banner, 1, 2600, true);
@@ -353,14 +353,13 @@ export const App: React.FC = () => {
           );
         }
         if (ev.kind === 'COUNTER') {
-          // Weapon-specific Sumi-e Dry-Brush Parry VFX (검 X자 / 권 금강 파열 / 창 360° 회전+관통)
+          // Weapon-specific pixel parry FX (도 X자 이중 베기 / 권 금강 방벽 / 창 360° 회전)
           swordsmanAnimator.triggerSlash(ev.angle, 2);
-          overdriveFx.spawnParryCounter(ev.weaponId, ev.x, ev.y, ev.angle);
+          martialFx.spawnWeaponParry(ev.weaponId, ev.x, ev.y, ev.angle);
           return;
         }
         if (ev.kind === 'AURA') {
-          // Overdrive 0.095s Infinite Omni-Directional Weapon Flurry (수묵 붓터치 + 픽셀 평타 난무!)
-          overdriveFx.spawnFlurryStrike(ev.weaponId, ev.x, ev.y, ev.angle, ev.radius, ev.comboStep);
+          // Overdrive 0.095s omni-directional weapon flurry (픽셀 평타 난무)
           martialFx.spawnSlash('PRIMARY', ev.weaponId, ev.x, ev.y, ev.angle, ev.radius * 0.92, ev.comboStep);
           return;
         }
@@ -368,10 +367,8 @@ export const App: React.FC = () => {
           SoundSynth.playFinisher();
           Haptics.pulse(HAPTIC_PATTERNS.armorBreak);
           swordsmanAnimator.triggerSlash(ev.angle, 2);
-          // Bold sumi-ink + crimson brush stroke + weapon-specific dry-brush finisher for 파갑 일섬 (破甲一閃)
-          overdriveFx.spawnFlurryStrike(ev.weaponId, ev.x, ev.y, ev.angle, ev.radius * 1.15, 2);
-          swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius * 1.06, ev.arcAngle, 0x1a1817, ev.duration);
-          swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius * 0.94, ev.arcAngle, 0xd91c12, ev.duration * 0.92);
+          // Weapon-specific pixel finisher for 파갑 일섬 (破甲一閃): 도 내려찍기 / 권 철퇴 강타 / 창 관통 찌르기
+          martialFx.spawnArmorBreak(ev.weaponId, ev.x, ev.y, ev.angle, ev.radius);
           inkPool.spawnBurst(ev.x, ev.y, 0xd91c12, 16, ev.angle, ev.arcAngle * 0.7, 150, 420, true);
           useGameStore.getState().incrementArmorBreak();
           if (!armorBreakBannerShown) {
@@ -386,7 +383,7 @@ export const App: React.FC = () => {
         } else {
           swordsmanAnimator.triggerSlash(ev.angle, ev.kind === 'PRIMARY' ? ev.comboStep : -1);
         }
-        // weapon swings and the counter are pixelfx arcs; the overdrive aura keeps its brush trail
+        // weapon swings are pixelfx arcs; anything else falls back to the brush trail
         if (!martialFx.spawnSlash(ev.kind, ev.weaponId, ev.x, ev.y, ev.angle, ev.radius, ev.comboStep)) {
           swordTrail.spawnSlash(ev.x, ev.y, ev.angle, ev.radius, ev.arcAngle, ev.color, ev.duration);
         }
@@ -473,7 +470,6 @@ export const App: React.FC = () => {
         gameLoop?.triggerHitStop(PARRY_TIMING_RULES.parryHitStop);
         triggerCameraShake(0.22, 9);
         showImpactFlash('parry', style, '破招');
-        martialFx.spawnParryClash(player.x, player.y);
         useGameStore
           .getState()
           .triggerJustDodgeBanner(
@@ -603,6 +599,7 @@ export const App: React.FC = () => {
             prepElements.push(def.element);
           }
           martialFx.prepare(prepKinds, prepElements);
+          martialFx.prepareWeapon(store.primaryWeaponId);
           if (waveSpawner.activeBossId && BOSS_CUTIN_META[waveSpawner.activeBossId]) {
             SoundSynth.playBossIntro();
             useGameStore.getState().triggerBossCutin(waveSpawner.activeBossId);

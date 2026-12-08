@@ -61,3 +61,8 @@ export const graspingHands: PixelFxModule;
 export const hexSigil: PixelFxModule;
 export const snowflakeBurst: PixelFxModule;
 export const parry: PixelFxModule;
+export const doubleSlash: PixelFxModule;
+export const heavyCleave: PixelFxModule;
+export const hammerSmash: PixelFxModule;
+export const groundSlam: PixelFxModule;
+export const shieldBlock: PixelFxModule;
