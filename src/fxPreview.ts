@@ -89,21 +89,6 @@ const simStep = (dt: number) => {
       }
       continue;
     }
-    if (p.fx === 'FROST_LOTUS' && p.orbitT > 0) {
-      // 천산설연: petals circle the hero (mirrors WeaponSystem); ★3 petals end in a frost blast
-      p.orbitT -= dt;
-      p.age += dt;
-      p.orbitA! += 4.2 * dt;
-      p.x = heroX + Math.cos(p.orbitA!) * p.orbitR!;
-      p.y = heroY + Math.sin(p.orbitA!) * p.orbitR!;
-      p.vx = -Math.sin(p.orbitA!) * 200;
-      p.vy = Math.cos(p.orbitA!) * 200;
-      if (p.orbitT <= 0) {
-        p.active = false;
-        if (p.blast) fx.spawnEffect('ORB_BLAST', p.x, p.y, 2, 0, p.blast);
-      }
-      continue;
-    }
     if (p.orbitT > 0) {
       // 어검술: circle the hero, then launch at the nearest foe (mirrors WeaponSystem's orbit + launchOrbitSword)
       p.orbitT -= dt;
@@ -167,7 +152,11 @@ const simStep = (dt: number) => {
     p.y += p.vy * dt;
     p.age += dt;
     p.life -= dt;
-    if (p.life <= 0) p.active = false;
+    if (p.life <= 0) {
+      p.active = false;
+      // 천잠빙화검 ★3 finisher flowers end in a frost blast (WeaponSystem.endProjectile → blastAt CHILL)
+      if (p.blast && p.fx === 'FROST_LOTUS') fx.spawnEffect('ORB_BLAST', p.x, p.y, 2, 0, p.blast);
+    }
     foes.forEach((f, i) => {
       if (p.hit.has(i) || Math.hypot(f.x - p.x, f.y - p.y) > 16 + p.radius) return;
       p.hit.add(i);
@@ -446,22 +435,39 @@ const simStep = (dt: number) => {
     fire();
     repeat = { every: evo.volleyGap3 ?? 0.065, next: evo.volleyGap3 ?? 0.065, cast: fire };
   },
-  /** 천산설연 (FROST_ORBIT): jade lotus petals circling the hero; ★3 each ends in a frost blast */
+  /** 천잠빙화검 (SWING_BLOSSOM): in the stance every primary swing throws a ring of ice flowers round the hero */
   lotus(star: 1 | 2 | 3) {
     const def = skill('outland_frost_lotus');
     const evo = def.evo!;
-    const count = star === 3 ? evo.count3! : def.count + (star === 2 ? 1 : 0);
-    const orbitR = evo.orbitRadius! * (star === 3 ? 1.18 : 1);
-    fx.spawnCast(def.fx, heroX, heroY, 0, orbitR, star, def.color, def.accentColor);
-    for (let c = 0; c < count; c++) {
-      const a = (c * Math.PI * 2) / count;
-      projs.push({
-        active: true, x: heroX + Math.cos(a) * orbitR, y: heroY + Math.sin(a) * orbitR, vx: 0, vy: 0,
-        radius: 18, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
-        seed: Math.random(), life: 99, hit: new Set<number>(), element: def.element,
-        arcD0: 0, arcU: 0, orbitT: evo.orbitTime!, orbitA: a, orbitR, blast: star === 3 ? evo.blastRadius3 : undefined,
-      });
-    }
+    const n = star === 3 ? evo.perSwing3! : evo.perSwing! + (star === 2 ? 1 : 0);
+    const w = PRIMARY_WEAPONS[weapon] ? weapon : 'saber';
+    hero.setWeapon(PRIMARY_WEAPONS[w].heroStyle);
+    fx.spawnCast(def.fx, heroX, heroY, 0, 96, star, def.color, def.accentColor);
+    let swing = 0;
+    let phase = 0;
+    const ring = () => {
+      const facing = Math.atan2(foes[0].y - heroY, foes[0].x - heroX);
+      const step = (swing % 3) as 0 | 1 | 2;
+      if (swing > 0) {
+        hero.triggerSlash(facing, step);
+        fx.spawnSlash('PRIMARY', w, heroX, heroY, facing, PRIMARY_WEAPONS[w].range, step);
+      }
+      phase += 0.62;
+      const a0 = facing + phase;
+      for (let c = 0; c < n; c++) {
+        const a = a0 + (c * Math.PI * 2) / n;
+        projs.push({
+          active: true, x: heroX + Math.cos(a) * 26, y: heroY - 14 + Math.sin(a) * 20,
+          vx: Math.cos(a) * def.projectileSpeed, vy: Math.sin(a) * def.projectileSpeed,
+          radius: star === 3 ? 17 : 14, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
+          seed: Math.random(), life: (def.range * starRange(star)) / def.projectileSpeed, hit: new Set<number>(), element: def.element,
+          arcD0: 0, arcU: 0, orbitT: 0, pierce: 99, blast: star === 3 && step === 2 ? evo.blastRadius3 : undefined,
+        });
+      }
+      if (++swing > 6) repeat = null;
+    };
+    ring();
+    repeat = { every: 0.36, next: 0.36, cast: ring };
   },
   /** 혈마강시진 (CORPSE_SEAL): blood-seal blast on the nearest foe (★1 110 / ★2 128 / ★3 155 px) */
   corpse(star: 1 | 2 | 3) {
@@ -491,7 +497,7 @@ const simStep = (dt: number) => {
       stunTimer: i === 2 ? 3 : 0, def: { id: 'ENM_THUG' as const, radius: 16 },
     }));
   },
-  /** pixelfx pieces added for 금의위 철쇄 · 혈마강시진 · 천산설연 ★3 · 패링 성공, all at once */
+  /** pixelfx pieces added for 금의위 철쇄 · 혈마강시진 · 천잠빙화검 ★3 · 패링 성공, all at once */
   newfx() {
     repeat = null;
     const chain = skill('imperial_chain');

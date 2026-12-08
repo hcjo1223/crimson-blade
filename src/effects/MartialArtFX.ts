@@ -671,10 +671,10 @@ export class MartialArtFX {
       }
 
       case 'FROST_LOTUS': {
-        // 천산설연: 발밑에 비취 서리 원진 펼침
-        for (let i = 0; i < (big ? 14 : 9); i++) {
-          const a = (i * TAU) / (big ? 14 : 9);
-          this.emit(TEX_SNOW, x + Math.cos(a) * 32, y + Math.sin(a) * 32, Math.cos(a) * 90, Math.sin(a) * 90, 0.38, 0.34, 0.06, i % 2 ? 0x99f2e4 : 0x256347, 0.9, 0.9, 0, 0);
+        // 천잠빙화검 검세: 발밑에 서리 원진이 퍼지고 얼음 가루가 피어오른다
+        for (let i = 0; i < (big ? 16 : 11); i++) {
+          const a = (i * TAU) / (big ? 16 : 11);
+          this.emit(TEX_SNOW, x + Math.cos(a) * 30, y + Math.sin(a) * 22, Math.cos(a) * 110, Math.sin(a) * 80 - 20, 0.42, 0.34, 0.06, i % 2 ? 0xcff6ff : 0x5fc4d8, 0.9, 0.9, 0, 0);
         }
         break;
       }
@@ -974,7 +974,7 @@ export class MartialArtFX {
           break;
         }
         if (x2 === 2) {
-          // 천산설연 ★3: 비취 서리 눈꽃이 터져 흩날린다
+          // 천잠빙화검 ★3 마무리 얼음꽃: 서리 눈꽃이 터져 흩날린다
           const snow = this.pixel.get('jadeSnowBurst');
           this.pixel.play('jadeSnowBurst', x, y - radius * 0.2, (radius * 2.1) / snow.width, 0.8);
           break;
@@ -1393,21 +1393,51 @@ export class MartialArtFX {
           break;
         }
         case 'FROST_LOTUS': {
-          // 천산설연: 회전하는 6잎 비취 서리 연꽃
+          // 천잠빙화검: 빙글 도는 6잎 얼음꽃 + 진행 방향 앞쪽의 차가운 초승달 검기
           sp.visible = false;
-          const r = p.radius * 0.95;
-          const spin = p.age * 5.2 + p.seed * 6.28;
-          g.circle(p.x, p.y, r * 0.85).fill({ color: 0x256347, alpha: 0.24 });
+          const r = p.radius * 1.3;
+          const h = Math.atan2(p.vy, p.vx);
+          const spin = p.age * 9 + p.seed * 6.28;
+          const fade = Math.min(1, p.age * 10);
+          // frosty wash behind the flower, stretched back along the flight
+          const bx = p.x - Math.cos(h) * r * 0.7;
+          const by = p.y - Math.sin(h) * r * 0.7;
+          g.circle(bx, by, r * 0.95).fill({ color: 0x9fe6f2, alpha: 0.16 * fade });
+          g.circle(p.x, p.y, r * 0.9).fill({ color: 0x256347, alpha: 0.18 * fade });
+          // the sword-qi crescent on the leading edge
+          const R = r * 1.22;
+          g.moveTo(p.x + Math.cos(h - 1.05) * R, p.y + Math.sin(h - 1.05) * R)
+            .arc(p.x, p.y, R, h - 1.05, h + 1.05)
+            .stroke({ width: 3.2, color: 0x1d4d5c, alpha: 0.6 * fade, cap: 'round' });
+          g.moveTo(p.x + Math.cos(h - 0.85) * R, p.y + Math.sin(h - 0.85) * R)
+            .arc(p.x, p.y, R, h - 0.85, h + 0.85)
+            .stroke({ width: 1.6, color: 0xf2feff, alpha: 0.95 * fade, cap: 'round' });
+          // six pointed ice petals, then a counter-turning inner star and a white heart
           for (let k = 0; k < 6; k++) {
             const a = spin + (k * Math.PI) / 3;
-            const px = p.x + Math.cos(a) * (r * 0.62);
-            const py = p.y + Math.sin(a) * (r * 0.62);
-            g.circle(px, py, r * 0.36).fill({ color: k % 2 === 0 ? 0x99f2e4 : 0x3ba882, alpha: 0.88 });
+            const ca = Math.cos(a);
+            const sa = Math.sin(a);
+            const cl = Math.cos(a - 0.36);
+            const sl = Math.sin(a - 0.36);
+            const cr = Math.cos(a + 0.36);
+            const sr = Math.sin(a + 0.36);
+            g.moveTo(p.x + ca * r * 0.12, p.y + sa * r * 0.12)
+              .lineTo(p.x + cl * r * 0.5, p.y + sl * r * 0.5)
+              .lineTo(p.x + ca * r, p.y + sa * r)
+              .lineTo(p.x + cr * r * 0.5, p.y + sr * r * 0.5)
+              .closePath()
+              .fill({ color: k % 2 === 0 ? 0xe6fcff : 0x9fe6f2, alpha: 0.92 * fade })
+              .stroke({ width: 1, color: 0x1d4d5c, alpha: 0.7 * fade });
           }
-          g.circle(p.x, p.y, r * 0.28).fill({ color: 0xf0fffc, alpha: 0.95 });
-          g.circle(p.x, p.y, r * 0.92).stroke({ width: 1.5, color: 0x1a1817, alpha: 0.65 });
-          if (Math.random() < 0.22) {
-            this.emit(TEX_SNOW, p.x, p.y, (Math.random() - 0.5) * 40, -18 - Math.random() * 25, 0.28, 0.22, 0.04, 0x99f2e4, 0.75, 0.92, 0, 0);
+          for (let k = 0; k < 6; k++) {
+            const a = -spin * 0.7 + (k * Math.PI) / 3 + Math.PI / 6;
+            g.moveTo(p.x, p.y)
+              .lineTo(p.x + Math.cos(a) * r * 0.48, p.y + Math.sin(a) * r * 0.48)
+              .stroke({ width: 1.4, color: 0x5fc4d8, alpha: 0.85 * fade });
+          }
+          g.circle(p.x, p.y, r * 0.2).fill({ color: 0xffffff, alpha: 0.98 * fade });
+          if (Math.random() < 0.3) {
+            this.emit(TEX_SNOW, bx, by, -Math.cos(h) * 30 + (Math.random() - 0.5) * 30, -Math.sin(h) * 30 - 10, 0.3, 0.2, 0.04, Math.random() < 0.5 ? 0xcff6ff : 0x7fd0e0, 0.8, 0.9, 0, 0);
           }
           break;
         }

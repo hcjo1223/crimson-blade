@@ -14,7 +14,7 @@ for (const w of ['saber', 'fist', 'spear']) {
 const aux = {
   plum: [0.1, 0.4, 0.9], taiji: [0.2, 0.6, 1.2], swords: [0.6, 1.4, 1.75], fist: [0.06, 0.13, 0.25], palm: [0.2, 0.6, 1.4],
   volley: [0.15, 0.45, 0.9], nova: [0.1, 0.3, 0.6], sky: [0.05, 0.2, 0.5], line: [0.12, 0.25, 0.45], chain: [0.05, 0.3, 1.0],
-  crossbow: [0.1, 0.35, 0.7], corpse: [0.05, 0.2, 0.5], lotus: [0.3, 1.6, 3.5],
+  crossbow: [0.1, 0.35, 0.7], corpse: [0.05, 0.2, 0.5], lotus: [0.2, 0.85, 1.3],
 };
 for (const [k, ts] of Object.entries(aux)) for (const st of [1, 3]) scenes[`${k}_s${st}`] = T(`__fx.${k}(${st})`, ts);
 for (const id of ['fire_wind_chain', 'ice_thunder_shatter', 'thunder_fire_burst', 'ice_wind_blizzard']) scenes[`syn_${id}`] = T(`__fx.synergy('${id}')`, [0.1, 0.35, 0.7]);

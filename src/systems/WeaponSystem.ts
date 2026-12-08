@@ -188,7 +188,7 @@ export type EffectVisualKind =
   | 'SHACKLE'
   /** lightning hop (x, y) → (x2, y2); radius = look: 0 violet, 1 백보신권 punch (first hop), 2 백보신권 blue hop */
   | 'CHAIN'
-  /** round blast (radius); x2 = 1 혈천파쇄권 landing, 2 a frost blast (천산설연 ★3), 0 other */
+  /** round blast (radius); x2 = 1 혈천파쇄권 landing, 2 a frost blast (천잠빙화검 ★3), 0 other */
   | 'ORB_BLAST'
   /** 구천뇌격: bolt from (x, y) in the sky down to (x2, y2) */
   | 'SKY_BOLT'
@@ -234,6 +234,8 @@ const ORBIT_SPIN = 5.2;
 const SWORD_STEER_T = 0.42;
 const SWORD_TURN = 11;
 const SWORD_ACCEL = 7;
+/** 천잠빙화검: shortest gap (s) between two swings' ice-flower rings. */
+const BLOSSOM_GAP = 0.12;
 const ORBIT_SQUASH = 0.55;
 /** 만천화우 thrown needle: safety cap on its flight (s) if the target keeps fleeing. */
 const THROWN_NEEDLE_MAX_LIFE = 3;
@@ -289,6 +291,14 @@ export class WeaponSystem {
   /** Counter for 독화태극진 periodic pool drop under the hero. */
   private auraFusionTick = 0;
   private orbitPhase = 0;
+  /** 천잠빙화검 stance: seconds left, the cast's numbers, a short gap between rings and the ring's turning phase. */
+  private blossomT = 0;
+  private blossomGap = 0;
+  private blossomPhase = 0;
+  private blossomDef: AuxiliarySkillDef | null = null;
+  private blossomStar: 1 | 2 | 3 = 1;
+  private blossomDamage = 0;
+  private blossomRange = 0;
   /**
    * Private copies of grid queries. damageEnemy() can run synergy / chain queries on the shared grid
    * buffer, so loops that damage enemies iterate a copy instead (A: main loops, B: blasts).
@@ -460,6 +470,9 @@ export class WeaponSystem {
     this.overdriveAuraTimer = 0;
     this.overdriveFlurryStep = 0;
     this.attackBufferRemaining = 0;
+    this.blossomT = 0;
+    this.blossomGap = 0;
+    this.blossomDef = null;
     this.mouseWasDown = false;
   }
 
@@ -652,6 +665,13 @@ export class WeaponSystem {
       this.comboTimer = 0;
     }
 
+    // 천잠빙화검 stance clock
+    if (this.blossomGap > 0) this.blossomGap -= dt;
+    if (this.blossomT > 0) {
+      this.blossomT -= dt;
+      if (this.blossomT <= 0) this.blossomDef = null;
+    }
+
     if (this.comboLeft > 0) {
       // 경공 중에는 연타 타이머 정지: the next swing waits for the dash to end instead of firing mid-slide
       if (player.dashTimeRemaining <= 0) this.comboTimer -= dt;
@@ -744,34 +764,16 @@ export class WeaponSystem {
       if (!p.active) continue;
 
       if (p.orbitT > 0) {
-        if (p.fx === 'FROST_LOTUS') {
-          // 천산설연: orbits the hero while slicing enemies continuously; expires with ★3 frost ring
-          const prevTick = Math.floor(p.age / 0.45);
-          p.orbitT -= dt;
-          p.age += dt;
-          if (Math.floor(p.age / 0.45) !== prevTick) p.hitCount = 0;
-          p.orbitA += 4.2 * dt;
-          p.x = player.x + Math.cos(p.orbitA) * p.orbitR;
-          p.y = player.y + Math.sin(p.orbitA) * p.orbitR;
-          p.vx = -Math.sin(p.orbitA) * 200;
-          p.vy = Math.cos(p.orbitA) * 200;
-          if (p.orbitT <= 0) {
-            this.endProjectile(p);
-            continue;
-          }
-          // Fall through to contact damage check below (without adding vx*dt)
-        } else {
-          // 어검술: circling behind the hero, then launched at the nearest enemy
-          p.orbitT -= dt;
-          p.age += dt;
-          p.orbitA += ORBIT_SPIN * dt;
-          p.x = player.x + Math.cos(p.orbitA) * p.orbitR;
-          p.y = player.y - 18 + Math.sin(p.orbitA) * p.orbitR * ORBIT_SQUASH;
-          p.vx = -Math.sin(p.orbitA);
-          p.vy = Math.cos(p.orbitA) * ORBIT_SQUASH;
-          if (p.orbitT <= 0) this.launchOrbitSword(p);
-          continue;
-        }
+        // 어검술: circling behind the hero, then launched at the nearest enemy
+        p.orbitT -= dt;
+        p.age += dt;
+        p.orbitA += ORBIT_SPIN * dt;
+        p.x = player.x + Math.cos(p.orbitA) * p.orbitR;
+        p.y = player.y - 18 + Math.sin(p.orbitA) * p.orbitR * ORBIT_SQUASH;
+        p.vx = -Math.sin(p.orbitA);
+        p.vy = Math.cos(p.orbitA) * ORBIT_SQUASH;
+        if (p.orbitT <= 0) this.launchOrbitSword(p);
+        continue;
       } else {
         p.life -= dt;
         if (p.life <= 0) {
@@ -953,8 +955,8 @@ export class WeaponSystem {
       case 'CORPSE_SEAL':
         this.castCorpseSeal(def, star, damage, range);
         return;
-      case 'FROST_ORBIT':
-        this.castFrostOrbit(def, star, damage, range);
+      case 'SWING_BLOSSOM':
+        this.castBlossomStance(def, star, damage, range);
         return;
     }
   }
@@ -1047,30 +1049,44 @@ export class WeaponSystem {
     this.triggerBlast(target.x, target.y, blastR, damage, 'BURN', def.color, def.accentColor);
   }
 
-  /** 천산설연: jade-frost lotus petals orbiting continuously around the hero. */
-  private castFrostOrbit(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+  /** 천잠빙화검: opens the stance (blossomT) and throws the first ring of ice flowers at once. */
+  private castBlossomStance(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
+    this.blossomDef = def;
+    this.blossomStar = star;
+    this.blossomDamage = damage;
+    this.blossomRange = range;
+    this.blossomT = def.evo?.stanceTime ?? 3.0;
+    this.emitCast(def, star, this.player.facingAngle, 96);
+    this.blossomGap = 0;
+    this.throwBlossoms(this.player.facingAngle, false);
+  }
+
+  /**
+   * One swing's ice flowers: evenly spaced round the hero starting from the swing's facing (turned a little
+   * each swing so the rings interleave), all piercing; ★3 flowers freeze briefly (evo.freeze3) and the finisher's end in a frost blast.
+   */
+  private throwBlossoms(facing: number, finisher: boolean): void {
+    const def = this.blossomDef;
+    if (!def || this.blossomGap > 0) return;
+    this.blossomGap = BLOSSOM_GAP;
     const evo = def.evo;
+    const star = this.blossomStar;
     const s3 = star === 3;
-    const count = s3 ? (evo?.count3 ?? 5) : def.count + (star === 2 ? 1 : 0);
-    const orbitR = (evo?.orbitRadius ?? 96) * (s3 ? 1.18 : 1);
-    const orbitT = evo?.orbitTime ?? 3.4;
-    this.emitCast(def, star, this.player.facingAngle, orbitR);
-    for (let c = 0; c < count; c++) {
-      const a = this.orbitPhase + (c * Math.PI * 2) / count;
-      const p = this.fireProjectile(def, star, a, damage, range, 18, PIERCE_ALL);
+    const n = s3 ? (evo?.perSwing3 ?? 5) : (evo?.perSwing ?? def.count) + (star === 2 ? 1 : 0);
+    this.blossomPhase += 0.62;
+    const a0 = facing + (n > 1 ? this.blossomPhase : 0);
+    const radius = s3 ? 17 : 14;
+    for (let c = 0; c < n; c++) {
+      const a = a0 + (c * Math.PI * 2) / n;
+      const p = this.fireProjectile(def, star, a, this.blossomDamage, this.blossomRange, radius, PIERCE_ALL);
       if (!p) break;
-      p.orbitT = orbitT;
-      p.orbitA = a;
-      p.orbitR = orbitR;
-      p.life = orbitT + 0.2;
-      p.x = this.player.x + Math.cos(a) * orbitR;
-      p.y = this.player.y + Math.sin(a) * orbitR;
-      if (s3) {
-        p.blastRadius = evo?.blastRadius3 ?? 115;
-        p.blastDamage = evo?.blastDamage3 ?? 1.2;
+      p.x = this.player.x + Math.cos(a) * 26;
+      p.y = this.player.y - 14 + Math.sin(a) * 20;
+      if (s3 && finisher) {
+        p.blastRadius = evo?.blastRadius3 ?? 72;
+        p.blastDamage = evo?.blastDamage3 ?? 0.9;
       }
     }
-    this.orbitPhase += 0.85;
   }
 
   /** Helper: instant elemental AOE detonation (used by 혈마강시진 & 뇌쇄참수진). */
@@ -1233,7 +1249,7 @@ export class WeaponSystem {
         this.fireProjectile(def, star, a + (c - (perDir - 1) * 0.5) * 0.09, dmg, range, radius, pierce);
       }
     }
-    // 문파 융합 — 설연폭풍진: 일섬 시전 시 사방으로 비취 서리 연꽃 4송이 관통 비산
+    // 문파 융합 — 빙화폭풍진: 일섬 시전 시 사방으로 얼음꽃 검기 4송이 관통 비산
     if (this.fusionMask & FUSION_BITS.lotus_gale) {
       const lotusDef = AUX_SKILL_BY_ID.outland_frost_lotus;
       if (lotusDef) {
@@ -1991,6 +2007,9 @@ export class WeaponSystem {
           ? 1.3
           : 1.0
       : steps[step];
+
+    // 천잠빙화검: every swing in the stance throws a ring of ice-flower sword qi
+    if (this.blossomDef) this.throwBlossoms(player.facingAngle, isFinisher || isArmorBreak);
 
     this.slashEvent.comboStep = step;
     this.emitSlash(

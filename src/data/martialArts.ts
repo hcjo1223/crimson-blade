@@ -75,7 +75,7 @@ export type MartialFxKind =
   | 'IMPERIAL_CHAIN' // 금의위 철쇄: 자줏빛 속박 사슬
   | 'CROSSBOW_BOLT' // 어림군 연노: 고속 관통 쇠뇌
   | 'BLOOD_SEAL' // 혈마강시진: 혈인 시체 폭발
-  | 'FROST_LOTUS'; // 천산설연: 회전 비취 서리 연꽃
+  | 'FROST_LOTUS'; // 천잠빙화검: 사방으로 날아가는 얼음꽃 검기
 
 /**
  * 경공(대시) 재사용 대기시간.
@@ -317,6 +317,13 @@ export interface SkillEvolution {
   orbitRadius?: number;
   /** Seconds the swords circle before they launch. */
   orbitTime?: number;
+
+  // ── SWING_BLOSSOM (천잠빙화검) ──
+  /** Seconds the stance lasts after a cast. */
+  stanceTime?: number;
+  /** Ice flowers thrown around the hero per primary swing (★1, ★3; ★2 adds one). */
+  perSwing?: number;
+  perSwing3?: number;
 }
 
 /**
@@ -330,6 +337,7 @@ export interface SkillEvolution {
  * - SKY_STRIKE: instant bolt from the sky, preferring enemies with 내상/결빙 (synergy detonator)
  * - CHAIN: lightning hopping from enemy to enemy
  * - ORBIT_SWORDS: swords circle the hero, then launch at the nearest enemies
+ * - SWING_BLOSSOM: a stance — while it lasts every primary swing throws ice-flower sword qi all around the hero
  */
 export type AuxBehavior =
   | 'LOB_POOL'
@@ -344,7 +352,7 @@ export type AuxBehavior =
   | 'CHAIN_PULL'
   | 'RAPID_VOLLEY'
   | 'CORPSE_SEAL'
-  | 'FROST_ORBIT';
+  | 'SWING_BLOSSOM';
 
 /** How the hero is painted and animated for a primary weapon (HeroSpritePainter). */
 export type HeroWeaponStyle = 'SABER' | 'FIST' | 'SPEAR';
@@ -809,25 +817,25 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
   },
   {
     id: 'outland_frost_lotus',
-    name: '천산설연',
-    shortName: '설연',
-    hanja: '天山雪蓮',
+    name: '천잠빙화검',
+    shortName: '빙화',
+    hanja: '天蠶氷花劍',
     sect: '천산파',
     faction: 'OUTLAND',
     element: 'CHILL',
-    behavior: 'FROST_ORBIT',
-    description: '비취빛 서리 연꽃 3송이가 몸 주위를 회전하며 닿은 적을 베고 결빙 상태로 만듭니다.',
-    evolutionDesc: '★3 초식 진화: 서리 연꽃 5송이가 넓게 회전하고, 사라질 때 사방으로 서리 폭발을 방출합니다.',
+    behavior: 'SWING_BLOSSOM',
+    description: '3초간 검세를 펼쳐, 주무기를 휘두를 때마다 얼음꽃 모양의 차가운 검기 3송이를 몸 주위 사방으로 날려 관통하며 결빙시킵니다.',
+    evolutionDesc: '★3 초식 진화: 휘두를 때마다 얼음꽃 5송이가 날아가 적을 얼리고, 마무리 일격의 얼음꽃은 끝에서 서리 폭발합니다.',
     cooldown: 5.6,
-    damage: 26,
-    range: 115,
-    projectileSpeed: 0,
+    damage: 14,
+    range: 270,
+    projectileSpeed: 430,
     count: 3,
     color: 0x256347,
-    accentColor: 0x99f2e4,
+    accentColor: 0xcff6ff,
     fx: 'FROST_LOTUS',
     cost: 35,
-    evo: { count3: 5, orbitRadius: 96, orbitTime: 3.4, blastRadius3: 115, blastDamage3: 1.2 },
+    evo: { stanceTime: 3.0, perSwing: 3, perSwing3: 5, freeze3: 0.35, blastRadius3: 72, blastDamage3: 0.9 },
   },
 ];
 
@@ -1039,13 +1047,13 @@ export const SECT_FUSIONS: readonly SectFusionDef[] = [
   {
     id: 'lotus_gale',
     bit: FUSION_BITS.lotus_gale,
-    name: '설연폭풍진',
-    hanja: '雪蓮暴風陣',
+    name: '빙화폭풍진',
+    hanja: '氷花暴風陣',
     skillA: 'outland_frost_lotus',
     skillB: 'wind_blade',
     minStar: 2,
     color: '#256347',
-    description: '무영쾌검·일섬 시전 시 사방으로 비취 서리 연꽃 4송이가 관통 비산하며 빙풍한파 연쇄를 일으킵니다.',
+    description: '무영쾌검·일섬 시전 시 사방으로 얼음꽃 검기 4송이가 관통 비산하며 빙풍한파 연쇄를 일으킵니다.',
   },
 ];
 

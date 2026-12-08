@@ -254,7 +254,7 @@ const SPECS: readonly BakeSpec[] = [
   { key: 'shackleHands', mod: pfx.graspingHands, opts: { palette: IMPERIAL_INK }, t0: 0.05, t1: 2.75, outline: RIM, fps: 16, light: 0.4 },
   // 혈마강시진: a crimson hex sigil, its glyphs already lit, flaring and crumbling into embers over the blast
   { key: 'bloodSigil', mod: pfx.hexSigil, opts: { palette: BLOOD_INK }, t0: 1.55, t1: 3.7, outline: RIM, fps: 20, light: 0.45, centre: true },
-  // 천산설연 ★3: the orbiting lotus petals end in a pop of jade snowflakes
+  // 천잠빙화검 ★3: the finisher ice flowers end in a pop of jade snowflakes
   { key: 'jadeSnowBurst', mod: pfx.snowflakeBurst, opts: { palette: JADE_INK }, t0: 0, t1: 1.9, outline: RIM, fps: 20, light: 0.45, centre: true },
   // 패링 성공: two blades clash in a gold X, a four-point star rings out and gold sparks rain down
   { key: 'plasmaBlast', mod: pfx.plasmaExplosion, opts: { accent: pfx.PAL.electric.slice(0, 5), palette: pfx.PAL.electric }, t0: 0.03, t1: 0.75, outline: RIM, fps: 24, light: 0.45, centre: true },
