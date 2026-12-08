@@ -93,17 +93,19 @@
 `App.handleSlashVisual(ARMOR_BREAK)`가 아래를 재생합니다.
 
 - `MartialArtFX.spawnArmorBreak`: 무기별 마무리 pixelfx
-  - 도·권: 사거리의 45% 지점에 내려찍습니다. 크기는 사거리에 맞춰 늘어납니다.
+  - 도·권: 사거리의 45% 지점에 내려찍습니다. 크기는 사거리에 맞춰 늘어납니다. 흙먼지는 한지에 묻히지 않을 만큼만 옅게 굽고, 마지막 40% 프레임은 서서히 사라집니다(`fadeTail`).
   - 창: 바라보는 방향으로 사거리 끝까지 찌르고, 창끝에서 `critHit`이 터집니다.
 - 주홍 먹 비산 16방울
 - 적중한 적마다 `critHit`
 - 첫 발동 시 배너가 뜹니다(DOM, 캡처되지 않음).
 
-| 도 | 권 | 창 |
-|---|---|---|
-| ![](img/armorbreak_saber.webp) | ![](img/armorbreak_fist.webp) | ![](img/armorbreak_spear.webp) |
+| 도 | 권 |
+|---|---|
+| ![](img/armorbreak_saber.webp) | ![](img/armorbreak_fist.webp) |
 
-> 창의 파갑 일섬은 사거리가 480px이라 찌르기 끝이 캡처 영역 밖으로 나갑니다.
+창은 사거리가 480px이라 다른 장면보다 넓게 찍었습니다.
+
+![](img/armorbreak_spear.webp)
 
 ### 심법 개방 (컷 시각 0.1 / 0.35 / 1.2초)
 
@@ -362,7 +364,7 @@ node docs/fx-gallery/capture.cjs /tmp/fx-frames            # 전체 44장면 (�
 python3 docs/fx-gallery/stitch.py /tmp/fx-frames docs/fx-gallery/img
 ```
 
-- 장면 정의는 `capture.cjs`의 `scenes`에 있습니다.
+- 장면 정의는 `capture.cjs`의 `scenes`에 있습니다. 기본 캡처 영역은 주인공 주변 440×340이고, 사거리가 긴 장면은 `WIDE`에 따로 넓은 영역을 둡니다(현재 `armorbreak_spear`). `stitch.py`는 캡처 비율을 그대로 유지합니다.
 - 각 장면은 `src/fxPreview.ts`의 `window.__fx.*` 함수를 호출합니다: `primary` `parry` `armorBreak` `overdrive` `chain` `crossbow` `lotus` `corpse` `synergy` `hits` `status` 및 기존 무공 함수
 - 브라우저 콘솔에서 `__fx.parry('spear'); __fx.step(0.1)`처럼 직접 재생해 볼 수도 있습니다.
 - 필요 환경: Playwright(chromium), Python Pillow(webp 지원)

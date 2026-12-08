@@ -19,6 +19,9 @@ const aux = {
 for (const [k, ts] of Object.entries(aux)) for (const st of [1, 3]) scenes[`${k}_s${st}`] = T(`__fx.${k}(${st})`, ts);
 for (const id of ['fire_wind_chain', 'ice_thunder_shatter', 'thunder_fire_burst', 'ice_wind_blizzard']) scenes[`syn_${id}`] = T(`__fx.synergy('${id}')`, [0.1, 0.35, 0.7]);
 scenes.hits = T('__fx.hits()', [0.04, 0.12, 0.25]);
+// 기본 캡처 영역은 주인공 주변 440×340. 사거리가 긴 장면만 넓게 찍습니다 (창 파갑 일섬 480px).
+const CLIP = { x: 120, y: 80, width: 440, height: 340 };
+const WIDE = { armorbreak_spear: { x: 200, y: 30, width: 480, height: 400 } };
 scenes.status = T('__fx.status()', [0.5, 1.0, 1.6]);
 (async () => {
   const b = await chromium.launch();
@@ -35,7 +38,7 @@ scenes.status = T('__fx.status()', [0.5, 1.0, 1.6]);
     for (const [op, arg] of acts) {
       if (op === 'call') await pg.evaluate(arg);
       else if (op === 'step') await pg.evaluate((t) => window.__fx.step(t), arg);
-      else await pg.screenshot({ path: `${OUT}/${name}_${n++}.png`, clip: { x: 120, y: 80, width: 440, height: 340 } });
+      else await pg.screenshot({ path: `${OUT}/${name}_${n++}.png`, clip: WIDE[name] ?? CLIP });
     }
   }
   console.log(Object.keys(scenes).length, 'scenes');

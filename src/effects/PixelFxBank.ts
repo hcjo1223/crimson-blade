@@ -69,6 +69,8 @@ interface BakeSpec {
   outline?: [string, number];
   /** Playback speed multiplier (the frames are sampled at `fps`, played at fps × rate). */
   rate?: number;
+  /** Fade the last fraction (0-1) of a one-shot's frames out, so lingering dust or smoke never pops off. */
+  fadeTail?: number;
 }
 
 export interface BakedFx {
@@ -108,8 +110,8 @@ const FIST_GOLD = ['#1e1206', '#4a2c08', '#86520c', '#c48412', '#f0b424', '#ffe0
 const SPEAR_TEAL = ['#041014', '#0a2229', '#123c47', '#1d5e6b', '#257485', '#3aa6b4', '#7ed8e0', '#c8f8ff'];
 const GOLD_SPARKS = ['#fff3a6', '#ffe26b', '#ff8a2a', '#c9281f'];
 // rubble & dust kicked up by the slams: ink-dark for the 도, earthy gold for the 권 (pixelfx's own is a violet grey)
-const INK_DUST = '#2e2626';
-const GOLD_DUST = '#6a5434';
+const INK_DUST = '#5a4842';
+const GOLD_DUST = '#a88a52';
 const TEAL_SPARKS = ['#e8fdff', '#b8f6ff', '#5fd0dc', '#257485'];
 
 const SPECS: readonly BakeSpec[] = [
@@ -197,9 +199,9 @@ const SPECS: readonly BakeSpec[] = [
   { key: 'parrySpear', mod: pfx.spinSlash, opts: { palette: SPEAR_TEAL.slice(1), sparks: TEAL_SPARKS, radius: 62 }, size: [220, 110], origin: [110, 88], pivot: [0, -17], t0: 0, t1: 0.6, outline: RIM_SOFT, fps: 30, light: 0.45 },
   // ── 주무기별 파갑 일섬 (2박자) ──
   // 도: a glint overhead, then a thick ember arc slams into the floor ahead — cracks, dust, sparks
-  { key: 'breakSaber', mod: pfx.heavyCleave, opts: { palette: SABER_INK, stone: INK_DUST }, t0: 0.15, t1: 0.95, outline: RIM, fps: 30, light: 0.45 },
+  { key: 'breakSaber', mod: pfx.heavyCleave, opts: { palette: SABER_INK, stone: INK_DUST }, t0: 0.15, t1: 0.85, outline: RIM_SOFT, fps: 30, light: 0.45, fadeTail: 0.4 },
   // 권: a golden force comes down in a wedge — white slam with rays, a dome of force, a dent with cracks
-  { key: 'breakFist', mod: pfx.hammerSmash, opts: { palette: FIST_GOLD, stone: GOLD_DUST }, t0: 0.05, t1: 0.95, outline: RIM, fps: 30, light: 0.45 },
+  { key: 'breakFist', mod: pfx.hammerSmash, opts: { palette: FIST_GOLD, stone: GOLD_DUST }, t0: 0.05, t1: 0.85, outline: RIM_SOFT, fps: 30, light: 0.45, fadeTail: 0.4 },
   // 창: one long teal pierce with a four-point star at the tip (turned to face the target)
   {
     key: 'breakSpear',
@@ -211,7 +213,7 @@ const SPECS: readonly BakeSpec[] = [
     aim: true,
     t0: 0,
     t1: 0.55,
-    outline: RIM_SOFT,
+    outline: RIM,
     fps: 30,
     light: 0.45,
   },
@@ -219,7 +221,7 @@ const SPECS: readonly BakeSpec[] = [
   // 도 劍域: a great crimson ring of sword-qi whirls round the hero
   { key: 'awakenSaber', mod: pfx.spinSlash, opts: { palette: SABER_INK.slice(1), sparks: GOLD_SPARKS, radius: 78 }, size: [260, 130], origin: [130, 104], pivot: [0, -17], t0: 0, t1: 0.7, outline: RIM, fps: 30, light: 0.45 },
   // 권 金剛: the floor flashes and cracks, two golden shock fronts race out
-  { key: 'awakenFist', mod: pfx.groundSlam, opts: { palette: FIST_GOLD.slice(1), stone: GOLD_DUST, reach: 110 }, t0: 0, t1: 1.1, outline: RIM, fps: 20, light: 0.45 },
+  { key: 'awakenFist', mod: pfx.groundSlam, opts: { palette: FIST_GOLD.slice(1), stone: GOLD_DUST, reach: 110 }, t0: 0, t1: 1.1, outline: RIM, fps: 20, light: 0.45, fadeTail: 0.35 },
   // 창 雷槍: a teal thunder spear strikes down onto the hero (sampled from the instant the bolt lands)
   { key: 'awakenSpear', mod: pfx.lightningStrike, opts: { palette: SPEAR_TEAL, sparks: TEAL_SPARKS }, t0: 0.79, t1: 1.8, outline: RIM, fps: 16, light: 0.45 },
   // ★3 evolutions
@@ -465,6 +467,7 @@ export class PixelFxBank {
     let sumX = 0;
     let sumY = 0;
     const rim = spec.outline ? new Uint8Array(w * h) : null;
+    const fadeFrom = !loop && spec.fadeTail ? Math.floor(count * (1 - spec.fadeTail)) : count;
     for (let i = 0; i < count; i++) {
       pfx.clearFrame(frame);
       inst.draw(frame, spec.layer);
@@ -472,6 +475,10 @@ export class PixelFxBank {
       pfx.composite(frame, img.data, null, spec.light);
       const d = img.data;
       if (spec.outline) PixelFxBank.outline(d, w, h, spec.outline[0], spec.outline[1], rim);
+      if (fadeFrom < count && i >= fadeFrom) {
+        const k = (count - i) / (count - fadeFrom + 1);
+        for (let j = 3; j < d.length; j += 4) d[j] = d[j] * k;
+      }
       for (let y = 0; y < h; y++) {
         for (let x = 0; x < w; x++) {
           const a = d[(y * w + x) * 4 + 3];
