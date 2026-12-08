@@ -71,3 +71,5 @@ export const stormCloud: PixelFxModule;
 export const divineShield: PixelFxModule;
 export const acidSplash: PixelFxModule;
 export const darkExplosion: PixelFxModule;
+export const electrified: PixelFxModule;
+export const heavyLanding: PixelFxModule;
