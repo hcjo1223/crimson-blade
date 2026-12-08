@@ -59,7 +59,10 @@ export type PixelFxKey =
   | 'taijiDustFront'
   | 'flyingSword'
   | 'goldSpear'
-  | 'inkSplat';
+  | 'inkSplat'
+  | 'tortoiseShell'
+  | 'bloodBlast'
+  | 'venomSplash';
 
 interface BakeSpec {
   key: PixelFxKey;
@@ -264,6 +267,10 @@ const SPECS: readonly BakeSpec[] = [
   { key: 'plumFlurry', mod: pfx.daggerFlurry, opts: { palette: PLUM_BLADE, sparks: PLUM_GLINTS }, t0: 0, t1: 0.9, outline: RIM_SOFT, fps: 30, light: 0.45, centre: true },
   // 현무빙갑: a bubble of ice-blue light round the hero, meridians turning, a sheen sweeping across
   { key: 'iceShield', mod: pfx.divineShield, opts: { palette: ICE_INK, radius: 29 }, outline: RIM_SOFT, fps: 24, light: 0.45 },
+  // 혈마강시진: the jiangshi bursts — a void tears open in a crimson ring and blood-smoke boils up (dark-explosion)
+  { key: 'bloodBlast', mod: pfx.darkExplosion, opts: { palette: BLOOD_INK }, t0: 1.6, t1: 3.3, fps: 20, light: 0.4, fadeTail: 0.35 },
+  // 만천화우: venom splashes up where the needles land and spreads into a hissing jade stain (acid-splash)
+  { key: 'venomSplash', mod: pfx.acidSplash, opts: { palette: JADE_INK }, t0: 0.33, t1: 2.4, fps: 20, light: 0.35, fadeTail: 0.35 },
   // 백보신권·뇌전 ★3: the blue thunder orb bursting out of the last enemy
   // 금의포박쇄: violet shadow arms burst out of a pool under the snared enemy, clench and drag it down —
   // sampled from the splash to just before they sink, stretched over the root's duration
@@ -296,6 +303,8 @@ const SPECS: readonly BakeSpec[] = [
   { key: 'goldSpear', mod: wx.goldSpear, outline: RIM_SOFT, fps: 30, light: 0.35 },
   // 어검술·무영쾌검 적중: black ink bursts out of the cut — a spiky blot, drops that land as dots, streaks
   { key: 'inkSplat', mod: wx.inkSplat, fps: 30, light: 0.3, centre: false },
+  // 현무빙갑: a tortoise shell of frosted ice laid flat under the feet, a cold sheen sweeping its plates
+  { key: 'tortoiseShell', mod: wx.tortoiseShell, layer: 'back', fps: 20, light: 0.3 },
   // 풍 속성 적중: the same stroke, short and snapped open almost at once
   { key: 'inkCut', mod: wx.inkLine, opts: { length: 52, width: 6, sweep: 0.04, seed: 9 }, size: [80, 36], origin: [10, 18], t0: 0, t1: 0.75, fps: 30, light: 0.3 },
   { key: 'plasmaBlast', mod: pfx.plasmaExplosion, opts: { accent: pfx.PAL.electric.slice(0, 5), palette: pfx.PAL.electric }, t0: 0.03, t1: 0.75, outline: RIM, fps: 24, light: 0.45, centre: true },

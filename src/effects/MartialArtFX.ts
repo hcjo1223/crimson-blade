@@ -121,8 +121,6 @@ const FIST_SCALE = 2.2;
 const FIST_RIGS = 4;
 const FIST_GHOSTS = 3;
 const SHOCK_LIFE = 0.36; // 구천뇌격: 벼락 맞은 바닥의 그을음과 갈라진 금 (서서히 식음)
-const B_VENOM = 7; // 만천화우: 독침이 꽂힌 자리에 번지는 독 얼룩
-const B_TORTOISE = 8; // 현무빙갑: 발밑 거북 등껍질 + 몸을 감싸는 서리 아우라, 등껍질이 터지며 서리 파동
 /** 현무빙갑 barrier bubble (pixelfx divine-shield in ice ink) round the hero */
 const ICE_SHIELD_SCALE = 1.45;
 /** 어림파진창 황금 창기 · 황금 용 */
@@ -148,11 +146,15 @@ const B_ICE_ROOT = 9; // 현무빙갑 ★3: 속박된 적의 발을 가두는 �
 const AURA_RX = 30;
 /** 현무빙갑: tortoise shell laid flat under the feet */
 const GROUND_SHELL_R = 60;
-const SHELL_BURST_T = 0.3; // fraction of the cast when the shell's rim cracks and the frost wave runs out
+/** pixelfx-wuxia tortoise shell radius and pixelfx frost-nova reach, in their own pixels (their options) */
+const TORTOISE_SHELL_R = 32;
+/** pixelfx blast radii for 혈마강시진 (dark-explosion) and 만천화우 (acid-splash), in their own pixels */
+const BLOOD_BLAST_R = 62;
+const VENOM_SPLASH_R = 36;
+const FROST_NOVA_REACH = 104;
 const ICE_BLUE = 0x4a89bc;
 /** deeper ice ink for frost marks that must read on the bright paper (status flakes, frost hit shards) */
 const ICE_INK_DEEP = 0x2c58aa;
-const ICE_DEEP = 0x1d3b57;
 /** 만천화우: needles leave the hand this high, arc this high per px thrown (capped), three to a throw */
 const NEEDLE_HAND_Y = 40;
 const NEEDLE_ARC_BASE = 90;
@@ -320,7 +322,6 @@ export class MartialArtFX {
   /** seconds the 현무빙갑 ★3 guard has been up (fade-in) */
   private guardTime = 0;
   /** this frame's dt, for burst drawers that shed particles */
-  private frameDt = 0;
 
   /** 태극혜검진 rig: prebuilt geometry, only turned / squashed / faded per frame (see updateTaijiRig) */
   /** 금의포박쇄: the half of the whirl behind the hero is drawn on the floor layer */
@@ -335,8 +336,6 @@ export class MartialArtFX {
   private taijiDust = false;
 
   /** 현무빙갑 ★3 guard rig: prebuilt floor shell + two aura poses cross-faded (see updateGuard) */
-  private readonly guardShellG = new Graphics();
-  private guardBuilt = false;
 
   /**
    * 혈천파쇄권 pixel-art sprite pools (baked lazily by PalmFxPainter):
@@ -411,8 +410,6 @@ export class MartialArtFX {
     this.groundGfx = new Graphics();
     groundLayer.addChild(this.groundGfx);
     // prebuilt rigs for the always-on whirls (태극혜검진, 현무빙갑 ★3 guard)
-    this.guardShellG.visible = false;
-    groundLayer.addChild(this.guardShellG);
     // 혈천파쇄권 pixel-art pools on the floor: bases, upright flames, impact bursts, and shadows
     for (let r = 0; r < POOL_RIGS; r++) {
       const sp = new Sprite(Texture.EMPTY);
@@ -534,12 +531,13 @@ export class MartialArtFX {
       if (k === 'FIREBALL') this.ensurePalmFx();
       if (k === 'FLAME_LOTUS') this.pixel.get('plumFlurry');
       if (k === 'LIGHTNING_BOLT') this.pixel.prepare(['skyStrike', 'thunderCloud']);
-      if (k === 'FROST_NOVA') this.pixel.get('iceShield');
+      if (k === 'FROST_NOVA') this.pixel.prepare(['iceShield', 'tortoiseShell', 'frostNova']);
       if (k === 'THUNDER_ORB') {
         this.pixel.get('plasmaBlast');
         this.ensureFistRigs();
       }
-      if (k === 'BLOOD_SEAL') this.pixel.get('bloodSigil');
+      if (k === 'BLOOD_SEAL') this.pixel.prepare(['bloodSigil', 'bloodBlast']);
+      if (k === 'POISON_NEEDLE') this.pixel.get('venomSplash');
       if (k === 'FROST_LOTUS') this.pixel.prepare(['jadeSnowBurst', 'iceFlower']);
       if (k === 'WIND_CRESCENT') this.pixel.prepare(['inkLine', 'inkSplat']);
       if (k === 'INK_SWORD') this.pixel.prepare(['flyingSword', 'inkSplat']);
@@ -594,9 +592,19 @@ export class MartialArtFX {
         break;
 
       case 'FROST_NOVA':
-        // 현무빙갑: a tortoise-shell dome of ice snaps shut over the hero, then bursts — shards fly and a frost
-        // wave runs out over the floor to the skill's radius, ice spikes jutting up along its front
-        this.spawnBurst(B_TORTOISE, x, y, 0, radius, star, color, accent, big ? 0.85 : 0.75, true);
+        // 현무빙갑: a pixelfx tortoise shell of ice is laid under the feet, then cracks — shards fly and a pixelfx
+        // frost nova erupts a ring of ice crystals out to the skill's radius
+        {
+          const shellR = GROUND_SHELL_R * (big ? 1.12 : 1);
+          this.pixel.play('tortoiseShell', x, y, shellR / TORTOISE_SHELL_R, 0.32, 0, false, true, x, y, true, 1, 0, 0.12);
+          this.pixel.play('frostNova', x, y, radius / FROST_NOVA_REACH, big ? 1.35 : 1.2, 0, false, false, 0, 0, false);
+          const n = big ? 16 : 11;
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * TAU + Math.random() * 0.3;
+            const sp = 200 + Math.random() * 180;
+            this.emit(TEX_SHARD, x + Math.cos(a) * shellR, y + Math.sin(a) * shellR * TAIJI_SQUASH, Math.cos(a) * sp, Math.sin(a) * sp * TAIJI_SQUASH - 70, 0.3 + Math.random() * 0.2, 0.6 + Math.random() * 0.35, 0.2, i % 2 ? FROST_WHITE : accent, 0.95, 0.88, 380, (Math.random() - 0.5) * 12);
+          }
+        }
         // the ice-blue barrier bubble closing over the hero
         this.pixel.play('iceShield', x, y + 4, ICE_SHIELD_SCALE * (big ? 1.12 : 1), big ? 0.95 : 0.85, 0, false, true, x, y);
         break;
@@ -690,7 +698,8 @@ export class MartialArtFX {
           break;
         }
         // 혈마강시진: 붉은 혈인 폭발 충격파 + 먹불꽃 비산, 그 위로 주홍 혈인(血印) 부적이 타오르다 부서진다
-        this.spawnBurst(B_SCORCH, x, y, 0, Math.max(40, radius * 0.72), star, 0xa81b12, 0xff6b35, 0.48, false);
+        // (pixelfx dark-explosion in blood: a void that tears open, a crimson ring and boiling blood-smoke)
+        this.pixel.play('bloodBlast', x, y + 8, Math.max(40, radius) / BLOOD_BLAST_R, big ? 1.35 : 1.2);
         const sigil = this.pixel.get('bloodSigil');
         this.pixel.play('bloodSigil', x, y - radius * 0.35, (radius * 1.5) / sigil.width, 0.85);
         const count = big ? 18 : 13;
@@ -970,18 +979,15 @@ export class MartialArtFX {
         this.spawnBurst(B_RIPPLE, x, y, 0, radius, 3, INK, PAPER_WHITE, 0.32, false);
         return;
       case 'VENOM': {
-        // 만천화우 landing: green venom splashes out, a stain spreads on the floor, toxic mist curls up
+        // 만천화우 landing: green venom splashes out and a hissing stain spreads on the floor
         // (x2 = 1: ★3 paralysis — a denser cloud and lime sparks crackling round the body)
         const para = x2 === 1;
-        this.spawnBurst(B_VENOM, x, y, 0, radius * (para ? 2.4 : 1.8), para ? 3 : 1, VENOM_GREEN, VENOM_LIME, 0.9, false);
+        // (pixelfx acid-splash in 새외 jade: a splash that spreads into a hissing stain)
+        this.pixel.play('venomSplash', x, y + 6, (radius * (para ? 2.4 : 1.8)) / VENOM_SPLASH_R, para ? 1.3 : 1.1, 0, false, false, 0, 0, true);
         for (let i = 0; i < 7; i++) {
           const a = Math.random() * TAU;
           const sp = 80 + Math.random() * 120;
           this.emit(TEX_INK, x, y - radius * 0.6, Math.cos(a) * sp, Math.sin(a) * sp * 0.6 - 90, 0.35 + Math.random() * 0.2, 0.2 + Math.random() * 0.12, 0.06, i % 3 === 0 ? VENOM_LIME : VENOM_GREEN, 0.9, 0.92, 420, 0);
-        }
-        const mist = para ? 6 : 3;
-        for (let i = 0; i < mist; i++) {
-          this.emit(TEX_GLOW, x + (Math.random() - 0.5) * radius * 1.6, y - Math.random() * radius, (Math.random() - 0.5) * 16, -25 - Math.random() * 25, 0.7 + Math.random() * 0.4, 0.9 + Math.random() * 0.5, 1.6, i % 2 ? VENOM_GREEN : 0x5c7a2e, 0.32, 0.97, 0, 0);
         }
         if (para) {
           for (let i = 0; i < 6; i++) {
@@ -1231,7 +1237,6 @@ export class MartialArtFX {
     for (let r = 0; r < PALM_GHOST_POOL; r++) this.palmGhostSprites[r].visible = false;
     this.palmShadowUsed = 0;
     this.palmGhostUsed = 0;
-    this.guardShellG.visible = false;
     this.guardTime = 0;
     this.lineLive.fill(0);
     this.trailGfx.clear();
@@ -1248,7 +1253,6 @@ export class MartialArtFX {
     guardRemaining = 0
   ): void {
     this.time += dt;
-    this.frameDt = dt;
     this.playerX = playerX;
     this.playerY = playerY;
 
@@ -1272,67 +1276,16 @@ export class MartialArtFX {
   private updateGuard(dt: number, remaining: number): void {
     if (remaining <= 0) {
       this.guardTime = 0;
-      this.guardShellG.visible = false;
       return;
     }
-    // ★3 guard: the ice barrier bubble stays over the hero for the guard's whole life
-    if (this.guardTime === 0) this.pixel.play('iceShield', this.playerX, this.playerY + 4, ICE_SHIELD_SCALE * 1.12, remaining, 0, false, true, this.playerX, this.playerY);
+    // ★3 guard: the ice barrier bubble stays over the hero, the ice shell laid under the feet, for the guard's life
+    if (this.guardTime === 0) {
+      this.pixel.play('iceShield', this.playerX, this.playerY + 4, ICE_SHIELD_SCALE * 1.12, remaining, 0, false, true, this.playerX, this.playerY);
+      this.pixel.play('tortoiseShell', this.playerX, this.playerY, (GROUND_SHELL_R * 1.12) / TORTOISE_SHELL_R, remaining, 0, false, true, this.playerX, this.playerY, true, 1, 0, 0.4);
+    }
     this.guardTime += dt;
     const a = clamp01((this.guardTime - 0.2) / 0.3) * clamp01(remaining / 0.5);
-    if (!this.guardBuilt) {
-      this.guardBuilt = true;
-      // shell geometry at the origin, drawn once
-      this.drawGroundShell(0, 0, GROUND_SHELL_R * 1.12, 0.2, 0.6, 1.6, this.guardShellG);
-    }
-    const x = this.playerX;
-    const y = this.playerY;
-    this.guardShellG.visible = a > 0;
-    this.guardShellG.position.set(x, y);
-    this.guardShellG.alpha = a * (0.8 + 0.2 * Math.sin(this.time * 4));
-    this.auraMotes(dt, x, y, 7 * a);
-  }
-
-  /**
-   * Tortoise shell laid flat on the floor at (x, y), radius r: a frosted disc, the centre plate, the ring of
-   * plates round it (turned 30°), spokes out to a rim of small marginal scutes.
-   */
-  private drawGroundShell(x: number, y: number, r: number, fillA: number, lineA: number, lineW: number, target?: Graphics): void {
-    const g = target ?? this.groundGfx;
-    const sq = TAIJI_SQUASH;
-    const rx = r;
-    const ry = r * sq;
-    g.ellipse(x, y, rx, ry);
-    this.fl(g, FROST_WHITE, fillA);
-    for (let ring = 0; ring < 2; ring++) {
-      const rr = ring === 0 ? 0.34 : 0.7;
-      const off = ring === 0 ? 0 : Math.PI / 6;
-      for (let k = 0; k <= 6; k++) {
-        const ang = off + (k * TAU) / 6 - Math.PI / 2;
-        const px = x + Math.cos(ang) * rr * rx;
-        const py = y + Math.sin(ang) * rr * ry;
-        if (k === 0) g.moveTo(px, py);
-        else g.lineTo(px, py);
-      }
-    }
-    for (let k = 0; k < 6; k++) {
-      const a0 = (k * TAU) / 6 - Math.PI / 2;
-      g.moveTo(x + Math.cos(a0) * 0.34 * rx, y + Math.sin(a0) * 0.34 * ry);
-      g.lineTo(x + Math.cos(a0) * 0.61 * rx, y + Math.sin(a0) * 0.61 * ry);
-      const a1 = a0 + Math.PI / 6;
-      g.moveTo(x + Math.cos(a1) * 0.7 * rx, y + Math.sin(a1) * 0.7 * ry);
-      g.lineTo(x + Math.cos(a1) * 0.86 * rx, y + Math.sin(a1) * 0.86 * ry);
-    }
-    this.st(g, lineW, ICE_BLUE, lineA);
-    // marginal scutes: an inner rim with ticks out to the edge
-    g.ellipse(x, y, rx * 0.86, ry * 0.86);
-    for (let k = 0; k < 16; k++) {
-      const ang = (k * TAU) / 16;
-      g.moveTo(x + Math.cos(ang) * 0.86 * rx, y + Math.sin(ang) * 0.86 * ry);
-      g.lineTo(x + Math.cos(ang) * rx, y + Math.sin(ang) * ry);
-    }
-    this.st(g, lineW * 0.7, ICE_BLUE, lineA * 0.8);
-    g.ellipse(x, y, rx, ry);
-    this.st(g, lineW + 1, ICE_DEEP, lineA * 0.85);
+    this.auraMotes(dt, this.playerX, this.playerY, 7 * a);
   }
 
   /** Frost motes rising off the barrier round the hero's feet at (x, y). */
@@ -1636,8 +1589,6 @@ export class MartialArtFX {
     const t = clamp01(b.age / b.duration);
     if (b.kind === B_MUZZLE) this.drawMuzzle(g, b, t);
     else if (b.kind === B_RIPPLE) this.drawRipple(g, b, t);
-    else if (b.kind === B_VENOM) this.drawVenom(b, t);
-    else if (b.kind === B_TORTOISE) this.drawTortoise(g, b, t);
     else if (b.kind === B_ICE_ROOT) this.drawIceRoot(g, b, t);
     else if (b.kind === B_SCORCH) this.drawScorch(b, t);
     else if (b.kind === B_FIST) this.drawFist(g, b, t);
@@ -2312,82 +2263,6 @@ export class MartialArtFX {
     if (hot > 0) this.st(g, 1.2, b.accent, 0.95 * hot);
   }
 
-  /**
-   * 현무빙갑 cast — a tortoise shell of ice spreads flat under the feet (overshooting a little) while a frost
-   * aura wraps the body; at SHELL_BURST_T the shell's rim cracks, shards skitter out and a jagged frost ring
-   * runs over the floor to the radius with ice spikes jutting up along its front. The aura then lets go
-   * (★3: the guard keeps both shell and aura up).
-   */
-  private drawTortoise(g: Graphics, b: FxBurst, t: number): void {
-    const big = b.star === 3;
-    const shellR = GROUND_SHELL_R * (big ? 1.12 : 1);
-    if (t < SHELL_BURST_T) {
-      const k = t / SHELL_BURST_T;
-      const s = k < 0.45 ? 0.5 + 0.62 * easeOutCubic(k / 0.45) : 1.12 - 0.12 * ((k - 0.45) / 0.55);
-      const glow = k > 0.6 ? (k - 0.6) / 0.4 : 0;
-      this.drawGroundShell(b.x, b.y, shellR * s, 0.32 + 0.25 * glow, 0.95, 2 + glow * 1.4);
-    } else {
-      const k = clamp01((t - SHELL_BURST_T) / 0.3);
-      if (k < 1) this.drawGroundShell(b.x, b.y, shellR * (1 + 0.08 * k), 0.3 * (1 - k), 0.9 * (1 - k), 2);
-      if (b.step === 0) {
-        b.step = 1;
-        const n = big ? 16 : 11;
-        for (let i = 0; i < n; i++) {
-          const a = (i / n) * TAU + Math.random() * 0.3;
-          const sp = 200 + Math.random() * 180;
-          this.emit(TEX_SHARD, b.x + Math.cos(a) * shellR, b.y + Math.sin(a) * shellR * TAIJI_SQUASH, Math.cos(a) * sp, Math.sin(a) * sp * TAIJI_SQUASH - 70, 0.3 + Math.random() * 0.2, 0.6 + Math.random() * 0.35, 0.2, i % 2 ? FROST_WHITE : b.accent, 0.95, 0.88, 380, (Math.random() - 0.5) * 12);
-        }
-        this.emit(TEX_GLOW, b.x, b.y - 10, 0, 0, 0.2, 3.4, 1, FROST_WHITE, 0.75, 1, 0, 0);
-      }
-    }
-    // frost motes rise off the barrier while it holds (the bubble itself is the iceShield pixelfx)
-    const auraA = clamp01(t / 0.12) * (1 - clamp01((t - 0.55) / 0.45));
-    this.auraMotes(this.frameDt, b.x, b.y, 25 * auraA);
-
-    // frost wave across the floor (world coords on the ground layer)
-    const wt = (t - SHELL_BURST_T * 0.8) / (1 - SHELL_BURST_T * 0.8);
-    if (wt <= 0) return;
-    const run = easeOutCubic(clamp01(wt / 0.7));
-    const fade = 1 - clamp01((wt - 0.45) / 0.55);
-    const R = 28 + (b.radius - 28) * run;
-    const sq = TAIJI_SQUASH;
-    const gg = this.groundGfx;
-    const teeth = 28;
-    for (let i = 0; i <= teeth; i++) {
-      const a = (i / teeth) * TAU;
-      const rr = R * (i % 2 === 0 ? 1 : 0.9 + 0.05 * hash01(b.seed, i));
-      const px = b.x + Math.cos(a) * rr;
-      const py = b.y + Math.sin(a) * rr * sq;
-      if (i === 0) gg.moveTo(px, py);
-      else gg.lineTo(px, py);
-    }
-    gg.closePath();
-    this.fl(gg, b.accent, 0.22 * fade);
-    gg.ellipse(b.x, b.y, R, R * sq);
-    this.st(gg, 3, ICE_BLUE, 0.7 * fade);
-    gg.ellipse(b.x, b.y, R * 0.93, R * 0.93 * sq);
-    this.st(gg, 1.2, 0xffffff, 0.8 * fade);
-
-    // ice spikes jutting up along the wave front (in front of / over the figures)
-    const spikes = big ? 18 : 13;
-    const rise = 1 - clamp01((wt - 0.55) / 0.45);
-    for (let i = 0; i < spikes; i++) {
-      const a = ((i + hash01(b.seed, i + 50) * 0.6) / spikes) * TAU;
-      const px = Math.cos(a) * R;
-      const py = Math.sin(a) * R * sq;
-      const h = (14 + 12 * hash01(b.seed, i + 90)) * (big ? 1.25 : 1) * rise * clamp01(wt * 4);
-      if (h < 1) continue;
-      const w = 4 + 2 * hash01(b.seed, i + 7);
-      const lean = Math.cos(a) * 4;
-      g.moveTo(px - w, py);
-      g.lineTo(px + lean, py - h);
-      g.lineTo(px + w, py);
-      g.closePath();
-    }
-    this.fl(g, FROST_WHITE, 0.92 * fade);
-    this.st(g, 1.1, ICE_BLUE, 0.9 * fade);
-  }
-
   /** 현무빙갑 ★3 root: a ring of ice spikes clamped round an enemy's feet; they crack apart when it ends. */
   private drawIceRoot(g: Graphics, b: FxBurst, t: number): void {
     const life = b.duration;
@@ -2430,24 +2305,6 @@ export class MartialArtFX {
       this.fl(g, FROST_WHITE, (row === 0 ? 0.75 : 0.92) * end);
       this.st(g, 1.2, ICE_BLUE, 0.9 * end);
     }
-  }
-
-  /** 만천화우 landing stain on the floor: a green splotch spreading under a thin ring, then soaking away. */
-  private drawVenom(b: FxBurst, t: number): void {
-    const gg = this.groundGfx;
-    const spread = easeOutCubic(clamp01(t / 0.25));
-    const fade = 1 - clamp01((t - 0.3) / 0.7);
-    if (fade <= 0) return;
-    const r = b.radius * (0.5 + 0.5 * spread);
-    // a lumpy splotch: three overlapping ellipses offset by the seed
-    for (let k = 0; k < 3; k++) {
-      const a = b.seed * TAU + k * 2.1;
-      const o = r * 0.22;
-      gg.ellipse(b.x + Math.cos(a) * o, b.y + Math.sin(a) * o * 0.5, r * (0.7 - k * 0.1), r * (0.7 - k * 0.1) * 0.5);
-    }
-    this.fl(gg, b.color, 0.3 * fade);
-    gg.ellipse(b.x, b.y, r * 1.05, r * 0.52);
-    this.st(gg, 1.6, b.accent, 0.6 * fade * (1 - spread * 0.5));
   }
 
   /**

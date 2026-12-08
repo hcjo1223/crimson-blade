@@ -9,3 +9,4 @@ export * as taijiBlades from "./taiji-blades.js";
 export * as flyingSword from "./flying-sword.js";
 export * as goldSpear from "./gold-spear.js";
 export * as inkSplat from "./ink-splat.js";
+export * as tortoiseShell from "./tortoise-shell.js";

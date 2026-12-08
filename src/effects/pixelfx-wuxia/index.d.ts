@@ -8,3 +8,4 @@ export const taijiBlades: PixelFxModule;
 export const flyingSword: PixelFxModule;
 export const goldSpear: PixelFxModule;
 export const inkSplat: PixelFxModule;
+export const tortoiseShell: PixelFxModule;
