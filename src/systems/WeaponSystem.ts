@@ -234,6 +234,8 @@ const SWORD_TURN = 11;
 const SWORD_ACCEL = 7;
 /** 천잠빙화검: shortest gap (s) between two swings' ice-flower rings. */
 const BLOSSOM_GAP = 0.12;
+/** 어림파진창 ★3: emitCast radius that marks the golden dragon's roar (MartialArtFX CROSSBOW_BOLT cast). */
+export const DRAGON_CAST = -1;
 /** 금의포박쇄: knockback speed (px/s, decays at knockbackDecay) of a chain blow — about a 60 px bat outward. */
 const WHIRL_KNOCK = 790;
 const ORBIT_SQUASH = 0.55;
@@ -729,8 +731,8 @@ export class WeaponSystem {
       q.active = false;
       const def = q.def!;
       if (q.kind === 0) {
-        const p = this.fireProjectile(def, q.star, q.angle, q.damage, q.range, q.radius, q.pierce);
-        if (p && q.x > 0) this.armVolleyBlast(p, def);
+        if (q.x > 0) this.fireGoldDragon(def, q.star, q.angle, q.damage, q.range);
+        else this.fireProjectile(def, q.star, q.angle, q.damage, q.range, q.radius, q.pierce);
       } else if (q.kind === 3) {
         this.emitBurstAt(def, q.star, q.x, q.y, q.range, true);
         this.emitEffect('PLUM', q.x, q.y, q.star === 3 ? 1 : 0, 0, q.range);
@@ -817,9 +819,9 @@ export class WeaponSystem {
           p.hitIds[p.hitCount % HIT_MEMORY] = idx;
           p.hitCount++;
           const hitAngle = Math.atan2(p.vy, p.vx);
-          // 문파 융합 — 뇌쇄참수진: 속박된 적에게 어림군 연노 적중 시 확정 치명 + 110px 빙뢰 폭발
+          // 문파 융합 — 뇌쇄참수진: 포박된 적에게 어림파진창 적중 시 확정 치명 + 110px 빙뢰 폭발
           const isChainCrossbowProc =
-            p.fx === 'CROSSBOW_BOLT' &&
+            (p.fx === 'CROSSBOW_BOLT' || p.fx === 'GOLD_DRAGON') &&
             enemy.rootTimer > 0 &&
             (this.fusionMask & FUSION_BITS.chain_crossbow) !== 0;
           const isCrit =
@@ -831,17 +833,12 @@ export class WeaponSystem {
           const ex = enemy.x;
           const ey = enemy.y;
           // 어검술's swords and 무영쾌검's flash splash ink instead of the plain spark
-          this.hitFx = p.fx === 'INK_SWORD' || p.fx === 'WIND_CRESCENT' ? p.fx : null;
+          this.hitFx = p.fx === 'INK_SWORD' || p.fx === 'WIND_CRESCENT' || p.fx === 'CROSSBOW_BOLT' || p.fx === 'GOLD_DRAGON' ? p.fx : null;
           this.damageEnemy(enemy, dmg, p.element, hitAngle, isCrit, true);
           this.hitFx = null;
 
           if (isChainCrossbowProc) {
-            this.triggerBlast(ex, ey, 110, Math.round(p.damage * 1.4), 'THUNDER', 0x7b4b94, 0xffe066);
-          }
-          if (p.fx === 'CROSSBOW_BOLT' && p.blastRadius > 0) {
-            // 연노 ★3 마지막 쇠뇌: 첫 적중 지점에서 1회만 폭발 (endProjectile에서 다시 터지지 않도록 해제)
-            this.triggerBlast(ex, ey, p.blastRadius, Math.round(p.damage * p.blastDamage), 'THUNDER', p.color, p.accentColor);
-            p.blastRadius = 0;
+            this.triggerBlast(ex, ey, 110, Math.round(p.damage * 1.4), 'THUNDER', 0x9a6b16, 0xfff1a8);
           }
 
           if (p.freeze > 0 && enemy.active) {
@@ -1067,32 +1064,38 @@ export class WeaponSystem {
     }
   }
 
-  /** 어림군 연노: rapid piercing thunder crossbow burst along facing direction. */
+  /** 어림파진창: three golden spear-qi bolts thrust forward in quick succession; ★3 a golden dragon follows. */
   private castRapidVolley(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
     const evo = def.evo;
     const s3 = star === 3;
-    const total = s3 ? (evo?.count3 ?? 8) : def.count + (star === 2 ? 1 : 0);
-    const pierce = s3 ? (evo?.pierce3 ?? 4) : (evo?.basePierce ?? 2) + (star === 2 ? 1 : 0);
-    const gap = evo?.volleyGap3 ?? 0.065;
+    const total = s3 ? (evo?.count3 ?? 3) : def.count;
+    const pierce = s3 ? (evo?.pierce3 ?? 5) : (evo?.basePierce ?? 3) + (star === 2 ? 1 : 0);
+    const gap = evo?.volleyGap3 ?? 0.085;
     const base = this.player.facingAngle;
     this.emitCast(def, star, base, 14);
     for (let i = 0; i < total; i++) {
-      const spread = (Math.random() - 0.5) * 0.09;
-      // ★3: the last bolt carries the 뇌전 폭발 (queue x=1 marks it)
-      const finale = s3 && i === total - 1 ? 1 : 0;
-      if (i === 0) {
-        const p = this.fireProjectile(def, star, base + spread, damage, range, 10, pierce);
-        if (p && finale) this.armVolleyBlast(p, def);
-      } else {
-        this.queue(0, i * gap, def, star, base + spread, damage, range, 10, pierce, finale, 0);
-      }
+      // 1·2·3타: slight alternating offsets, like three thrusts of the spear
+      const spread = (i === 1 ? -0.035 : i === 2 ? 0.035 : 0) + (Math.random() - 0.5) * 0.02;
+      if (i === 0) this.fireProjectile(def, star, base + spread, damage, range, 11, pierce);
+      else this.queue(0, i * gap, def, star, base + spread, damage, range, 11, pierce, 0, 0);
     }
+    // ★3: the golden dragon (queue x = 1 marks it)
+    if (s3) this.queue(0, total * gap + 0.06, def, star, base, damage, range, 0, 0, 1, 0);
   }
 
-  /** 어림군 연노 ★3: the final bolt bursts into a 뇌전 폭발 on its first hit. */
-  private armVolleyBlast(p: ProjectileInstance, def: AuxiliarySkillDef): void {
-    p.blastRadius = def.evo?.blastRadius3 ?? 95;
-    p.blastDamage = def.evo?.blastDamage3 ?? 1.4;
+  /** 어림파진창 ★3: a giant golden dragon of spear qi that pierces everything in front of the hero. */
+  private fireGoldDragon(def: AuxiliarySkillDef, star: 1 | 2 | 3, angle: number, damage: number, range: number): void {
+    const evo = def.evo;
+    const a = angle;
+    const p = this.fireProjectile(def, star, a, Math.round(damage * (evo?.dragonDamage3 ?? 2.4)), range * 1.1, evo?.dragonRadius3 ?? 30, PIERCE_ALL);
+    if (!p) return;
+    const speed = evo?.dragonSpeed3 ?? 560;
+    p.fx = 'GOLD_DRAGON';
+    p.vx = Math.cos(a) * speed;
+    p.vy = Math.sin(a) * speed;
+    p.speed = speed;
+    p.life = (range * 1.1) / speed;
+    this.emitCast(def, star, a, DRAGON_CAST);
   }
 
   /** 혈마강시진: crimson blood-seal detonation under enemy cluster (plus passive corpse blasts). */

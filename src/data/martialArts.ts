@@ -72,8 +72,9 @@ export type MartialFxKind =
   | 'LIGHTNING_BOLT' // 구천뇌격: 하늘 벼락
   | 'THUNDER_ORB' // 백보신권·뇌전: 연쇄 번개
   | 'INK_SWORD' // 어검술·묵룡: 공전 먹물 비검
-  | 'IMPERIAL_CHAIN' // 금의포박쇄: 자줏빛 속박 사슬
-  | 'CROSSBOW_BOLT' // 어림군 연노: 고속 관통 쇠뇌
+  | 'IMPERIAL_CHAIN' // 금의포박쇄: 몸 주위 360° 회전 강철 철쇄
+  | 'CROSSBOW_BOLT' // 어림파진창: 고속 관통 황금 창기
+  | 'GOLD_DRAGON' // 어림파진창 ★3: 전방을 꿰뚫는 거대한 황금 용
   | 'BLOOD_SEAL' // 혈마강시진: 혈인 시체 폭발
   | 'FROST_LOTUS'; // 천잠빙화검: 사방으로 날아가는 얼음꽃 검기
 
@@ -317,6 +318,12 @@ export interface SkillEvolution {
   orbitRadius?: number;
   /** Seconds the swords circle before they launch. */
   orbitTime?: number;
+
+  // ── RAPID_VOLLEY (어림파진창) ──
+  /** ★3: the golden dragon after the volley — damage multiplier, speed (px/s) and hit radius. */
+  dragonDamage3?: number;
+  dragonSpeed3?: number;
+  dragonRadius3?: number;
 
   // ── CHAIN_WHIRL (금의포박쇄) ──
   /** Seconds the chains whirl; each struck enemy is held (root, ★3 root3) after it is batted away. */
@@ -781,25 +788,25 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
   },
   {
     id: 'imperial_crossbow',
-    name: '어림군 연노',
-    shortName: '연노',
-    hanja: '御林連弩',
+    name: '어림파진창',
+    shortName: '파진',
+    hanja: '御林破陣槍',
     sect: '어림군',
     faction: 'IMPERIAL',
     element: 'THUNDER',
     behavior: 'RAPID_VOLLEY',
-    description: '바라보는 방향으로 고속 뇌전 쇠뇌 5발을 연사해 전방의 적을 꿰뚫습니다.',
-    evolutionDesc: '★3 초식 진화: 8발 고속 연사 및 마지막 쇠뇌 적중 시 반경 95px 뇌전 폭발을 일으킵니다.',
+    description: '바라보는 방향으로 날카로운 황금빛 창기 3발을 고속 연속 발사해 전방의 적을 맹렬하게 꿰뚫습니다.',
+    evolutionDesc: '★3 초식 진화: 창기 3연발 끝에 황금빛 용 형상의 거대한 창기가 포효하며 전방의 모든 적을 꿰뚫습니다.',
     cooldown: 4.8,
-    damage: 24,
-    range: 520,
-    projectileSpeed: 840,
-    count: 5,
-    color: 0x6b3fa0,
-    accentColor: 0xffe066,
+    damage: 34,
+    range: 540,
+    projectileSpeed: 980,
+    count: 3,
+    color: 0x9a6b16,
+    accentColor: 0xfff1a8,
     fx: 'CROSSBOW_BOLT',
     cost: 35,
-    evo: { count3: 8, basePierce: 2, pierce3: 4, volleyGap3: 0.065, blastRadius3: 95, blastDamage3: 1.4 },
+    evo: { count3: 3, basePierce: 3, pierce3: 5, volleyGap3: 0.085, dragonDamage3: 2.4, dragonSpeed3: 560, dragonRadius3: 30 },
   },
   {
     id: 'blood_corpse_nova',
@@ -1028,7 +1035,7 @@ export const SECT_FUSIONS: readonly SectFusionDef[] = [
     skillB: 'imperial_crossbow',
     minStar: 2,
     color: '#5a3278',
-    description: '금의포박쇄에 포박된 적에게 어림군 연노가 적중하면 확정 치명타 및 반경 110px 빙뢰 폭발을 일으킵니다.',
+    description: '금의포박쇄에 포박된 적에게 어림파진창이 적중하면 확정 치명타 및 반경 110px 빙뢰 폭발을 일으킵니다.',
   },
   {
     id: 'blood_inferno',

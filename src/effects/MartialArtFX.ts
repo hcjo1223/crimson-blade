@@ -127,6 +127,16 @@ const B_VENOM = 7; // 만천화우: 독침이 꽂힌 자리에 번지는 독 얼
 const B_TORTOISE = 8; // 현무빙갑: 발밑 거북 등껍질 + 몸을 감싸는 서리 아우라, 등껍질이 터지며 서리 파동
 /** 현무빙갑 barrier bubble (pixelfx divine-shield in ice ink) round the hero */
 const ICE_SHIELD_SCALE = 1.45;
+/** 어림파진창 황금 창기 · 황금 용 */
+const SPEAR_GOLD_INK = 0x4a3008;
+const SPEAR_GOLD_DEEP = 0x9a6b16;
+const SPEAR_GOLD = 0xf0b81c;
+const SPEAR_GOLD_PALE = 0xfff1a8;
+/** 황금 용 body: segments, spacing (px), weave amplitude (px) and frequency */
+const DRAGON_SEGS = 20;
+const DRAGON_STEP = 11;
+const DRAGON_AMP = 14;
+const DRAGON_FREQ = 0.5;
 const B_CHAIN_WHIRL = 17; // 금의포박쇄: 몸 주위를 믹서기 날처럼 고속 회전하는 거대 강철 철쇄 (★3 적열화)
 /** 금의포박쇄 rig: spin (rad/s), floor squash, links per strand, backward sweep of a strand (rad), hand height */
 const WHIRL_SPIN = 13;
@@ -409,6 +419,7 @@ export class MartialArtFX {
       INK_SWORD: Texture.from(TextureFactory.getInkSwordCanvas()),
       IMPERIAL_CHAIN: orb,
       CROSSBOW_BOLT: orb,
+      GOLD_DRAGON: orb,
       BLOOD_SEAL: Texture.from(TextureFactory.getFireballCanvas()),
       FROST_LOTUS: Texture.from(TextureFactory.getIceNeedleCanvas()),
     };
@@ -664,14 +675,17 @@ export class MartialArtFX {
       }
 
       case 'CROSSBOW_BOLT': {
-        // 어림군 연노: 쇠뇌 발사 금빛 뇌전 섬광
-        const hx = x + Math.cos(angle) * 20;
-        const hy = y - 16 + Math.sin(angle) * 20;
-        for (let i = 0; i < 6; i++) {
-          const a = angle + (Math.random() - 0.5) * 0.6;
-          const sp = 200 + Math.random() * 180;
-          this.emit(TEX_GLOW, hx, hy, Math.cos(a) * sp, Math.sin(a) * sp, 0.14, 0.24, 0.04, i % 2 ? 0xffe066 : 0xb983ff, 0.95, 0.86, 0, 0);
+        // 어림파진창: 창끝에서 앞으로 터지는 황금 창기 섬광 (radius = DRAGON_CAST: ★3 황금 용의 포효)
+        const roar = radius < 0;
+        const hx = x + Math.cos(angle) * 22;
+        const hy = y - 16 + Math.sin(angle) * 22;
+        const n = roar ? 16 : 7;
+        for (let i = 0; i < n; i++) {
+          const a = angle + (Math.random() - 0.5) * (roar ? 2.4 : 0.6);
+          const sp = (roar ? 160 : 220) + Math.random() * 200;
+          this.emit(TEX_GLOW, hx, hy, Math.cos(a) * sp, Math.sin(a) * sp, roar ? 0.3 : 0.14, roar ? 0.4 : 0.24, 0.05, i % 2 ? SPEAR_GOLD_PALE : SPEAR_GOLD, 0.95, 0.86, 0, 0);
         }
+        if (roar) this.emit(TEX_GLOW, hx, hy, 0, 0, 0.22, 0.6, 1.8, SPEAR_GOLD, 0.6, 1, 0, 0);
         break;
       }
 
@@ -1088,6 +1102,20 @@ export class MartialArtFX {
       if (isCrit) this.pixel.play('critHit', x, y, 0.5, 0.36);
       return;
     }
+    if (fx === 'CROSSBOW_BOLT' || fx === 'GOLD_DRAGON') {
+      // 어림파진창: the spear qi punches through — gold sparks blown out along the thrust (the dragon: more)
+      const dragon = fx === 'GOLD_DRAGON';
+      const hy = y - 12;
+      this.emit(TEX_GLOW, x, hy, 0, 0, 0.12, dragon ? 0.8 : 0.45, 0.2, SPEAR_GOLD_PALE, 0.9, 1, 0, 0);
+      const n = dragon ? 10 : 6;
+      for (let i = 0; i < n; i++) {
+        const a = angle + (Math.random() - 0.5) * 1.1;
+        const sp = 180 + Math.random() * 240;
+        this.emit(i % 3 === 0 ? TEX_SHARD : TEX_GLOW, x, hy, Math.cos(a) * sp, Math.sin(a) * sp, 0.18 + Math.random() * 0.14, 0.24, 0.03, i % 2 ? SPEAR_GOLD : SPEAR_GOLD_PALE, 1, 0.86, 0, 0);
+      }
+      if (isCrit) this.pixel.play('critHit', x, y, 0.5, 0.36);
+      return;
+    }
     if (fx === 'IMPERIAL_CHAIN') {
       // 금의포박쇄: steel on bone — a burst of yellow-orange sparks thrown off along the blow, a white flash
       const hy = y - 12;
@@ -1417,14 +1445,36 @@ export class MartialArtFX {
           break;
         }
         case 'CROSSBOW_BOLT': {
-          // 어림군 연노: 고속 자줏빛·금빛 관통 쇠뇌 화살
+          // 어림파진창: 날카로운 황금 창기 — 길게 끌리는 기류 꼬리 + 번쩍이는 창날
           sp.visible = false;
-          const tailLen = p.star === 3 ? 44 : 34;
+          const big = p.star === 3;
+          const tailLen = big ? 70 : 58;
           const tx = p.x - dx * tailLen;
           const ty = p.y - dy * tailLen;
-          g.moveTo(tx, ty).lineTo(p.x, p.y).stroke({ width: 5, color: 0x5a3278, alpha: 0.72, cap: 'round' });
-          g.moveTo(tx + dx * 6, ty + dy * 6).lineTo(p.x + dx * 4, p.y + dy * 4).stroke({ width: 2.2, color: 0xffe066, alpha: 0.96, cap: 'round' });
-          g.circle(p.x + dx * 3, p.y + dy * 3, 2.8).fill({ color: 0xfff8dc, alpha: 0.95 });
+          const nx = -dy;
+          const ny = dx;
+          g.moveTo(tx, ty).lineTo(p.x, p.y).stroke({ width: big ? 9 : 7, color: SPEAR_GOLD_DEEP, alpha: 0.35, cap: 'round' });
+          g.moveTo(tx + dx * 14, ty + dy * 14).lineTo(p.x, p.y).stroke({ width: 3.2, color: SPEAR_GOLD, alpha: 0.9, cap: 'round' });
+          g.moveTo(tx + dx * 34, ty + dy * 34).lineTo(p.x, p.y).stroke({ width: 1.4, color: SPEAR_GOLD_PALE, alpha: 1, cap: 'round' });
+          // the spear head: a long leaf blade with a dark rim
+          const hl = big ? 18 : 15;
+          const hw = big ? 5.5 : 4.5;
+          g.moveTo(p.x + dx * hl, p.y + dy * hl)
+            .lineTo(p.x - dx * 3 + nx * hw, p.y - dy * 3 + ny * hw)
+            .lineTo(p.x - dx * 7, p.y - dy * 7)
+            .lineTo(p.x - dx * 3 - nx * hw, p.y - dy * 3 - ny * hw)
+            .closePath()
+            .fill({ color: SPEAR_GOLD_PALE, alpha: 0.98 })
+            .stroke({ width: 1.2, color: SPEAR_GOLD_INK, alpha: 0.9 });
+          g.moveTo(p.x - dx * 4, p.y - dy * 4).lineTo(p.x + dx * (hl - 3), p.y + dy * (hl - 3)).stroke({ width: 1, color: SPEAR_GOLD, alpha: 0.9 });
+          if (Math.random() < 0.35) {
+            this.emit(TEX_GLOW, tx + dx * 20, ty + dy * 20, -dx * 40 + (Math.random() - 0.5) * 50, -dy * 40 + (Math.random() - 0.5) * 50, 0.18, 0.22, 0.03, Math.random() < 0.5 ? SPEAR_GOLD : SPEAR_GOLD_PALE, 0.9, 0.86, 0, 0);
+          }
+          break;
+        }
+        case 'GOLD_DRAGON': {
+          sp.visible = false;
+          this.drawGoldDragon(g, p, dx, dy);
           break;
         }
         case 'FROST_LOTUS': {
@@ -1815,6 +1865,129 @@ export class MartialArtFX {
     else if (b.kind === B_POOL) this.drawPalmPool(b, t);
     else if (b.kind === B_PALM_FLASH) this.drawPalmFlash(b, t);
     else if (b.kind === B_CHAIN_WHIRL) this.drawChainWhirl(g, b);
+  }
+
+  /**
+   * 어림파진창 ★3 — a golden dragon of spear qi: a long serpent body weaving behind the head (only as long as it
+   * has flown, so it pours out of the hero), drawn as a dark-rimmed gold tube with a pale belly line, a ridge of
+   * spines and two clawed legs; the head is a horned skull with a flaming mane, a long open-jawed snout, a red
+   * eye and whiskers streaming back. Gold sparks fall off the body.
+   */
+  private drawGoldDragon(g: Graphics, p: ProjectileRenderView, dx: number, dy: number): void {
+    const nx = -dy;
+    const ny = dx;
+    const R = p.radius;
+    const ph = p.age * 8 + p.seed * 6.28;
+    const fade = Math.min(1, p.age * 8);
+    const flown = p.age * Math.hypot(p.vx, p.vy);
+    const segs = Math.min(DRAGON_SEGS, Math.floor(flown / DRAGON_STEP));
+    // body, tail first: rim pass, gold pass, belly pass
+    for (let pass = 0; pass < 3; pass++) {
+      let px = p.x;
+      let py = p.y;
+      for (let k = 1; k <= segs; k++) {
+        const along = k * DRAGON_STEP;
+        const amp = DRAGON_AMP * Math.min(1, k / 3);
+        const off = Math.sin(ph - k * DRAGON_FREQ) * amp;
+        const x = p.x - dx * along + nx * off;
+        const y = p.y - dy * along + ny * off;
+        const u = 1 - k / (DRAGON_SEGS + 1);
+        const r = R * (0.14 + 0.34 * u);
+        if (pass === 0) g.moveTo(px, py).lineTo(x, y).stroke({ width: r * 2 + 3, color: SPEAR_GOLD_INK, alpha: 0.95 * fade, cap: 'round' });
+        else if (pass === 1) g.moveTo(px, py).lineTo(x, y).stroke({ width: r * 2, color: k % 2 ? SPEAR_GOLD : 0xe0a516, alpha: fade, cap: 'round' });
+        else {
+          g.moveTo(px + nx * r * 0.45, py + ny * r * 0.45).lineTo(x + nx * r * 0.45, y + ny * r * 0.45).stroke({ width: r * 0.55, color: SPEAR_GOLD_PALE, alpha: 0.85 * fade, cap: 'round' });
+          // ridge spine on the back side
+          g.moveTo(x - nx * r * 0.7, y - ny * r * 0.7)
+            .lineTo(x - dx * r * 1.1 - nx * (r + 6), y - dy * r * 1.1 - ny * (r + 6))
+            .lineTo(x - dx * r * 0.2 - nx * r * 0.9, y - dy * r * 0.2 - ny * r * 0.9)
+            .closePath()
+            .fill({ color: 0xb81d13, alpha: 0.85 * fade });
+          // scale tick across the body
+          g.moveTo(x - nx * r * 0.6 + dx * 2, y - ny * r * 0.6 + dy * 2).lineTo(x - dx * 2, y - dy * 2).lineTo(x + nx * r * 0.2 + dx * 2, y + ny * r * 0.2 + dy * 2).stroke({ width: 1, color: SPEAR_GOLD_INK, alpha: 0.6 * fade });
+          if (k === 3 || k === 10) {
+            // a clawed leg reaching forward
+            const lx = x + nx * r * 0.9;
+            const ly = y + ny * r * 0.9;
+            const fx2 = lx + dx * 9 + nx * 9;
+            const fy2 = ly + dy * 9 + ny * 9;
+            g.moveTo(lx, ly).lineTo(fx2, fy2).stroke({ width: 3, color: SPEAR_GOLD_INK, alpha: fade, cap: 'round' });
+            g.moveTo(lx, ly).lineTo(fx2, fy2).stroke({ width: 1.4, color: SPEAR_GOLD, alpha: fade, cap: 'round' });
+            for (let c = -1; c <= 1; c++) {
+              g.moveTo(fx2, fy2).lineTo(fx2 + dx * 5 + nx * (2 + c * 3), fy2 + dy * 5 + ny * (2 + c * 3)).stroke({ width: 1.2, color: SPEAR_GOLD_INK, alpha: fade });
+            }
+          }
+        }
+        px = x;
+        py = y;
+      }
+    }
+    // head
+    const hr = R * 0.6;
+    const hx = p.x;
+    const hy = p.y;
+    // flaming mane behind the skull
+    for (let m = 0; m < 4; m++) {
+      const side = m % 2 ? 1 : -1;
+      const len = hr * (1.5 + 0.35 * Math.sin(ph * 1.6 + m));
+      const bx2 = hx - dx * hr * 0.3 - nx * side * hr * 0.3 * m * 0.5;
+      const by2 = hy - dy * hr * 0.3 - ny * side * hr * 0.3 * m * 0.5;
+      g.moveTo(bx2 + nx * hr * 0.35, by2 + ny * hr * 0.35)
+        .lineTo(bx2 - dx * len - nx * side * hr * 0.6, by2 - dy * len - ny * side * hr * 0.6)
+        .lineTo(bx2 - nx * hr * 0.35, by2 - ny * hr * 0.35)
+        .closePath()
+        .fill({ color: m < 2 ? 0xb81d13 : 0xe0601c, alpha: 0.9 * fade });
+    }
+    // antler horns swept back
+    for (let sd = -1; sd <= 1; sd += 2) {
+      const ax = hx - dx * hr * 0.2 - nx * hr * 0.55 + nx * sd * hr * 0.25;
+      const ay = hy - dy * hr * 0.2 - ny * hr * 0.55 + ny * sd * hr * 0.25;
+      const tx = ax - dx * hr * 2.0 - nx * hr * (0.9 + sd * 0.25);
+      const ty = ay - dy * hr * 2.0 - ny * hr * (0.9 + sd * 0.25);
+      g.moveTo(ax, ay).lineTo(tx, ty).stroke({ width: 3.4, color: SPEAR_GOLD_INK, alpha: fade, cap: 'round' });
+      g.moveTo(ax, ay).lineTo(tx, ty).stroke({ width: 1.6, color: SPEAR_GOLD_PALE, alpha: fade, cap: 'round' });
+      const mx = (ax + tx) * 0.5;
+      const my = (ay + ty) * 0.5;
+      g.moveTo(mx, my).lineTo(mx - dx * hr * 0.5 - nx * hr * 0.6, my - dy * hr * 0.5 - ny * hr * 0.6).stroke({ width: 2, color: SPEAR_GOLD_INK, alpha: fade, cap: 'round' });
+    }
+    // skull
+    g.circle(hx, hy, hr).fill({ color: SPEAR_GOLD, alpha: fade }).stroke({ width: 2, color: SPEAR_GOLD_INK, alpha: fade });
+    // long snout: upper jaw (over), lower jaw (under) opened by `jaw`
+    const jaw = 0.35 + 0.2 * Math.sin(ph * 0.9);
+    const sl = hr * 2.1;
+    g.moveTo(hx - nx * hr * 0.8, hy - ny * hr * 0.8)
+      .lineTo(hx + dx * sl - nx * hr * 0.5, hy + dy * sl - ny * hr * 0.5)
+      .lineTo(hx + dx * (sl + 2) - nx * hr * 0.05, hy + dy * (sl + 2) - ny * hr * 0.05)
+      .lineTo(hx + dx * hr * 0.6 + nx * hr * 0.1, hy + dy * hr * 0.6 + ny * hr * 0.1)
+      .closePath()
+      .fill({ color: SPEAR_GOLD, alpha: fade })
+      .stroke({ width: 1.6, color: SPEAR_GOLD_INK, alpha: fade });
+    g.moveTo(hx + nx * hr * 0.3, hy + ny * hr * 0.3)
+      .lineTo(hx + dx * sl * 0.85 + nx * hr * (0.3 + jaw), hy + dy * sl * 0.85 + ny * hr * (0.3 + jaw))
+      .lineTo(hx + dx * hr * 0.7 + nx * hr * 0.25, hy + dy * hr * 0.7 + ny * hr * 0.25)
+      .closePath()
+      .fill({ color: SPEAR_GOLD_DEEP, alpha: fade })
+      .stroke({ width: 1.4, color: SPEAR_GOLD_INK, alpha: fade });
+    // teeth glint in the open mouth, the eye, a nostril
+    g.moveTo(hx + dx * hr * 1.0 + nx * hr * 0.15, hy + dy * hr * 1.0 + ny * hr * 0.15).lineTo(hx + dx * sl * 0.8 + nx * hr * 0.05, hy + dy * sl * 0.8 + ny * hr * 0.05).stroke({ width: 1.2, color: 0xffffff, alpha: 0.9 * fade });
+    g.circle(hx + dx * hr * 0.15 - nx * hr * 0.42, hy + dy * hr * 0.15 - ny * hr * 0.42, hr * 0.2).fill({ color: 0xb81d13, alpha: fade }).stroke({ width: 1, color: SPEAR_GOLD_INK, alpha: fade });
+    g.circle(hx + dx * sl * 0.9 - nx * hr * 0.4, hy + dy * sl * 0.9 - ny * hr * 0.4, 1.4).fill({ color: SPEAR_GOLD_INK, alpha: fade });
+    // whiskers streaming back
+    for (let sd = -1; sd <= 1; sd += 2) {
+      const w = Math.sin(ph * 1.3 + sd);
+      const wx = hx + dx * sl * 0.8 + nx * sd * hr * 0.2;
+      const wy = hy + dy * sl * 0.8 + ny * sd * hr * 0.2;
+      g.moveTo(wx, wy)
+        .quadraticCurveTo(hx - dx * hr * 0.5 + nx * sd * hr * (2 + w * 0.6), hy - dy * hr * 0.5 + ny * sd * hr * (2 + w * 0.6), hx - dx * hr * 3.4 + nx * sd * hr * (1.2 - w * 0.8), hy - dy * hr * 3.4 + ny * sd * hr * (1.2 - w * 0.8))
+        .stroke({ width: 1.6, color: SPEAR_GOLD_PALE, alpha: 0.95 * fade });
+    }
+    // qi roaring ahead of the jaws
+    g.circle(hx + dx * (sl + 6), hy + dy * (sl + 6), hr * 0.55).fill({ color: SPEAR_GOLD_PALE, alpha: 0.4 * fade });
+    if (segs > 2 && Math.random() < 0.7) {
+      const k = 2 + ((Math.random() * (segs - 2)) | 0);
+      const off = Math.sin(ph - k * DRAGON_FREQ) * DRAGON_AMP;
+      this.emit(TEX_GLOW, p.x - dx * k * DRAGON_STEP + nx * off, p.y - dy * k * DRAGON_STEP + ny * off, (Math.random() - 0.5) * 60, -20 - Math.random() * 40, 0.3, 0.3, 0.04, Math.random() < 0.5 ? SPEAR_GOLD : SPEAR_GOLD_PALE, 0.9, 0.92, 0, 0);
+    }
   }
 
   /**

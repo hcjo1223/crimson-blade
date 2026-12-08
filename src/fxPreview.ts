@@ -160,12 +160,8 @@ const simStep = (dt: number) => {
     foes.forEach((f, i) => {
       if (p.hit.has(i) || Math.hypot(f.x - p.x, f.y - p.y) > 16 + p.radius) return;
       p.hit.add(i);
-      if (p.blast && p.fx === 'CROSSBOW_BOLT') {
-        // 연노 ★3: the last bolt bursts once on its first hit (WeaponSystem.triggerBlast → THUNDER_ORB burst)
-        fx.spawnCast('THUNDER_ORB', f.x, f.y, 0, p.blast, 2, p.color, p.accentColor, 0.45);
-        p.blast = undefined;
-      }
-      fx.spawnHit(f.x, f.y, Math.atan2(p.vy, p.vx), p.element, false, p.fx === 'INK_SWORD' || p.fx === 'WIND_CRESCENT' ? p.fx : null);
+      const hitFx = p.fx === 'INK_SWORD' || p.fx === 'WIND_CRESCENT' || p.fx === 'CROSSBOW_BOLT' || p.fx === 'GOLD_DRAGON' ? p.fx : null;
+      fx.spawnHit(f.x, f.y, Math.atan2(p.vy, p.vx), p.element, false, hitFx);
       if (p.pierce !== undefined && --p.pierce <= 0) p.active = false;
     });
   }
@@ -417,27 +413,40 @@ const simStep = (dt: number) => {
     };
     repeat = { every: evo.tickInterval!, next: 0.05, cast: tick };
   },
-  /** 어림군 연노 (RAPID_VOLLEY): a burst of piercing bolts along the facing; ★3 the last bolt bursts */
+  /** 어림파진창 (RAPID_VOLLEY): a burst of piercing bolts along the facing; ★3 the last bolt bursts */
   crossbow(star: 1 | 2 | 3) {
     const def = skill('imperial_crossbow');
     const evo = def.evo!;
-    const total = star === 3 ? evo.count3! : def.count + (star === 2 ? 1 : 0);
+    const total = star === 3 ? evo.count3! : def.count;
     const base = Math.atan2(foes[0].y - heroY, foes[0].x - heroX);
     fx.spawnCast(def.fx, heroX, heroY, base, 14, star, def.color, def.accentColor);
     let i = 0;
     const fire = () => {
-      if (i >= total) { repeat = null; return; }
-      const a = base + (Math.random() - 0.5) * 0.09;
+      if (i > total || (i === total && star !== 3)) { repeat = null; return; }
+      if (i === total) {
+        // ★3: the golden dragon (WeaponSystem.fireGoldDragon)
+        const sp = evo.dragonSpeed3!;
+        fx.spawnCast(def.fx, heroX, heroY, base, -1, star, def.color, def.accentColor);
+        projs.push({
+          active: true, x: heroX, y: heroY, vx: Math.cos(base) * sp, vy: Math.sin(base) * sp,
+          radius: evo.dragonRadius3!, color: def.color, accentColor: def.accentColor, fx: 'GOLD_DRAGON', star, age: 0,
+          seed: Math.random(), life: (def.range * 1.1) / sp, hit: new Set<number>(), element: def.element,
+          arcD0: 0, arcU: 0, orbitT: 0, pierce: 99,
+        });
+        i++;
+        return;
+      }
+      const a = base + (i === 1 ? -0.035 : i === 2 ? 0.035 : 0);
       projs.push({
         active: true, x: heroX, y: heroY, vx: Math.cos(a) * def.projectileSpeed, vy: Math.sin(a) * def.projectileSpeed,
-        radius: 10, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
+        radius: 11, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
         seed: Math.random(), life: def.range / def.projectileSpeed, hit: new Set<number>(), element: def.element,
-        arcD0: 0, arcU: 0, orbitT: 0, blast: star === 3 && i === total - 1 ? evo.blastRadius3 : undefined,
+        arcD0: 0, arcU: 0, orbitT: 0, pierce: star === 3 ? evo.pierce3! : evo.basePierce! + (star === 2 ? 1 : 0),
       });
       i++;
     };
     fire();
-    repeat = { every: evo.volleyGap3 ?? 0.065, next: evo.volleyGap3 ?? 0.065, cast: fire };
+    repeat = { every: evo.volleyGap3!, next: evo.volleyGap3!, cast: fire };
   },
   /** 천잠빙화검 (SWING_BLOSSOM): in the stance every primary swing throws a ring of ice flowers round the hero */
   lotus(star: 1 | 2 | 3) {
