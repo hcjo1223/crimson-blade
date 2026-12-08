@@ -51,7 +51,7 @@ const skill = (id: string): AuxiliarySkillDef => AUXILIARY_SKILLS.find((d) => d.
 const starRange = (star: number) => (star === 3 ? 1.38 : star === 2 ? 1.15 : 1);
 
 // minimal projectile sim: straight flight, pierce everything, a hit visual per foe passed
-type Proj = ProjectileRenderView & { life: number; hit: Set<number>; element: ElementType; home?: number; freeze?: boolean; orbitA?: number; orbitR?: number; speed?: number; pierce?: number; pool?: number; blast?: number };
+type Proj = ProjectileRenderView & { life: number; hit: Set<number>; element: ElementType; home?: number; homeX?: number; homeY?: number; freeze?: boolean; orbitA?: number; orbitR?: number; steerIdx?: number; steerT?: number; speed?: number; pierce?: number; pool?: number; stomp?: number; blast?: number };
 const pools: { x: number; y: number; r: number; life: number; tick: number }[] = [];
 const projs: Proj[] = [];
 const none: never[] = [];
@@ -76,7 +76,7 @@ const simStep = (dt: number) => {
   for (const p of projs) {
     if (!p.active) continue;
     if (p.pool !== undefined) {
-      // 화염독장 lob: flies over everything, opens a pool where it lands
+      // 혈천파쇄권 lob: flies over everything, opens a pool where it lands
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.age += dt;
@@ -89,18 +89,36 @@ const simStep = (dt: number) => {
       }
       continue;
     }
-    if (p.fx === 'FROST_LOTUS' && p.orbitT > 0) {
-      // 천산설연: petals circle the hero (mirrors WeaponSystem); ★3 petals end in a frost blast
-      p.orbitT -= dt;
+    if (p.fx === 'BLOOD_SEAL') {
+      // 혈마강시진 jiangshi (mirrors WeaponSystem.stepJiangshi): rise, then hop at the nearest foe and stomp
       p.age += dt;
-      p.orbitA! += 4.2 * dt;
-      p.x = heroX + Math.cos(p.orbitA!) * p.orbitR!;
-      p.y = heroY + Math.sin(p.orbitA!) * p.orbitR!;
-      p.vx = -Math.sin(p.orbitA!) * 200;
-      p.vy = Math.cos(p.orbitA!) * 200;
-      if (p.orbitT <= 0) {
-        p.active = false;
-        if (p.blast) fx.spawnEffect('ORB_BLAST', p.x, p.y, 2, 0, p.blast);
+      if (p.arcU < 0) {
+        p.arcU += dt / 0.34;
+        if (p.arcU < 0) continue;
+        p.arcU = 0;
+        let best = Infinity, tx = p.x + p.vx * 30, ty = p.y + p.vy * 30;
+        // the dummies here do not get shoved away as in the game, so skip the ones already stomped
+        foes.forEach((f, i) => { const d = Math.hypot(f.x - p.x, f.y - p.y); if (!p.hit.has(i) && d < best) { best = d; tx = f.x; ty = f.y; } });
+        const d = Math.hypot(tx - p.x, ty - p.y) || 1;
+        const hop = Math.min(92, d);
+        p.vx = ((tx - p.x) / d) * hop / 0.34;
+        p.vy = ((ty - p.y) / d) * hop / 0.34;
+      }
+      p.arcU += dt / 0.34;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.arcU >= 1) {
+        p.arcU = -0.12 / 0.34;
+        fx.spawnEffect('STOMP', p.x, p.y, p.star, 0, p.stomp!);
+        foes.forEach((f, i) => { if (Math.hypot(f.x - p.x, f.y - p.y) <= p.stomp! + 16) { p.hit.add(i); fx.spawnHit(f.x, f.y, Math.atan2(f.y - p.y, f.x - p.x), 'BURN', false); } });
+        const sp = Math.hypot(p.vx, p.vy) || 1;
+        p.vx = (p.vx / sp) * 0.001;
+        p.vy = (p.vy / sp) * 0.001;
+        if (--p.pierce! <= 0) {
+          p.active = false;
+          fx.spawnCast('BLOOD_SEAL', p.x, p.y, 0, p.blast!, 2, p.color, p.accentColor, 0.45);
+          for (const f of foes) if (Math.hypot(f.x - p.x, f.y - p.y) <= p.blast! + 16) fx.spawnHit(f.x, f.y, Math.atan2(f.y - p.y, f.x - p.x), 'BURN', false);
+        }
       }
       continue;
     }
@@ -108,22 +126,41 @@ const simStep = (dt: number) => {
       // 어검술: circle the hero, then launch at the nearest foe (mirrors WeaponSystem's orbit + launchOrbitSword)
       p.orbitT -= dt;
       p.age += dt;
-      p.orbitA! += 7 * dt;
+      p.orbitA! += 5.2 * dt;
       p.x = heroX + Math.cos(p.orbitA!) * p.orbitR!;
       p.y = heroY - 18 + Math.sin(p.orbitA!) * p.orbitR! * 0.55;
       p.vx = -Math.sin(p.orbitA!);
       p.vy = Math.cos(p.orbitA!) * 0.55;
       if (p.orbitT <= 0) {
-        let best = Infinity, ang = p.orbitA!;
-        for (const f of foes) { const d = Math.hypot(f.x - p.x, f.y - p.y); if (d < best) { best = d; ang = Math.atan2(f.y - p.y, f.x - p.x); } }
-        p.vx = Math.cos(ang) * p.speed!;
-        p.vy = Math.sin(ang) * p.speed!;
+        // leave along the tangent at orbit speed, then bend toward the nearest foe (WeaponSystem.steerSword)
+        let best = Infinity, tgt = -1;
+        foes.forEach((f, i) => { const d = Math.hypot(f.x - p.x, f.y - p.y); if (d < best) { best = d; tgt = i; } });
+        const tl = Math.hypot(p.vx, p.vy) || 1;
+        p.vx = (p.vx / tl) * 5.2 * p.orbitR!;
+        p.vy = (p.vy / tl) * 5.2 * p.orbitR!;
+        p.steerIdx = tgt;
+        p.steerT = 0.42;
       }
       continue;
     }
+    if (p.steerT !== undefined && p.steerT > 0) {
+      p.steerT -= dt;
+      const f = p.steerIdx! >= 0 ? foes[p.steerIdx!] : undefined;
+      const cur = Math.atan2(p.vy, p.vx);
+      const want = f ? Math.atan2(f.y - p.y, f.x - p.x) : cur;
+      let diff = want - cur;
+      if (diff > Math.PI) diff -= Math.PI * 2;
+      else if (diff < -Math.PI) diff += Math.PI * 2;
+      const a = cur + Math.max(-11 * dt, Math.min(11 * dt, diff));
+      let sp = Math.hypot(p.vx, p.vy);
+      sp += (p.speed! - sp) * Math.min(1, 7 * dt);
+      if (p.steerT <= 0) sp = p.speed!;
+      p.vx = Math.cos(a) * sp;
+      p.vy = Math.sin(a) * sp;
+    }
     if (p.home !== undefined) {
-      // 만천화우 thrown needle: steer at its foe and land on it (mirrors WeaponSystem.stepThrownNeedle)
-      const f = foes[p.home];
+      // 만천화우 thrown needle: steer at its foe (or its spot on the floor) and land (WeaponSystem.stepThrownNeedle)
+      const f = p.home >= 0 ? foes[p.home] : { x: p.homeX!, y: p.homeY! };
       const sp = Math.hypot(p.vx, p.vy);
       p.age += dt;
       const d = Math.hypot(f.x - p.x, f.y - p.y);
@@ -136,8 +173,11 @@ const simStep = (dt: number) => {
         p.arcU = flown / (flown + d - sp * dt);
       } else {
         p.active = false;
-        fx.spawnHit(f.x, f.y, Math.atan2(p.vy, p.vx), p.element, false, p.fx);
-        fx.spawnEffect('VENOM', f.x, f.y, p.freeze ? 1 : 0, 0, 16);
+        const struck = p.home >= 0 ? f : foes.find((e) => Math.hypot(e.x - f.x, e.y - f.y) <= 22 + 16);
+        if (struck) {
+          fx.spawnHit(struck.x, struck.y, Math.atan2(p.vy, p.vx), p.element, false, p.fx);
+          fx.spawnEffect('VENOM', struck.x, struck.y, p.freeze ? 1 : 0, 0, 16);
+        } else fx.spawnEffect('VENOM', f.x, f.y, 0, 0, 12);
       }
       continue;
     }
@@ -145,16 +185,16 @@ const simStep = (dt: number) => {
     p.y += p.vy * dt;
     p.age += dt;
     p.life -= dt;
-    if (p.life <= 0) p.active = false;
+    if (p.life <= 0) {
+      p.active = false;
+      // 천잠빙화검 ★3 finisher flowers end in a frost blast (WeaponSystem.endProjectile → blastAt CHILL)
+      if (p.blast && p.fx === 'FROST_LOTUS') fx.spawnEffect('ORB_BLAST', p.x, p.y, 2, 0, p.blast);
+    }
     foes.forEach((f, i) => {
       if (p.hit.has(i) || Math.hypot(f.x - p.x, f.y - p.y) > 16 + p.radius) return;
       p.hit.add(i);
-      if (p.blast && p.fx === 'CROSSBOW_BOLT') {
-        // 연노 ★3: the last bolt bursts once on its first hit (WeaponSystem.triggerBlast → THUNDER_ORB burst)
-        fx.spawnCast('THUNDER_ORB', f.x, f.y, 0, p.blast, 2, p.color, p.accentColor, 0.45);
-        p.blast = undefined;
-      }
-      fx.spawnHit(f.x, f.y, Math.atan2(p.vy, p.vx), p.element, false, p.fx === 'INK_SWORD' ? 'INK_SWORD' : null);
+      const hitFx = p.fx === 'INK_SWORD' || p.fx === 'WIND_CRESCENT' || p.fx === 'CROSSBOW_BOLT' || p.fx === 'GOLD_DRAGON' ? p.fx : null;
+      fx.spawnHit(f.x, f.y, Math.atan2(p.vy, p.vx), p.element, false, hitFx);
       if (p.pierce !== undefined && --p.pierce <= 0) p.active = false;
     });
   }
@@ -188,18 +228,28 @@ const simStep = (dt: number) => {
   /** 만천화우 (DISTINCT_VOLLEY): needles thrown up and poured onto distinct foes (nearest first); ★3 six that paralyse */
   volley(star: 1 | 2 | 3) {
     const def = skill('ice_needle');
-    const n = star === 3 ? 6 : def.count + (star === 2 ? 1 : 0);
+    const n = star === 3 ? def.evo!.count3! : def.count + (star === 2 ? 1 : 0);
     const order = foes.map((_, i) => i).sort((a, b) => Math.hypot(foes[a].x - heroX, foes[a].y - heroY) - Math.hypot(foes[b].x - heroX, foes[b].y - heroY));
-    const ang = (i: number) => Math.atan2(foes[i].y - heroY, foes[i].x - heroX);
-    fx.spawnCast(def.fx, heroX, heroY, ang(order[0]), star === 3 ? 13 : 10, star, def.color, def.accentColor);
+    const first = foes[order[0]];
+    fx.spawnCast(def.fx, heroX, heroY, Math.atan2(first.y - heroY, first.x - heroX), star === 3 ? 13 : 10, star, def.color, def.accentColor);
+    // the first needle drops onto the nearest foe, the rest rain down on the floor round it (WeaponSystem.castVolley)
+    const spread = star === 3 ? 110 : 85;
     for (let c = 0; c < n; c++) {
-      const home = order[c % order.length];
-      const a = ang(home);
+      let hx = first.x;
+      let hy = first.y;
+      if (c > 0) {
+        const a = Math.random() * Math.PI * 2;
+        const r = spread * Math.sqrt(0.08 + 0.92 * Math.random());
+        hx += Math.cos(a) * r;
+        hy += Math.sin(a) * r * 0.75;
+      }
+      const a = Math.atan2(hy - heroY, hx - heroX);
+      const sp = def.projectileSpeed * (1 - c * 0.035);
       projs.push({
-        active: true, x: heroX, y: heroY, vx: Math.cos(a) * def.projectileSpeed, vy: Math.sin(a) * def.projectileSpeed,
+        active: true, x: heroX, y: heroY, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
         radius: star === 3 ? 13 : 10, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
         seed: Math.random(), life: 3, hit: new Set<number>(), element: def.element,
-        home, freeze: star === 3, arcD0: Math.hypot(foes[home].x - heroX, foes[home].y - heroY), arcU: 0, orbitT: 0,
+        home: c === 0 ? order[0] : -1, homeX: hx, homeY: hy, freeze: star === 3, arcD0: Math.hypot(hx - heroX, hy - heroY), arcU: 0, orbitT: 0,
       });
     }
   },
@@ -215,7 +265,7 @@ const simStep = (dt: number) => {
     }
     if (star === 3) guard = def.evo!.guardDuration3!;
   },
-  /** 화염독장 (LOB_POOL): a palm thrown at the densest foe (★3: two more meteors round it, staggered) */
+  /** 혈천파쇄권 (LOB_POOL): a palm thrown at the densest foe (★3: two more meteors round it, staggered) */
   palm(star: 1 | 2 | 3) {
     const def = skill('fire_palm');
     const evo = def.evo!;
@@ -379,64 +429,107 @@ const simStep = (dt: number) => {
     cast();
     repeat = { every: 0.095, next: 0.095, cast };
   },
-  /** 금의위 철쇄 (CHAIN_PULL): violet chains to the nearest 1/2/3 foes, held by shadow hands */
+  /** 금의포박쇄 (CHAIN_WHIRL): steel chains whirl round the hero, batting the foes in reach every tick (★3 red-hot) */
   chain(star: 1 | 2 | 3) {
     const def = skill('imperial_chain');
-    const n = star === 3 ? 3 : star;
-    const order = foes.map((_, i) => i).sort((a, b) => Math.hypot(foes[a].x - heroX, foes[a].y - heroY) - Math.hypot(foes[b].x - heroX, foes[b].y - heroY));
-    fx.spawnCast(def.fx, heroX, heroY, Math.atan2(foes[order[0]].y - heroY, foes[order[0]].x - heroX), 22, star, def.color, def.accentColor);
-    for (let i = 0; i < n; i++) {
-      const f = foes[order[i]];
-      fx.spawnEffect('CHAIN', heroX, heroY - 18, f.x, f.y, 0);
-      fx.spawnHit(f.x, f.y, Math.atan2(f.y - heroY, f.x - heroX), 'CHILL', false);
-      fx.spawnEffect('SHACKLE', f.x, f.y, star === 3 ? 1.8 : 1.2, 0, 16);
-    }
+    const evo = def.evo!;
+    const strands = star === 3 ? evo.count3! : def.count;
+    const R = def.range * starRange(star);
+    fx.spawnCast(def.fx, heroX, heroY, strands, R, star, def.color, def.accentColor, evo.whirlTime!);
+    let left = Math.round(evo.whirlTime! / evo.tickInterval!);
+    const tick = () => {
+      for (const f of foes) {
+        if (Math.hypot(f.x - heroX, f.y - heroY) > R + 16) continue;
+        fx.spawnHit(f.x, f.y, Math.atan2(f.y - heroY, f.x - heroX), 'CHILL', false, 'IMPERIAL_CHAIN');
+      }
+      if (--left <= 0) repeat = null;
+    };
+    repeat = { every: evo.tickInterval!, next: 0.05, cast: tick };
   },
-  /** 어림군 연노 (RAPID_VOLLEY): a burst of piercing bolts along the facing; ★3 the last bolt bursts */
+  /** 어림파진창 (RAPID_VOLLEY): a burst of piercing bolts along the facing; ★3 the last bolt bursts */
   crossbow(star: 1 | 2 | 3) {
     const def = skill('imperial_crossbow');
     const evo = def.evo!;
-    const total = star === 3 ? evo.count3! : def.count + (star === 2 ? 1 : 0);
+    const total = star === 3 ? evo.count3! : def.count;
     const base = Math.atan2(foes[0].y - heroY, foes[0].x - heroX);
     fx.spawnCast(def.fx, heroX, heroY, base, 14, star, def.color, def.accentColor);
     let i = 0;
     const fire = () => {
-      if (i >= total) { repeat = null; return; }
-      const a = base + (Math.random() - 0.5) * 0.09;
+      if (i > total || (i === total && star !== 3)) { repeat = null; return; }
+      if (i === total) {
+        // ★3: the golden dragon (WeaponSystem.fireGoldDragon)
+        const sp = evo.dragonSpeed3!;
+        fx.spawnCast(def.fx, heroX, heroY, base, -1, star, def.color, def.accentColor);
+        projs.push({
+          active: true, x: heroX, y: heroY, vx: Math.cos(base) * sp, vy: Math.sin(base) * sp,
+          radius: evo.dragonRadius3!, color: def.color, accentColor: def.accentColor, fx: 'GOLD_DRAGON', star, age: 0,
+          seed: Math.random(), life: (def.range * 1.1) / sp, hit: new Set<number>(), element: def.element,
+          arcD0: 0, arcU: 0, orbitT: 0, pierce: 99,
+        });
+        i++;
+        return;
+      }
+      const a = base + (i === 1 ? -0.035 : i === 2 ? 0.035 : 0);
       projs.push({
         active: true, x: heroX, y: heroY, vx: Math.cos(a) * def.projectileSpeed, vy: Math.sin(a) * def.projectileSpeed,
-        radius: 10, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
+        radius: 11, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
         seed: Math.random(), life: def.range / def.projectileSpeed, hit: new Set<number>(), element: def.element,
-        arcD0: 0, arcU: 0, orbitT: 0, blast: star === 3 && i === total - 1 ? evo.blastRadius3 : undefined,
+        arcD0: 0, arcU: 0, orbitT: 0, pierce: star === 3 ? evo.pierce3! : evo.basePierce! + (star === 2 ? 1 : 0),
       });
       i++;
     };
     fire();
-    repeat = { every: evo.volleyGap3 ?? 0.065, next: evo.volleyGap3 ?? 0.065, cast: fire };
+    repeat = { every: evo.volleyGap3!, next: evo.volleyGap3!, cast: fire };
   },
-  /** 천산설연 (FROST_ORBIT): jade lotus petals circling the hero; ★3 each ends in a frost blast */
+  /** 천잠빙화검 (SWING_BLOSSOM): in the stance every primary swing throws a ring of ice flowers round the hero */
   lotus(star: 1 | 2 | 3) {
     const def = skill('outland_frost_lotus');
     const evo = def.evo!;
-    const count = star === 3 ? evo.count3! : def.count + (star === 2 ? 1 : 0);
-    const orbitR = evo.orbitRadius! * (star === 3 ? 1.18 : 1);
-    fx.spawnCast(def.fx, heroX, heroY, 0, orbitR, star, def.color, def.accentColor);
-    for (let c = 0; c < count; c++) {
-      const a = (c * Math.PI * 2) / count;
-      projs.push({
-        active: true, x: heroX + Math.cos(a) * orbitR, y: heroY + Math.sin(a) * orbitR, vx: 0, vy: 0,
-        radius: 18, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
-        seed: Math.random(), life: 99, hit: new Set<number>(), element: def.element,
-        arcD0: 0, arcU: 0, orbitT: evo.orbitTime!, orbitA: a, orbitR, blast: star === 3 ? evo.blastRadius3 : undefined,
-      });
-    }
+    const n = star === 3 ? evo.perSwing3! : evo.perSwing! + (star === 2 ? 1 : 0);
+    const w = PRIMARY_WEAPONS[weapon] ? weapon : 'saber';
+    hero.setWeapon(PRIMARY_WEAPONS[w].heroStyle);
+    fx.spawnCast(def.fx, heroX, heroY, 0, 96, star, def.color, def.accentColor);
+    let swing = 0;
+    let phase = 0;
+    const ring = () => {
+      const facing = Math.atan2(foes[0].y - heroY, foes[0].x - heroX);
+      const step = (swing % 3) as 0 | 1 | 2;
+      if (swing > 0) {
+        hero.triggerSlash(facing, step);
+        fx.spawnSlash('PRIMARY', w, heroX, heroY, facing, PRIMARY_WEAPONS[w].range, step);
+      }
+      phase += 0.62;
+      const a0 = facing + phase;
+      for (let c = 0; c < n; c++) {
+        const a = a0 + (c * Math.PI * 2) / n;
+        projs.push({
+          active: true, x: heroX + Math.cos(a) * 26, y: heroY - 14 + Math.sin(a) * 20,
+          vx: Math.cos(a) * def.projectileSpeed, vy: Math.sin(a) * def.projectileSpeed,
+          radius: star === 3 ? 17 : 14, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
+          seed: Math.random(), life: (def.range * starRange(star)) / def.projectileSpeed, hit: new Set<number>(), element: def.element,
+          arcD0: 0, arcU: 0, orbitT: 0, pierce: 99, blast: star === 3 && step === 2 ? evo.blastRadius3 : undefined,
+        });
+      }
+      if (++swing > 6) repeat = null;
+    };
+    ring();
+    repeat = { every: 0.36, next: 0.36, cast: ring };
   },
   /** 혈마강시진 (CORPSE_SEAL): blood-seal blast on the nearest foe (★1 110 / ★2 128 / ★3 155 px) */
   corpse(star: 1 | 2 | 3) {
     const def = skill('blood_corpse_nova');
-    const r = star === 3 ? def.evo!.blastRadius3! : star === 2 ? 128 : 110;
-    fx.spawnCast('BLOOD_SEAL', foes[0].x, foes[0].y, 0, r, 2, def.color, def.accentColor, 0.45);
-    for (const f of foes) if (Math.hypot(f.x - foes[0].x, f.y - foes[0].y) <= r) fx.spawnHit(f.x, f.y, Math.atan2(f.y - foes[0].y, f.x - foes[0].x), 'BURN', false);
+    const evo = def.evo!;
+    const a = Math.atan2(foes[0].y - heroY, foes[0].x - heroX);
+    const blast = star === 3 ? evo.blastRadius3! : star === 2 ? 128 : 110;
+    fx.spawnCast('BLOOD_SEAL', heroX, heroY, a, blast, star, def.color, def.accentColor, 0);
+    projs.push({
+      active: true, x: heroX + Math.cos(a) * 38, y: heroY + Math.sin(a) * 38 * 0.6, vx: Math.cos(a), vy: Math.sin(a),
+      radius: 16, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
+      seed: Math.random(), life: 99, hit: new Set<number>(), element: def.element,
+      arcD0: 0, arcU: -0.42 / 0.34, orbitT: 0, blast,
+      pierce: star === 3 ? evo.hops3! : evo.hops! + (star === 2 ? 1 : 0),
+      stomp: evo.stompRadius! * (star === 3 ? 1.24 : star === 2 ? 1.1 : 1),
+    });
   },
   /** 오행 상생 폭발 (App.handleSynergyTriggered) at the middle foe */
   synergy(id: SynergyId) {
@@ -459,15 +552,9 @@ const simStep = (dt: number) => {
       stunTimer: i === 2 ? 3 : 0, def: { id: 'ENM_THUG' as const, radius: 16 },
     }));
   },
-  /** pixelfx pieces added for 금의위 철쇄 · 혈마강시진 · 천산설연 ★3 · 패링 성공, all at once */
+  /** pixelfx pieces added for 혈마강시진 · 천잠빙화검 ★3 · 패링 성공, all at once */
   newfx() {
     repeat = null;
-    const chain = skill('imperial_chain');
-    fx.spawnCast('IMPERIAL_CHAIN', heroX, heroY, Math.atan2(foes[0].y - heroY, foes[0].x - heroX), 22, 3, chain.color, chain.accentColor);
-    for (const f of foes.slice(0, 3)) {
-      fx.spawnEffect('CHAIN', heroX, heroY - 18, f.x, f.y, 0);
-      fx.spawnEffect('SHACKLE', f.x, f.y, 1.8, 0, 16);
-    }
     const seal = skill('blood_corpse_nova');
     fx.spawnCast('BLOOD_SEAL', foes[4].x, foes[4].y, 0, 155, 2, seal.color, seal.accentColor);
     fx.spawnEffect('ORB_BLAST', foes[3].x, foes[3].y - 40, 2, 0, 115);
@@ -482,6 +569,17 @@ const simStep = (dt: number) => {
       const ms = bank.bakeMs;
       bank.get(k);
       out[k] = `${((bank.atlasPixels - before) * 4 / 1048576).toFixed(1)}MB ${(bank.bakeMs - ms).toFixed(0)}ms`;
+    }
+    return out;
+  },
+  /** baked frame geometry per key: native width × height, anchor (0-1), frame count */
+  geom(keys: string[]) {
+    const bank = (fx as any).pixel;
+    const out: Record<string, string> = {};
+    for (const k of keys) {
+      const b = bank.get(k);
+      const t = b.frames[0];
+      out[k] = `${t.width}x${t.height} anchor ${b.anchorX.toFixed(2)},${b.anchorY.toFixed(2)} frames ${b.frames.length}`;
     }
     return out;
   },

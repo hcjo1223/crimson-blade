@@ -63,7 +63,7 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
  * `effects/MartialArtFX.ts` maps each kind to its own procedural ink-wash rendering.
  */
 export type MartialFxKind =
-  | 'FIREBALL' // 화염독장: 독화 장력 (착탄 장판)
+  | 'FIREBALL' // 혈천파쇄권: 날아가는 핏빛 권기 (착탄 혈기 장판)
   | 'FLAME_LOTUS' // 이십사수매화검법: 마무리 일격 매화 폭발
   | 'WIND_CRESCENT' // 무영쾌검·일섬: 직선 수묵 섬광
   | 'WHIRLWIND' // 태극혜검진: 몸 주위 상시 회전 검기
@@ -72,10 +72,11 @@ export type MartialFxKind =
   | 'LIGHTNING_BOLT' // 구천뇌격: 하늘 벼락
   | 'THUNDER_ORB' // 백보신권·뇌전: 연쇄 번개
   | 'INK_SWORD' // 어검술·묵룡: 공전 먹물 비검
-  | 'IMPERIAL_CHAIN' // 금의위 철쇄: 자줏빛 속박 사슬
-  | 'CROSSBOW_BOLT' // 어림군 연노: 고속 관통 쇠뇌
-  | 'BLOOD_SEAL' // 혈마강시진: 혈인 시체 폭발
-  | 'FROST_LOTUS'; // 천산설연: 회전 비취 서리 연꽃
+  | 'IMPERIAL_CHAIN' // 금의포박쇄: 몸 주위 360° 회전 강철 철쇄
+  | 'CROSSBOW_BOLT' // 어림파진창: 고속 관통 황금 창기
+  | 'GOLD_DRAGON' // 어림파진창 ★3: 전방을 꿰뚫는 거대한 황금 용
+  | 'BLOOD_SEAL' // 혈마강시진: 뛰어드는 핏빛 강시 · 혈인 폭발
+  | 'FROST_LOTUS'; // 천잠빙화검: 사방으로 날아가는 얼음꽃 검기
 
 /**
  * 경공(대시) 재사용 대기시간.
@@ -148,7 +149,7 @@ export const COMBAT_RULES = {
 /**
  * 혈마강시진 passive: on-kill corpse blast, indexed by star (index 0 unused).
  * Internal cooldown keeps a dense crowd from chaining blasts every frame (★3 crowd DPS was ~550, top of the table).
- * 혈화연옥 (inside a 화염독장 pool) still procs at 100% with 1.6× radius, but shares the internal cooldown.
+ * 혈화연옥 (inside a 혈천파쇄권 pool) still procs at 100% with 1.6× radius, but shares the internal cooldown.
  */
 export const CORPSE_NOVA_PASSIVE = {
   procChance: [0, 0.2, 0.25, 0.4],
@@ -281,7 +282,7 @@ export interface SkillEvolution {
   blastRadius3?: number;
   blastDamage3?: number;
 
-  // ── LOB_POOL (화염독장) ──
+  // ── LOB_POOL (혈천파쇄권) ──
   /** Lingering ground pool left where the lob lands: radius (★3 radius), seconds, tick interval, tick damage fraction. */
   poolRadius?: number;
   poolRadius3?: number;
@@ -317,6 +318,34 @@ export interface SkillEvolution {
   orbitRadius?: number;
   /** Seconds the swords circle before they launch. */
   orbitTime?: number;
+
+  // ── CORPSE_SEAL (혈마강시진) ──
+  /** Hops the summoned jiangshi makes before it bursts (★1, ★3; ★2 adds one); each landing stomps. */
+  hops?: number;
+  hops3?: number;
+  /** Stomp radius (px, grows with ★ range) and its damage as a fraction of the skill's. */
+  stompRadius?: number;
+  stompDamage?: number;
+
+  // ── RAPID_VOLLEY (어림파진창) ──
+  /** ★3: the golden dragon after the volley — damage multiplier, speed (px/s) and hit radius. */
+  dragonDamage3?: number;
+  dragonSpeed3?: number;
+  dragonRadius3?: number;
+
+  // ── CHAIN_WHIRL (금의포박쇄) ──
+  /** Seconds the chains whirl; each struck enemy is held (root, ★3 root3) after it is batted away. */
+  whirlTime?: number;
+  root?: number;
+  /** ★3 적열화: extra BURN hit, as a fraction of the chain's damage. */
+  burn3?: number;
+
+  // ── SWING_BLOSSOM (천잠빙화검) ──
+  /** Seconds the stance lasts after a cast. */
+  stanceTime?: number;
+  /** Ice flowers thrown around the hero per primary swing (★1, ★3; ★2 adds one). */
+  perSwing?: number;
+  perSwing3?: number;
 }
 
 /**
@@ -330,6 +359,9 @@ export interface SkillEvolution {
  * - SKY_STRIKE: instant bolt from the sky, preferring enemies with 내상/결빙 (synergy detonator)
  * - CHAIN: lightning hopping from enemy to enemy
  * - ORBIT_SWORDS: swords circle the hero, then launch at the nearest enemies
+ * - CORPSE_SEAL: summons a blood jiangshi that hops at enemies, stomping on each landing, then bursts
+ * - CHAIN_WHIRL: steel chains whirl round the hero for a while, batting enemies away and swatting shots
+ * - SWING_BLOSSOM: a stance — while it lasts every primary swing throws ice-flower sword qi all around the hero
  */
 export type AuxBehavior =
   | 'LOB_POOL'
@@ -341,10 +373,10 @@ export type AuxBehavior =
   | 'SKY_STRIKE'
   | 'CHAIN'
   | 'ORBIT_SWORDS'
-  | 'CHAIN_PULL'
+  | 'CHAIN_WHIRL'
   | 'RAPID_VOLLEY'
   | 'CORPSE_SEAL'
-  | 'FROST_ORBIT';
+  | 'SWING_BLOSSOM';
 
 /** How the hero is painted and animated for a primary weapon (HeroSpritePainter). */
 export type HeroWeaponStyle = 'SABER' | 'FIST' | 'SPEAR';
@@ -545,22 +577,22 @@ export const PRIMARY_WEAPONS: Record<string, PrimaryWeaponDef> = {
 export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
   {
     id: 'fire_palm',
-    name: '화염독장',
-    shortName: '화독',
-    hanja: '火焰毒掌',
-    sect: '사천당가',
+    name: '혈천파쇄권',
+    shortName: '파쇄',
+    hanja: '血天破碎拳',
+    sect: '권마당',
     faction: 'BLOOD_SECT',
     element: 'BURN',
     behavior: 'LOB_POOL',
-    description: '적이 가장 많이 모인 곳에 독화 장력을 던져, 끓어오르는 화독 장판을 남깁니다 (밟은 적 내상).',
-    evolutionDesc: '★3 초식 진화: 업화 유성 3발이 연달아 떨어져 거대한 홍련업화 장판을 펼칩니다.',
+    description: '적이 가장 많이 모인 곳에 핏빛 권기(拳氣)를 날려, 끓어오르는 혈기 장판을 남깁니다 (밟은 적 내상).',
+    evolutionDesc: '★3 초식 진화: 핏빛 권기 3발이 연달아 내리꽂혀 거대한 혈해(血海) 장판을 펼칩니다.',
     cooldown: 6.4,
     damage: 34,
     range: 380,
     projectileSpeed: 520,
     count: 1,
-    color: 0xb81d13,
-    accentColor: 0xff7b3a,
+    color: 0xa81b12,
+    accentColor: 0xff5a50,
     fx: 'FIREBALL',
     cost: 35,
     evo: { poolRadius: 82, poolRadius3: 100, poolDuration: 2.2, poolTick: 0.4, poolTickDamage: 0.28, meteors3: 3 },
@@ -640,18 +672,18 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     faction: 'OUTLAND',
     element: 'BURN',
     behavior: 'DISTINCT_VOLLEY',
-    description: '맹독을 먹인 암기를 하늘 가득 흩뿌려, 서로 다른 적에게 비처럼 쏟아붓고 독으로 내상을 입힙니다.',
-    evolutionDesc: '★3 초식 진화: 5발의 맹독침이 쏟아지고, 꽂힌 적은 독기가 퍼져 그 자리에서 마비됩니다.',
+    description: '맹독 암기 6발을 하늘 높이 흩뿌립니다. 첫 발은 가장 가까운 적에게 꽂히고, 나머지는 그 주변에 독침 비로 쏟아져 그 자리의 적에게 내상을 입힙니다.',
+    evolutionDesc: '★3 초식 진화: 10발의 맹독침이 더 넓게 쏟아지고, 꽂힌 적은 독기가 퍼져 그 자리에서 마비됩니다.',
     cooldown: 4.2,
-    damage: 35,
+    damage: 26,
     range: 380,
     projectileSpeed: 620,
-    count: 3,
+    count: 6,
     color: 0x2f6b2a,
     accentColor: 0xb6e86a,
     fx: 'POISON_NEEDLE',
     cost: 35,
-    evo: { count3: 5, freeze3: 0.8, radius3: 14 },
+    evo: { count3: 10, freeze3: 0.8, radius3: 14 },
   },
   {
     id: 'ice_prison',
@@ -684,15 +716,15 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     faction: 'ORTHODOX',
     element: 'THUNDER',
     behavior: 'SKY_STRIKE',
-    description: '내상·결빙이 걸린 적을 먼저 노려 하늘에서 자색 벼락을 내리꽂아 오행 상생을 터뜨립니다.',
+    description: '내상·결빙이 걸린 적을 먼저 노려 먹구름을 부르고 황금 벼락을 내리꽂아 오행 상생을 터뜨립니다.',
     evolutionDesc: '★3 초식 진화: 벼락 3줄기가 떨어지고, 떨어진 자리마다 두 갈래 뇌전이 주변 적에게 튑니다.',
     cooldown: 4.2,
     damage: 64,
     range: 420,
     projectileSpeed: 0,
     count: 1,
-    color: 0x7b4b94,
-    accentColor: 0xf1e4ff,
+    color: 0xc4820e,
+    accentColor: 0xfff59a,
     fx: 'LIGHTNING_BOLT',
     cost: 35,
     evo: { count3: 3, chain3: 2, chainRange: 170, chainDamage: 0.3 },
@@ -739,51 +771,51 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     accentColor: 0xb81d13,
     fx: 'INK_SWORD',
     cost: 35,
-    evo: { count3: 6, basePierce: 2, pierce3: 99, orbitRadius: 54, orbitTime: 0.9 },
+    evo: { count3: 6, basePierce: 2, pierce3: 99, orbitRadius: 54, orbitTime: 1.25 },
   },
   {
     id: 'imperial_chain',
-    name: '금의위 철쇄',
-    shortName: '철쇄',
-    hanja: '錦衣鐵鎖',
+    name: '금의포박쇄',
+    shortName: '포박',
+    hanja: '錦衣捕縛鎖',
     sect: '금의위',
     faction: 'IMPERIAL',
     element: 'CHILL',
-    behavior: 'CHAIN_PULL',
-    description: '가까운 적에게 자줏빛 철쇄를 던져 결빙과 함께 1.2초 속박하고 주변 적을 끌어당깁니다.',
-    evolutionDesc: '★3 초식 진화: 철쇄 3줄기를 동시 투척해 1.8초간 속박하고 결빙 범위를 넓힙니다.',
-    cooldown: 4.4,
-    damage: 60,
-    range: 320,
+    behavior: 'CHAIN_WHIRL',
+    description: '거대한 강철 철쇄 2가닥이 3.2초간 몸 주위를 믹서기 날처럼 고속 회전하며 다가오는 적을 후려쳐 튕겨내고 포박하며, 날아드는 암기를 쳐냅니다.',
+    evolutionDesc: '★3 초식 진화: 철쇄 3가닥이 붉게 달아오르는 적열화 — 후려칠 때마다 화상 추가 피해를 입히고 더 오래 포박합니다.',
+    cooldown: 6.0,
+    damage: 18,
+    range: 105,
     projectileSpeed: 0,
-    count: 1,
-    color: 0x5a3278,
-    accentColor: 0xb983ff,
+    count: 2,
+    color: 0x5f7488,
+    accentColor: 0xffb347,
     fx: 'IMPERIAL_CHAIN',
     cost: 35,
-    evo: { count3: 3, root3: 1.8 },
+    evo: { count3: 3, whirlTime: 3.2, tickInterval: 0.25, root: 0.45, root3: 0.75, burn3: 0.45 },
   },
   {
     id: 'imperial_crossbow',
-    name: '어림군 연노',
-    shortName: '연노',
-    hanja: '御林連弩',
+    name: '어림파진창',
+    shortName: '파진',
+    hanja: '御林破陣槍',
     sect: '어림군',
     faction: 'IMPERIAL',
     element: 'THUNDER',
     behavior: 'RAPID_VOLLEY',
-    description: '바라보는 방향으로 고속 뇌전 쇠뇌 5발을 연사해 전방의 적을 꿰뚫습니다.',
-    evolutionDesc: '★3 초식 진화: 8발 고속 연사 및 마지막 쇠뇌 적중 시 반경 95px 뇌전 폭발을 일으킵니다.',
+    description: '바라보는 방향으로 날카로운 황금빛 창기 3발을 고속 연속 발사해 전방의 적을 맹렬하게 꿰뚫습니다.',
+    evolutionDesc: '★3 초식 진화: 창기 3연발 끝에 황금빛 용 형상의 거대한 창기가 포효하며 전방의 모든 적을 꿰뚫습니다.',
     cooldown: 4.8,
-    damage: 24,
-    range: 520,
-    projectileSpeed: 840,
-    count: 5,
-    color: 0x6b3fa0,
-    accentColor: 0xffe066,
+    damage: 34,
+    range: 540,
+    projectileSpeed: 980,
+    count: 3,
+    color: 0x9a6b16,
+    accentColor: 0xfff1a8,
     fx: 'CROSSBOW_BOLT',
     cost: 35,
-    evo: { count3: 8, basePierce: 2, pierce3: 4, volleyGap3: 0.065, blastRadius3: 95, blastDamage3: 1.4 },
+    evo: { count3: 3, basePierce: 3, pierce3: 5, volleyGap3: 0.085, dragonDamage3: 2.4, dragonSpeed3: 560, dragonRadius3: 30 },
   },
   {
     id: 'blood_corpse_nova',
@@ -794,9 +826,9 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     faction: 'BLOOD_SECT',
     element: 'BURN',
     behavior: 'CORPSE_SEAL',
-    description: '적 무리에 붉은 혈인을 새겨 폭발시키며, 적 처치 시에도 20%(★2 25%) 확률로 시체가 화염 폭발합니다.',
-    evolutionDesc: '★3 초식 진화: 폭발 반경 +40% 및 시체 폭발 발동 확률이 40%로 상승합니다.',
-    cooldown: 4.4,
+    description: '핏빛 강시를 소환합니다. 강시는 적에게 3번 뛰어들며 착지할 때마다 주변을 밀쳐내고 타격한 뒤 혈인 폭발을 일으킵니다. 적 처치 시에도 20%(★2 25%) 확률로 시체가 화염 폭발합니다.',
+    evolutionDesc: '★3 초식 진화: 강시가 5번 뛰어들고 폭발 반경 +40%, 시체 폭발 발동 확률이 40%로 상승합니다.',
+    cooldown: 5.2,
     damage: 48,
     range: 340,
     projectileSpeed: 0,
@@ -805,29 +837,29 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     accentColor: 0xff6b35,
     fx: 'BLOOD_SEAL',
     cost: 35,
-    evo: { blastRadius3: 155 },
+    evo: { hops: 3, hops3: 5, stompRadius: 58, stompDamage: 0.4, blastRadius3: 155 },
   },
   {
     id: 'outland_frost_lotus',
-    name: '천산설연',
-    shortName: '설연',
-    hanja: '天山雪蓮',
+    name: '천잠빙화검',
+    shortName: '빙화',
+    hanja: '天蠶氷花劍',
     sect: '천산파',
     faction: 'OUTLAND',
     element: 'CHILL',
-    behavior: 'FROST_ORBIT',
-    description: '비취빛 서리 연꽃 3송이가 몸 주위를 회전하며 닿은 적을 베고 결빙 상태로 만듭니다.',
-    evolutionDesc: '★3 초식 진화: 서리 연꽃 5송이가 넓게 회전하고, 사라질 때 사방으로 서리 폭발을 방출합니다.',
+    behavior: 'SWING_BLOSSOM',
+    description: '3초간 검세를 펼쳐, 주무기를 휘두를 때마다 얼음꽃 모양의 차가운 검기 3송이를 몸 주위 사방으로 날려 관통하며 결빙시킵니다.',
+    evolutionDesc: '★3 초식 진화: 휘두를 때마다 얼음꽃 5송이가 날아가 적을 얼리고, 마무리 일격의 얼음꽃은 끝에서 서리 폭발합니다.',
     cooldown: 5.6,
-    damage: 26,
-    range: 115,
-    projectileSpeed: 0,
+    damage: 14,
+    range: 270,
+    projectileSpeed: 430,
     count: 3,
     color: 0x256347,
-    accentColor: 0x99f2e4,
+    accentColor: 0xcff6ff,
     fx: 'FROST_LOTUS',
     cost: 35,
-    evo: { count3: 5, orbitRadius: 96, orbitTime: 3.4, blastRadius3: 115, blastDamage3: 1.2 },
+    evo: { stanceTime: 3.0, perSwing: 3, perSwing3: 5, freeze3: 0.35, blastRadius3: 72, blastDamage3: 0.9 },
   },
 ];
 
@@ -946,7 +978,7 @@ export const SECT_FUSIONS: readonly SectFusionDef[] = [
     skillB: 'wind_vortex',
     minStar: 2,
     color: '#c93416',
-    description: '태극혜검진이 회전할 때마다 화독 불길이 번져 내상을 걸고, 주기적으로 발밑에 소형 화독 장판을 펼칩니다.',
+    description: '태극혜검진이 회전할 때마다 화독 불길이 번져 내상을 걸고, 주기적으로 발밑에 소형 혈기 장판을 펼칩니다.',
   },
   {
     id: 'plum_thunder',
@@ -990,7 +1022,7 @@ export const SECT_FUSIONS: readonly SectFusionDef[] = [
     skillB: 'fire_palm',
     minStar: 2,
     color: '#b81d13',
-    description: '현무빙갑 발동 시 발밑에 화독 장판을 동시에 펼쳐 결빙·내상을 겹치고, 화염독장 남은 쿨타임을 절반으로 줄입니다.',
+    description: '현무빙갑 발동 시 발밑에 혈기 장판을 동시에 펼쳐 결빙·내상을 겹치고, 혈천파쇄권 남은 쿨타임을 절반으로 줄입니다.',
   },
   {
     id: 'gale_venom',
@@ -1012,7 +1044,7 @@ export const SECT_FUSIONS: readonly SectFusionDef[] = [
     skillB: 'imperial_crossbow',
     minStar: 2,
     color: '#5a3278',
-    description: '금의위 철쇄에 속박된 적에게 어림군 연노가 적중하면 확정 치명타 및 반경 110px 빙뢰 폭발을 일으킵니다.',
+    description: '금의포박쇄에 포박된 적에게 어림파진창이 적중하면 확정 치명타 및 반경 110px 빙뢰 폭발을 일으킵니다.',
   },
   {
     id: 'blood_inferno',
@@ -1023,7 +1055,7 @@ export const SECT_FUSIONS: readonly SectFusionDef[] = [
     skillB: 'fire_palm',
     minStar: 2,
     color: '#a81b12',
-    description: '화염독장 장판 위에서 적이 처치되면 혈마강시진이 1.6배 반경으로 즉시 연쇄 대폭발을 일으킵니다.',
+    description: '혈천파쇄권 장판 위에서 적이 처치되면 혈마강시진이 1.6배 반경으로 즉시 연쇄 대폭발을 일으킵니다.',
   },
   {
     id: 'chain_swords',
@@ -1034,18 +1066,18 @@ export const SECT_FUSIONS: readonly SectFusionDef[] = [
     skillB: 'ink_shadow',
     minStar: 2,
     color: '#4c2c69',
-    description: '금의위 철쇄로 적을 속박할 때마다 그 주변으로 먹물 비검 2자루가 즉시 사출되어 협공합니다.',
+    description: '금의포박쇄가 적을 후려칠 때마다(0.9초 간격) 그 적에게 먹물 비검 2자루가 즉시 사출되어 협공합니다.',
   },
   {
     id: 'lotus_gale',
     bit: FUSION_BITS.lotus_gale,
-    name: '설연폭풍진',
-    hanja: '雪蓮暴風陣',
+    name: '빙화폭풍진',
+    hanja: '氷花暴風陣',
     skillA: 'outland_frost_lotus',
     skillB: 'wind_blade',
     minStar: 2,
     color: '#256347',
-    description: '무영쾌검·일섬 시전 시 사방으로 비취 서리 연꽃 4송이가 관통 비산하며 빙풍한파 연쇄를 일으킵니다.',
+    description: '무영쾌검·일섬 시전 시 사방으로 얼음꽃 검기 4송이가 관통 비산하며 빙풍한파 연쇄를 일으킵니다.',
   },
 ];
 

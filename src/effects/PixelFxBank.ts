@@ -30,7 +30,9 @@ export type PixelFxKey =
   | 'iceRoot'
   | 'plasmaBlast'
   | 'skyStrike'
-  | 'shackleHands'
+  | 'thunderCloud'
+  | 'plumFlurry'
+  | 'iceShield'
   | 'bloodSigil'
   | 'jadeSnowBurst'
   | 'parrySaber'
@@ -97,10 +99,17 @@ const RIM_SOFT: [string, number] = ['#140c0c', 0.35];
 // 빙뢰파쇄: ice tumbling over the paper needs a firmer rim to keep its shards apart from the floor
 const RIM_STRONG: [string, number] = ['#0a0e26', 0.75];
 // Ice one step deeper than pixelfx's own, topping out at pale cyan instead of white (white vanishes on paper).
+// 이십사수매화검법: plum-crimson blades that cool to blossom pink, white-pink petal glints
+const PLUM_BLADE = ['#1e040b', '#4a0a18', '#8a1428', '#c4203a', '#e8506e', '#ffb0c4', '#ffffff'];
+const PLUM_GLINTS = ['#ffe6ee', '#ff9db3', '#e8506a', '#c4203a'];
+// 구천뇌격: yellow heaven-thunder, and the ink-grey storm cloud it falls from
+const THUNDER_GOLD = ['#1a1004', '#3d2606', '#7a4a0a', '#c4820e', '#f0b81c', '#ffe14a', '#fff59a', '#ffffff'];
+const THUNDER_GOLD_SPARKS = ['#ffffff', '#fff59a', '#ffe14a', '#f0b81c'];
+const STORM_INK = ['#0c0b10', '#17151d', '#23212b', '#302d3a', '#423e4e', '#585366', '#706a80'];
+const STORM_RAIN = ['#3a3848', '#55526a', '#7a7890', '#a8a6ba'];
 const ICE_INK = ['#0a0e26', '#151a3d', '#212f6b', '#2c58aa', '#3a8bd8', '#62c8f4', '#a6ecff', '#e8fbff'];
 
-// 4대 진영 먹빛 ramps (dark → bright) for the pixelfx pieces recoloured to a faction: 황실 자주 / 혈천교 주홍 / 새외 비취.
-const IMPERIAL_INK = ['#0a0610', '#1c0f2a', '#331a4c', '#5a3278', '#7d4aa8', '#a476d0', '#cfaaf0', '#f4e8ff'];
+// 4대 진영 먹빛 ramps (dark → bright) for the pixelfx pieces recoloured to a faction: 혈천교 주홍 / 새외 비취.
 const BLOOD_INK = ['#0c0406', '#2a080c', '#5a0e12', '#a81b12', '#d42a20', '#ff5a3c', '#ffa080', '#ffe0c8'];
 const JADE_INK = ['#06140f', '#0e2a20', '#1a4a38', '#256347', '#3a8a6a', '#62c0a0', '#99f2e4', '#e0fff8'];
 
@@ -129,7 +138,7 @@ const SPECS: readonly BakeSpec[] = [
   { key: 'thunderclap', mod: pfx.thunderclap, opts: { palette: pfx.PAL.fire }, t0: 0.05, t1: 1.1, outline: RIM, fps: 24, light: 0.45 },
   { key: 'blizzard', mod: pfx.blizzardVortex, opts: { palette: ICE_INK }, outline: RIM, fps: 24, light: 0.45 },
   // hits
-  { key: 'zapHit', mod: pfx.zapHit, opts: { palette: pfx.PAL.arcane }, t0: 0.03, t1: 0.6, outline: RIM_SOFT, fps: 30, light: 0.5, centre: true },
+  { key: 'zapHit', mod: pfx.zapHit, opts: { palette: THUNDER_GOLD, sparks: THUNDER_GOLD_SPARKS }, t0: 0.03, t1: 0.6, outline: RIM_SOFT, fps: 30, light: 0.5, centre: true },
   { key: 'hitSpark', mod: pfx.hitSpark, t0: 0, t1: 0.45, outline: RIM_SOFT, fps: 30, light: 0.5, centre: true },
   { key: 'critHit', mod: pfx.critHit, t0: 0, t1: 0.55, outline: RIM_SOFT, fps: 30, light: 0.5, centre: true },
   // primary weapons & counter (melee arcs grown to the weapons' reach)
@@ -230,14 +239,19 @@ const SPECS: readonly BakeSpec[] = [
   // 구천뇌격: sampled from the instant the bolt meets the floor (damage lands on the cast) through its re-strokes
   // until the channel crumbles; the darkening veil before it is left out. The frame is tall (the bolt comes from
   // high up), so it is kept short and sampled at 16 fps, one atlas row (~4 MB) — the lingering scorch is drawn by MartialArtFX.
-  { key: 'skyStrike', mod: pfx.lightningStrike, opts: { palette: pfx.PAL.arcane }, t0: 0.79, t1: 1.8, outline: RIM, fps: 16, light: 0.45 },
+  { key: 'skyStrike', mod: pfx.lightningStrike, opts: { palette: THUNDER_GOLD, sparks: THUNDER_GOLD_SPARKS }, t0: 0.79, t1: 1.8, outline: RIM, fps: 16, light: 0.45 },
+  // 구천뇌격: the storm cloud the bolt falls from — boiling ink billows lit from inside by yellow discharges
+  { key: 'thunderCloud', mod: pfx.stormCloud, opts: { palette: THUNDER_GOLD, sparks: THUNDER_GOLD_SPARKS, cloud: STORM_INK, rain: STORM_RAIN }, outline: RIM_SOFT, fps: 20, light: 0.45 },
+  // 이십사수매화검법: a flurry of small plum-blade crescents at every angle, finished by one big cut
+  { key: 'plumFlurry', mod: pfx.daggerFlurry, opts: { palette: PLUM_BLADE, sparks: PLUM_GLINTS }, t0: 0, t1: 0.9, outline: RIM_SOFT, fps: 30, light: 0.45, centre: true },
+  // 현무빙갑: a bubble of ice-blue light round the hero, meridians turning, a sheen sweeping across
+  { key: 'iceShield', mod: pfx.divineShield, opts: { palette: ICE_INK, radius: 29 }, outline: RIM_SOFT, fps: 24, light: 0.45 },
   // 백보신권·뇌전 ★3: the blue thunder orb bursting out of the last enemy
-  // 금의위 철쇄: violet shadow arms burst out of a pool under the snared enemy, clench and drag it down —
+  // 금의포박쇄: violet shadow arms burst out of a pool under the snared enemy, clench and drag it down —
   // sampled from the splash to just before they sink, stretched over the root's duration
-  { key: 'shackleHands', mod: pfx.graspingHands, opts: { palette: IMPERIAL_INK }, t0: 0.05, t1: 2.75, outline: RIM, fps: 16, light: 0.4 },
   // 혈마강시진: a crimson hex sigil, its glyphs already lit, flaring and crumbling into embers over the blast
   { key: 'bloodSigil', mod: pfx.hexSigil, opts: { palette: BLOOD_INK }, t0: 1.55, t1: 3.7, outline: RIM, fps: 20, light: 0.45, centre: true },
-  // 천산설연 ★3: the orbiting lotus petals end in a pop of jade snowflakes
+  // 천잠빙화검 ★3: the finisher ice flowers end in a pop of jade snowflakes
   { key: 'jadeSnowBurst', mod: pfx.snowflakeBurst, opts: { palette: JADE_INK }, t0: 0, t1: 1.9, outline: RIM, fps: 20, light: 0.45, centre: true },
   // 패링 성공: two blades clash in a gold X, a four-point star rings out and gold sparks rain down
   { key: 'plasmaBlast', mod: pfx.plasmaExplosion, opts: { accent: pfx.PAL.electric.slice(0, 5), palette: pfx.PAL.electric }, t0: 0.03, t1: 0.75, outline: RIM, fps: 24, light: 0.45, centre: true },

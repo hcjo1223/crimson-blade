@@ -12,16 +12,16 @@ for (const w of ['saber', 'fist', 'spear']) {
   scenes[`overdrive_${w}`] = T(`__fx.overdrive('${w}')`, [0.1, 0.35, 1.2]);
 }
 const aux = {
-  plum: [0.1, 0.4, 0.9], taiji: [0.2, 0.6, 1.2], swords: [0.3, 1.0, 1.5], fist: [0.05, 0.15, 0.35], palm: [0.2, 0.6, 1.4],
-  volley: [0.15, 0.45, 0.9], nova: [0.1, 0.3, 0.6], sky: [0.05, 0.2, 0.5], line: [0.08, 0.2, 0.4], chain: [0.05, 0.3, 1.0],
-  crossbow: [0.1, 0.35, 0.7], corpse: [0.05, 0.2, 0.5], lotus: [0.3, 1.6, 3.5],
+  plum: [0.1, 0.4, 0.9], taiji: [0.2, 0.6, 1.2], swords: [0.6, 1.4, 1.75], fist: [0.06, 0.13, 0.25], palm: [0.2, 0.6, 1.4],
+  volley: [0.15, 0.45, 0.9], nova: [0.1, 0.3, 0.6], sky: [0.05, 0.2, 0.5], line: [0.12, 0.25, 0.45], chain: [0.2, 0.9, 2.0],
+  crossbow: [0.12, 0.42, 0.62], corpse: [0.35, 0.95, 1.95], lotus: [0.2, 0.85, 1.3],
 };
 for (const [k, ts] of Object.entries(aux)) for (const st of [1, 3]) scenes[`${k}_s${st}`] = T(`__fx.${k}(${st})`, ts);
 for (const id of ['fire_wind_chain', 'ice_thunder_shatter', 'thunder_fire_burst', 'ice_wind_blizzard']) scenes[`syn_${id}`] = T(`__fx.synergy('${id}')`, [0.1, 0.35, 0.7]);
 scenes.hits = T('__fx.hits()', [0.04, 0.12, 0.25]);
 // 기본 캡처 영역은 주인공 주변 440×340. 사거리가 긴 장면만 넓게 찍습니다 (창 파갑 일섬 480px).
 const CLIP = { x: 120, y: 80, width: 440, height: 340 };
-const WIDE = { armorbreak_spear: { x: 200, y: 30, width: 480, height: 400 } };
+const WIDE = { armorbreak_spear: { x: 200, y: 30, width: 480, height: 400 }, sky_s1: { x: 120, y: 0, width: 440, height: 440 }, sky_s3: { x: 120, y: 0, width: 440, height: 440 } };
 scenes.status = T('__fx.status()', [0.5, 1.0, 1.6]);
 (async () => {
   const b = await chromium.launch();
