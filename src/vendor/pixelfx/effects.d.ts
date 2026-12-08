@@ -66,3 +66,6 @@ export const heavyCleave: PixelFxModule;
 export const hammerSmash: PixelFxModule;
 export const groundSlam: PixelFxModule;
 export const shieldBlock: PixelFxModule;
+export const daggerFlurry: PixelFxModule;
+export const stormCloud: PixelFxModule;
+export const divineShield: PixelFxModule;

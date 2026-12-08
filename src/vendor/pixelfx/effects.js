@@ -34,3 +34,6 @@ export * as heavyCleave from "./fx/melee/heavy-cleave.js";
 export * as hammerSmash from "./fx/melee/hammer-smash.js";
 export * as groundSlam from "./fx/impacts/ground-slam.js";
 export * as shieldBlock from "./fx/impacts/shield-block.js";
+export * as daggerFlurry from "./fx/melee/dagger-flurry.js";
+export * as stormCloud from "./fx/lightning/storm-cloud.js";
+export * as divineShield from "./fx/holy/divine-shield.js";

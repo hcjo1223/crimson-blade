@@ -796,8 +796,8 @@ export class WeaponSystem {
             : p.damage;
           const ex = enemy.x;
           const ey = enemy.y;
-          // 어검술's swords splash ink instead of the plain spark
-          this.hitFx = p.fx === 'INK_SWORD' ? p.fx : null;
+          // 어검술's swords and 무영쾌검's flash splash ink instead of the plain spark
+          this.hitFx = p.fx === 'INK_SWORD' || p.fx === 'WIND_CRESCENT' ? p.fx : null;
           this.damageEnemy(enemy, dmg, p.element, hitAngle, isCrit, true);
           this.hitFx = null;
 

@@ -154,7 +154,7 @@ const simStep = (dt: number) => {
         fx.spawnCast('THUNDER_ORB', f.x, f.y, 0, p.blast, 2, p.color, p.accentColor, 0.45);
         p.blast = undefined;
       }
-      fx.spawnHit(f.x, f.y, Math.atan2(p.vy, p.vx), p.element, false, p.fx === 'INK_SWORD' ? 'INK_SWORD' : null);
+      fx.spawnHit(f.x, f.y, Math.atan2(p.vy, p.vx), p.element, false, p.fx === 'INK_SWORD' || p.fx === 'WIND_CRESCENT' ? p.fx : null);
       if (p.pierce !== undefined && --p.pierce <= 0) p.active = false;
     });
   }
@@ -482,6 +482,17 @@ const simStep = (dt: number) => {
       const ms = bank.bakeMs;
       bank.get(k);
       out[k] = `${((bank.atlasPixels - before) * 4 / 1048576).toFixed(1)}MB ${(bank.bakeMs - ms).toFixed(0)}ms`;
+    }
+    return out;
+  },
+  /** baked frame geometry per key: native width × height, anchor (0-1), frame count */
+  geom(keys: string[]) {
+    const bank = (fx as any).pixel;
+    const out: Record<string, string> = {};
+    for (const k of keys) {
+      const b = bank.get(k);
+      const t = b.frames[0];
+      out[k] = `${t.width}x${t.height} anchor ${b.anchorX.toFixed(2)},${b.anchorY.toFixed(2)} frames ${b.frames.length}`;
     }
     return out;
   },
