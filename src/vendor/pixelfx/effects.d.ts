@@ -69,3 +69,5 @@ export const shieldBlock: PixelFxModule;
 export const daggerFlurry: PixelFxModule;
 export const stormCloud: PixelFxModule;
 export const divineShield: PixelFxModule;
+export const acidSplash: PixelFxModule;
+export const darkExplosion: PixelFxModule;

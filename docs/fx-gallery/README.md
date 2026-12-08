@@ -13,7 +13,8 @@
 | 계층 | 파일 | 그리는 방식 | 주요 용도 |
 |---|---|---|---|
 | pixelfx 아틀라스 | `src/effects/PixelFxBank.ts` | MIT 라이브러리 pixelfx(`src/vendor/pixelfx`)를 시작 시 한 번 시뮬레이션해 캔버스 아틀라스로 굽습니다. 이후에는 풀링된 스프라이트로 프레임만 넘깁니다. | 주무기 베기 호, 무기별 패링·파갑 일섬·심법 개방, 피격 스파크, 시너지 폭발, 매화 칼날 무리, 먹구름·황금 벼락, 얼음 방어막, 혈인·눈꽃 |
-| 수묵 버스트·파티클 | `src/effects/MartialArtFX.ts` | `Graphics`로 직접 그리는 버스트 슬롯(`B_*`)과 6종 파티클 텍스처(`TEX_GLOW/SHARD/SNOW/INK/PETAL/BLOSSOM`) 풀 | 보조 무공 13종 시전·투사체·장판, 회전 철쇄, 황금 용, 상태이상 |
+| 무협 전용 pixelfx 효과 | `src/effects/pixelfx-wuxia/*.js` | pixelfx 작성 규약(`draw`/`create` + `meta`, `fit` 팔레트, 결정적 난수)으로 직접 만든 효과 9종. `PixelFxBank`가 라이브러리 효과와 똑같이 굽습니다. | 얼음꽃 검기(`ice-flower`), 먹선 일섬(`ink-line`), 먹 튀김(`ink-splat`), 회전 철쇄(`chain-whirl`), 태극 바닥 진(`taiji-seal`)·흑백 검기(`taiji-blades`), 비검(`flying-sword`), 황금 창기(`gold-spear`), 거북 등껍질 빙갑(`tortoise-shell`) |
+| 수묵 버스트·파티클 | `src/effects/MartialArtFX.ts` | `Graphics`로 직접 그리는 버스트 슬롯(`B_*`)과 6종 파티클 텍스처(`TEX_GLOW/SHARD/SNOW/INK/PETAL/BLOSSOM`) 풀 | 남은 벡터 연출(그을음·얼음 뿌리·전류·권풍·원상·독침·황금 용), 상태이상 |
 | 혈천파쇄권 픽셀 베이커 | `src/effects/PalmFxPainter.ts` | 자체 픽셀아트 아틀라스 | 날아가는 핏빛 권기, 장인(掌印) 장판, 착탄 |
 | 백보신권 · 혈마강시진 픽셀 베이커 | `src/effects/FistFxPainter.ts` · `src/effects/JiangshiFxPainter.ts` | 작은 픽셀 그리드를 도형으로 칠해 굽고 nearest로 확대 | 날아가는 주먹, 뛰어드는 핏빛 강시 |
 | 심법 개방 먹 기류 | `src/effects/OverdriveFX.ts` | 캔버스로 구운 먹 연기 텍스처 1종 + 16칸 스프라이트 풀 | 심법 개방 5초 동안 주인공 주위 기류 |
@@ -143,8 +144,9 @@
 
 #### 태극혜검진 · 풍 · `AURA` / `WHIRLWIND` (0.2 / 0.6 / 1.2초)
 
-- `B_TAIJI`가 발밑에서 도는 먹 태극을 그리고, 흑백 검기 초승달 두 개가 몸 주위를 쫓고 쫓깁니다. 오라가 유지되는 동안 이어집니다.
-- ★3 기류막: 바닥에서 뜯겨 나온 흙먼지(`TAIJI_DUST` 4색)가 기류 벽을 따라 돌며 바깥으로 흩어집니다. 적 탄을 삼키면 그 자리에 `B_RIPPLE` 먹 파문이 생깁니다(`DEFLECT`).
+- 발밑에 pixelfx-wuxia `taijiSeal`(태극 + 팔괘, 원근 압축 0.6)이 천천히 돌고, 그 위로 `taijiBack`/`taijiFront`(흑백 검기 초승달 두 개)가 몸 뒤·앞 레이어로 나뉘어 쫓고 쫓깁니다.
+- 오라가 다시 시전되면 새로 띄우지 않고 재생 핸들을 `PixelFxBank.extend`로 늘려 끊김 없이 이어집니다. 끝날 때는 0.3초 페이드아웃합니다.
+- ★3 기류막: `taijiDustBack`/`taijiDustFront`가 점선 기류 벽과 뜯겨 나온 흙먼지 원반을 함께 돌립니다. 적 탄을 삼키면 그 자리에 `B_RIPPLE` 먹 파문이 생깁니다(`DEFLECT`).
 
 ![](img/taiji_s1.webp)
 ![](img/taiji_s3.webp)
@@ -184,8 +186,8 @@
 #### 어검술·묵룡 · 무 · `ORBIT_SWORDS` / `INK_SWORD` (0.6 / 1.4 / 1.75초)
 
 - 시전하면 `B_ENSO`가 비검이 나타날 자리에 원상(圓相)을 한 붓으로 긋습니다.
-- 먹 비검이 주인공 둘레를 한 바퀴(5.2rad/s × 1.25초) 돈 뒤, 공전 접선 방향으로 빠져나가며 0.42초 동안 가장 가까운 적 쪽으로 휘어 가속합니다.
-- 적중하면 일반 스파크 대신 먹 비산(주홍 한 방울)이 납니다.
+- 먹 비검은 pixelfx-wuxia `flyingSword`(검날·코등이·자루머리·주홍 술, 먹 기류)입니다. 주인공 둘레를 한 바퀴(5.2rad/s × 1.25초) 돈 뒤, 공전 접선 방향으로 빠져나가며 0.42초 동안 가장 가까운 적 쪽으로 휘어 가속합니다.
+- 적중하면 pixelfx-wuxia `inkSplat` 먹 튀김이 납니다.
 
 ![](img/swords_s1.webp)
 ![](img/swords_s3.webp)
@@ -194,7 +196,7 @@
 
 - 시전하면 주인공 앞 바닥에 pixelfx `bloodSigil` 혈인이 빛나고 혈무가 피어오르며, `JiangshiFxPainter`로 구운 픽셀 강시(관모·부적·핏빛 관복·앞으로 뻗은 팔)가 솟아오릅니다.
 - 강시는 가장 가까운 적에게 깡총 뛰어들고(포물선 높이, 착지 때 찌그러짐, 그림자), 착지마다 `STOMP` → `B_SCORCH` 피의 균열과 흙먼지·핏방울이 튑니다.
-- 마지막 착지 뒤 `triggerBlast` → `BLOOD_SEAL` 버스트(`B_SCORCH` 혈인 충격파 · 먹불꽃 · 혈인 부적)로 폭발합니다. 시체 패시브 폭발도 이 연출을 씁니다.
+- 마지막 착지 뒤 `triggerBlast` → `BLOOD_SEAL`: pixelfx `bloodBlast`(`shadow/dark-explosion`, 핏빛 `BLOOD_INK`)로 강시가 검은 구체로 오그라들었다가 터지며 핏빛 연기가 끓어오르고, 혈인 부적이 함께 빛납니다. 시체 패시브 폭발도 이 연출을 씁니다.
 - 뛰어들기: ★1 3회 / ★2 4회 / ★3 5회, 폭발 반경 ★1 110 / ★2 128 / ★3 155px
 
 ![](img/corpse_s1.webp)
@@ -206,17 +208,17 @@
 
 - 시전하면 손목을 튕겨 독침 섬광과 독방울을 하늘로 던집니다.
 - 첫 독침만 대상에게 꽂히고, 나머지는 그 주변(★1 85px · ★3 110px)에 흩뿌려져 바닥에 떨어집니다. 떨어진 자리 가까이의 적에게 꽂히고, 없으면 독 얼룩만 남깁니다.
-- 착탄하면 `VENOM`이 재생됩니다: `B_VENOM` 독 얼룩, 녹색 비산, 독안개
-- ★3(마비): 독안개가 더 짙어지고 라임빛 전류가 튑니다.
+- 착탄하면 `VENOM`이 재생됩니다: pixelfx `venomSplash`(`nature/acid-splash`, 비취 `JADE_INK`)가 바닥에 튀어 오른 뒤 지글거리는 독 얼룩으로 번지고, 녹색 독방울이 튑니다.
+- ★3(마비): 얼룩이 더 넓고 라임빛 전류가 튑니다.
 
 ![](img/volley_s1.webp)
 ![](img/volley_s3.webp)
 
 #### 현무빙갑 · 빙 · `REACTIVE_NOVA` / `FROST_NOVA` (0.1 / 0.3 / 0.6초)
 
-- `B_TORTOISE`: 거북 등껍질 얼음 돔이 닫혔다가 터지면서 서리 파동이 반경까지 퍼지고, 파면을 따라 얼음 가시가 솟습니다.
+- 발밑에 pixelfx-wuxia `tortoiseShell`(이음매가 있는 거북 등껍질 얼음 판, 위를 훑는 광택)이 깔리고, pixelfx `frostNova`(`ice/frost-nova`, `ICE_INK`)가 반경까지 얼음 가시 파동을 일으킵니다. 얼음 파편이 함께 튑니다.
 - 동시에 pixelfx `iceShield`(`holy/divine-shield`, 얼음 `ICE_INK`) 방어막 거품이 주인공을 감쌉니다.
-- ★3: 범위 안 적의 발을 `B_ICE_ROOT` 얼음 가시가 가두고(`ROOT`), 호신강이 유지되는 3초 내내 `iceShield` 방어막이 떠 있습니다.
+- ★3: 범위 안 적의 발을 `B_ICE_ROOT` 얼음 가시가 가두고(`ROOT`), 호신강이 유지되는 3초 내내 `iceShield`와 `tortoiseShell`이 함께 떠 있다가 0.4초 페이드아웃합니다.
 
 ![](img/nova_s1.webp)
 ![](img/nova_s3.webp)
@@ -225,7 +227,7 @@
 
 - 시전하면 발밑에 서리 원진이 퍼지고 3초 검세가 열립니다.
 - 검세 동안 주무기를 휘두를 때마다 얼음꽃 검기 3송이(★2 4 · ★3 5)가 몸 주위 사방으로 관통하며 날아갑니다. 매 타마다 조금씩 돌려서 고리가 엇갈립니다.
-- 투사체는 `Graphics`로 그린 6잎 얼음 결정꽃 + 진행 방향 앞쪽의 초승달 검기이며, 서리 가루를 흘립니다.
+- 투사체는 pixelfx-wuxia `iceFlower`입니다: 왼쪽 위에서 빛을 받는 6잎 면 분할 얼음꽃 + 1px 테두리, 진행 방향 앞쪽의 초승달 검기, 서리 가루.
 - ★3: 0.35초 결빙, 마무리 일격의 얼음꽃은 끝에서 `ORB_BLAST`(x2=2) → pixelfx `jadeSnowBurst` 서리 폭발이 납니다.
 
 ![](img/lotus_s1.webp)
@@ -236,8 +238,8 @@
 #### 무영쾌검·일섬 · 풍 · `MOVE_LINE` / `WIND_CRESCENT` (0.12 / 0.25 / 0.45초)
 
 - 시전 섬광은 없고, 발도 반대쪽으로 먹이 튑니다.
-- 투사체는 발도 지점에서 흰 칼빛 끝까지 이어지는 붓선이며, 지나간 자리에 베인 선(`CUT_LINE`)이 남습니다.
-- 피격하면 검은 먹물이 사방으로 튀는 잉크 스플래시(굵은 먹방울 · 미세 비말 · 긴 먹 줄기)가 납니다.
+- 투사체마다 pixelfx-wuxia `inkLine`을 한 번 재생합니다: 갈필 먹선이 흰 칼빛과 함께 그어지고, 먹방울을 떨구며 가는 실선으로 갈라져 사라집니다.
+- 피격하면 pixelfx-wuxia `inkSplat` 먹 튀김과 대상을 가로지르는 짧은 `inkCut` 베인 자국이 납니다.
 - ★2는 평행선 2줄, ★3은 사방 십자 4방향(정면만 2줄)입니다.
 
 ![](img/line_s1.webp)
@@ -245,11 +247,11 @@
 
 #### 금의포박쇄 · 빙 · `CHAIN_WHIRL` / `IMPERIAL_CHAIN` (0.2 / 0.9 / 2.0초)
 
-- 3.2초 동안 거대한 강철 철쇄 2가닥(★3 3가닥)이 주인공 둘레를 믹서기 날처럼 회전합니다(`B_CHAIN_WHIRL`).
-  - 고리(막대·원형 번갈아)로 이은 차가운 강철색 사슬 끝에 가시 철추가 달려 있고, 손 높이에서 바닥으로 처지며 뒤로 휘어 있습니다.
-  - 주인공 뒤쪽 절반은 바닥 레이어(`chainBackG`)에 그려 깊이가 나뉩니다. 철추 뒤로 속도 잔상이 남습니다.
+- 3.2초 동안 거대한 강철 철쇄 2가닥(★3 3가닥)이 주인공 둘레를 믹서기 날처럼 회전합니다: pixelfx-wuxia `chainWhirl`(40fps).
+  - 고리로 이은 강철 사슬 끝에 가시 철추가 달려 있고, 손 높이에서 바닥으로 처지며 뒤로 휘어 있습니다. 철추 뒤로 반투명 속도 잔상, 바닥에 회전 자국이 남습니다.
+  - `chainBack`(바닥 레이어)과 `chainFront`(주인공 앞)로 나눠 구워 깊이가 나뉩니다.
 - 철추가 앞쪽 바닥을 긁을 때, 적을 후려칠 때(`spawnHit` fx `IMPERIAL_CHAIN`), 적 탄을 쳐낼 때(`DEFLECT` x2=1) 노랑·주황 불꽃이 튑니다.
-- ★3 적열화: 사슬이 붉게 달아오르고 맥동하며 불티가 피어오릅니다.
+- ★3 적열화: `chainHotBack`/`chainHotFront`(적열 팔레트 `CHAIN_HOT`, 3가닥)로 바뀌어 사슬이 붉게 달아오르고 불티가 피어오릅니다.
 
 ![](img/chain_s1.webp)
 ![](img/chain_s3.webp)
@@ -257,7 +259,7 @@
 #### 어림파진창 · 뇌 · `RAPID_VOLLEY` / `CROSSBOW_BOLT` · `GOLD_DRAGON` (0.12 / 0.42 / 0.62초)
 
 - 시전하면 창끝에서 황금 섬광이 터집니다.
-- 창기 3발(1·2·3타)이 0.085초 간격으로 조금씩 엇갈려 꿰뚫습니다. 기류 꼬리 3겹 + 먹 테두리를 두른 잎사귀 창날로 그립니다.
+- 창기 3발(1·2·3타)이 0.085초 간격으로 조금씩 엇갈려 꿰뚫습니다. pixelfx-wuxia `goldSpear`(잎사귀 창날·황금 기류·술)로 그립니다.
 - 적중하면 진행 방향으로 황금 불꽃이 튑니다.
 - ★3: 연발 끝에 황금 용(`GOLD_DRAGON`)이 포효하며 나갑니다. 비행 거리만큼만 몸이 뻗어 나오는 물결치는 몸통(비늘·붉은 등지느러미·발톱 두 쌍)과 뿔·갈기·벌린 턱·수염이 달린 머리를 `Graphics`로 그립니다.
 
@@ -324,7 +326,7 @@
 | 화 (내상) | 붉은·금빛 불티 |
 | 빙 | 서리 파편(`TEX_SHARD`, 진한 얼음 먹 `ICE_INK_DEEP` · `ICE_BLUE`) |
 | 뇌 | pixelfx `zapHit` 황금 전격. 백보신권은 푸른 `B_SHOCK` |
-| 풍 | 짧은 먹 십자 베기 |
+| 풍 | pixelfx-wuxia `inkCut` 짧은 먹 베인 자국 |
 
 ![](img/hits.webp)
 
@@ -345,7 +347,7 @@
 
 처음 문서를 만들 때 관찰한 것입니다. 2·3·4번은 이후 고쳤습니다.
 
-1. **구워지지만 쓰이지 않는 pixelfx 키 8개:** `windDisc`, `voltShot`, `leafStormBack`, `leafStormFront`, `frostNova`, `slashCrimson`, `freeze`, `iceRoot`
+1. **구워지지만 쓰이지 않는 pixelfx 키 8개** (`frostNova`는 이후 현무빙갑에 씀): `windDisc`, `voltShot`, `leafStormBack`, `leafStormFront`, `frostNova`, `slashCrimson`, `freeze`, `iceRoot`
    - `PixelFxBank.SPECS`에는 있지만 `MartialArtFX`에서 재생하는 곳이 없습니다.
    - 요청될 때만 구워지므로 메모리 손해는 없고, 코드만 남아 있습니다.
 2. ~~**불필요하게 구워지는 투사체 아틀라스 3개:**~~ **고침.** `PROJ_PIXEL` 경로, 이를 쓰던 뇌전연환 구슬 연결선, `fireball`·`iceLance`·`voltOrb` 스펙을 제거했습니다.

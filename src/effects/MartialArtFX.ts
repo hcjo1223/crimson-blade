@@ -59,18 +59,14 @@ const B_MUZZLE = 3; // 투사체 발출 섬광
 const PLUM_DURATION = 0.5;
 /** plumFlurry's baked frame width (pixelfx dagger-flurry, cropped) */
 const PLUM_FLURRY_W = 106;
-const B_TAIJI = 5; // 태극혜검진: 발밑 태극 + 몸 주위를 쫓고 쫓기는 흑백 검기
+/** Petal radius of pixelfx-wuxia's ice flower in its own pixels (its `radius` option). */
+const ICE_FLOWER_R = 13;
 const B_RIPPLE = 6; // 태극혜검진 ★3: 기류막이 삼킨 적 투사체 자리의 작은 파문
-/** 태극 검기 angular speed (rad/s); driven by the shared clock so overlapping casts line up */
-const TAIJI_SPIN = 7.5;
-/** 2.5D: the whirl lies on the floor plane */
+/** 2.5D: rings and shells lie on the floor plane */
 const TAIJI_SQUASH = 0.6;
-/** 태극혜검진 ★3: tones of the dust whirled up by the wall of air */
-const TAIJI_DUST = [0xb8a68a, 0x8a7b66, 0xd8ccb4, 0x6e6250];
-const TAIJI_FADE_IN = 0.15;
-const TAIJI_FADE_OUT = 0.3;
-/** 태극 검기 height above the feet */
-const TAIJI_CY = -30;
+/** pixelfx-wuxia 태극혜검진: the seal's radius and the crescents' orbit, in their own pixels (their options) */
+const TAIJI_SEAL_R = 34;
+const TAIJI_ORBIT_R = 55;
 /** 구천뇌격 pixel strike: world scale of its native pixels and how long the baked window plays (s) */
 const SKY_STRIKE_SCALE = 1.1;
 const SKY_STRIKE_LIFE = 0.8;
@@ -106,9 +102,10 @@ const PALM_GHOST_POOL = 48;
 const B_ENSO = 14; // 어검술 시전: 비검이 나타나는 자리에 한 붓에 그어지는 원상(圓相)
 /** 어검술 ink trail: points kept per sword (one per frame), ribbon width at the sword */
 const SWORD_TRAIL_N = 12;
-const SWORD_TRAIL_W = 7;
 /** 어검술 sword sprite size (the swords read too big next to the hero at 0.95; shrunk by 60%) */
-const SWORD_SPRITE_SCALE = 0.95 * 0.4;
+const FLYING_SWORD_SCALE = 1.5;
+/** 어림파진창 pixelfx gold spear: world px per native px */
+const GOLD_SPEAR_SCALE = 1.6;
 /** 어검술 ★3 dragon weave: side-to-side amplitude (px) and frequency (rad/s) once launched */
 const SWORD_WEAVE_AMP = 13;
 const SWORD_WEAVE_W = 13;
@@ -124,8 +121,6 @@ const FIST_SCALE = 2.2;
 const FIST_RIGS = 4;
 const FIST_GHOSTS = 3;
 const SHOCK_LIFE = 0.36; // 구천뇌격: 벼락 맞은 바닥의 그을음과 갈라진 금 (서서히 식음)
-const B_VENOM = 7; // 만천화우: 독침이 꽂힌 자리에 번지는 독 얼룩
-const B_TORTOISE = 8; // 현무빙갑: 발밑 거북 등껍질 + 몸을 감싸는 서리 아우라, 등껍질이 터지며 서리 파동
 /** 현무빙갑 barrier bubble (pixelfx divine-shield in ice ink) round the hero */
 const ICE_SHIELD_SCALE = 1.45;
 /** 어림파진창 황금 창기 · 황금 용 */
@@ -142,32 +137,24 @@ const DRAGON_FREQ = 0.5;
 const JIANGSHI_SCALE = 2.2;
 const JIANGSHI_HOP_H = 34;
 const JIANGSHI_RISE = 0.42;
-const B_CHAIN_WHIRL = 17; // 금의포박쇄: 몸 주위를 믹서기 날처럼 고속 회전하는 거대 강철 철쇄 (★3 적열화)
-/** 금의포박쇄 rig: spin (rad/s), floor squash, links per strand, backward sweep of a strand (rad), hand height */
-const WHIRL_SPIN = 13;
-const WHIRL_SQUASH = 0.5;
-const WHIRL_LINKS = 11;
-const WHIRL_SWEEP = 0.85;
-const WHIRL_LIFT = 20;
-/** cold steel: outline, body, highlight — and ★3 red-hot iron */
-const STEEL_DARK = 0x1f2a35;
-const STEEL_MID = 0x6f8496;
-const STEEL_LIGHT = 0xd6e2ec;
-const HOT_DARK = 0x3a0d06;
-const HOT_MID = 0xc8431a;
-const HOT_LIGHT = 0xffd27a;
-const HOT_GLOW = 0xff6a1e;
+/** pixelfx-wuxia chain whirl: the radius its weights fly at, in its own pixels (its `radius` option) */
+const CHAIN_WHIRL_R = 54;
+/** 금의포박쇄 sparks thrown off as the chains are swung up */
 const SPARK_TINTS = [0xfff2a8, 0xffd23a, 0xffa53a, 0xff7a1a];
 const B_ICE_ROOT = 9; // 현무빙갑 ★3: 속박된 적의 발을 가두는 얼음 가시
 /** 현무빙갑: radius round the hero's feet the frost motes rise from */
 const AURA_RX = 30;
 /** 현무빙갑: tortoise shell laid flat under the feet */
 const GROUND_SHELL_R = 60;
-const SHELL_BURST_T = 0.3; // fraction of the cast when the shell's rim cracks and the frost wave runs out
+/** pixelfx-wuxia tortoise shell radius and pixelfx frost-nova reach, in their own pixels (their options) */
+const TORTOISE_SHELL_R = 32;
+/** pixelfx blast radii for 혈마강시진 (dark-explosion) and 만천화우 (acid-splash), in their own pixels */
+const BLOOD_BLAST_R = 62;
+const VENOM_SPLASH_R = 36;
+const FROST_NOVA_REACH = 104;
 const ICE_BLUE = 0x4a89bc;
 /** deeper ice ink for frost marks that must read on the bright paper (status flakes, frost hit shards) */
 const ICE_INK_DEEP = 0x2c58aa;
-const ICE_DEEP = 0x1d3b57;
 /** 만천화우: needles leave the hand this high, arc this high per px thrown (capped), three to a throw */
 const NEEDLE_HAND_Y = 40;
 const NEEDLE_ARC_BASE = 90;
@@ -189,15 +176,16 @@ const CHAIN_FX_FIST = 1;
 const THUNDER_GLOW = 0xc4820e;
 const FIST_BLUE = 0x3a6fd8;
 const FIST_PALE = 0xcfe2ff;
-/** 무영쾌검·일섬 cuts: the line left in space once a flash ends, and the slash mark on each wind hit */
-const MAX_CUTS = 24;
-const CUT_STRIDE = 8; // kind, x0, y0, x1, y1, age, life, halfWidth
-const CUT_LINE = 1;
-const CUT_HIT = 2;
-const CUT_LINE_LIFE = 0.4;
-const CUT_HIT_LIFE = 0.22;
-/** per projectile slot: tail x, tail y, head x, head y, last age, half width */
-const LINE_STRIDE = 6;
+/** 어검술·무영쾌검 적중: pixelfx ink splat size (world px per native px) and how long it plays */
+const INK_SPLAT_SCALE = 1.5;
+const INK_SPLAT_LIFE = 0.6;
+/** 풍 속성 적중: a short pixelfx ink cut across the target (the ink line baked short, `inkCut`) */
+const INK_CUT_LEN = 52;
+const INK_CUT_LIFE = 0.42;
+/** pixelfx-wuxia ink line: its native length and sweep time (its options), and how long the bake plays */
+const INK_LINE_LEN = 260;
+const INK_LINE_SWEEP = 0.58;
+const INK_LINE_LIFE = 1.05;
 
 /** pixelfx melee arcs per primary weapon, and the native reach each was baked with. */
 // `squash` narrows the arc across the swing direction so the drawn crescent matches the weapon's hit cone
@@ -318,9 +306,6 @@ export class MartialArtFX {
   /** 벽력섬 ★3 chain arcs: x1, y1, x2, y2, age per slot */
   private readonly chainArcs = new Float32Array(MAX_CHAIN_ARCS * CHAIN_STRIDE);
   private chainCursor = 0;
-  /** 무영쾌검 lingering cuts / hit slashes (see CUT_STRIDE) */
-  private readonly cuts = new Float32Array(MAX_CUTS * CUT_STRIDE);
-  private cutCursor = 0;
   /** 어검술 per-slot ink trail: ring of recent positions, its fill count / head, the age last seen, the launch age */
   private readonly swordTrail: Float32Array;
   private readonly swordTrailN: Uint8Array;
@@ -328,7 +313,8 @@ export class MartialArtFX {
   private readonly swordAge: Float32Array;
   private readonly swordLaunch: Float32Array;
   /** 무영쾌검 flashes in flight, per projectile slot — kept so the line can linger after the flash ends */
-  private readonly lineState: Float32Array;
+  /** last seen age of each projectile slot's 무영쾌검 line (a younger one means the slot was reused) */
+  private readonly lineAge: Float32Array;
   private readonly lineLive: Uint8Array;
 
   private particleCursor = 0;
@@ -336,30 +322,20 @@ export class MartialArtFX {
   /** seconds the 현무빙갑 ★3 guard has been up (fade-in) */
   private guardTime = 0;
   /** this frame's dt, for burst drawers that shed particles */
-  private frameDt = 0;
 
   /** 태극혜검진 rig: prebuilt geometry, only turned / squashed / faded per frame (see updateTaijiRig) */
   /** 금의포박쇄: the half of the whirl behind the hero is drawn on the floor layer */
-  private readonly chainBackG = new Graphics();
-  private readonly taijiFloor = new Container();
-  private readonly taijiFloorG = new Graphics();
-  private readonly taijiRingG = new Graphics();
-  private readonly taijiBlades = new Container();
-  private readonly taijiBladesG = new Graphics();
-  private readonly taijiSwirlG = new Graphics();
-  private taijiBuiltR = -1;
-  private taijiBuiltStar = 0;
-  /** strongest visible 태극 cast this frame (filled by drawTaiji) */
-  private taijiA = 0;
-  private taijiR = 0;
-  private taijiStar = 1;
-  private taijiX = 0;
-  private taijiY = 0;
-  private taijiAccent = PAPER_WHITE;
+  /** 금의포박쇄: the pixelfx whirl's two playbacks (behind / in front), so a refresh can take over */
+  private chainBackH = -1;
+  private chainFrontH = -1;
+  private chainHot = false;
+  /** 태극혜검진: the pixelfx seal and crescent playbacks, extended while the whirl keeps being cast */
+  private taijiSealH = -1;
+  private taijiBackH = -1;
+  private taijiFrontH = -1;
+  private taijiDust = false;
 
   /** 현무빙갑 ★3 guard rig: prebuilt floor shell + two aura poses cross-faded (see updateGuard) */
-  private readonly guardShellG = new Graphics();
-  private guardBuilt = false;
 
   /**
    * 혈천파쇄권 pixel-art sprite pools (baked lazily by PalmFxPainter):
@@ -394,7 +370,7 @@ export class MartialArtFX {
     maxParticles = 480,
     maxBursts = 48
   ) {
-    this.lineState = new Float32Array(maxProjectiles * LINE_STRIDE);
+    this.lineAge = new Float32Array(maxProjectiles);
     this.lineLive = new Uint8Array(maxProjectiles);
     this.swordTrail = new Float32Array(maxProjectiles * SWORD_TRAIL_N * 2);
     this.swordTrailN = new Uint8Array(maxProjectiles);
@@ -434,17 +410,6 @@ export class MartialArtFX {
     this.groundGfx = new Graphics();
     groundLayer.addChild(this.groundGfx);
     // prebuilt rigs for the always-on whirls (태극혜검진, 현무빙갑 ★3 guard)
-    this.taijiFloor.scale.y = TAIJI_SQUASH;
-    this.taijiFloor.visible = false;
-    this.taijiFloor.addChild(this.taijiFloorG, this.taijiRingG);
-    groundLayer.addChild(this.taijiFloor);
-    this.taijiBlades.scale.y = TAIJI_SQUASH;
-    this.taijiBlades.visible = false;
-    this.taijiBlades.addChild(this.taijiSwirlG, this.taijiBladesG);
-    topLayer.addChild(this.taijiBlades);
-    this.guardShellG.visible = false;
-    groundLayer.addChild(this.guardShellG);
-    groundLayer.addChild(this.chainBackG);
     // 혈천파쇄권 pixel-art pools on the floor: bases, upright flames, impact bursts, and shadows
     for (let r = 0; r < POOL_RIGS; r++) {
       const sp = new Sprite(Texture.EMPTY);
@@ -566,14 +531,21 @@ export class MartialArtFX {
       if (k === 'FIREBALL') this.ensurePalmFx();
       if (k === 'FLAME_LOTUS') this.pixel.get('plumFlurry');
       if (k === 'LIGHTNING_BOLT') this.pixel.prepare(['skyStrike', 'thunderCloud']);
-      if (k === 'FROST_NOVA') this.pixel.get('iceShield');
+      if (k === 'FROST_NOVA') this.pixel.prepare(['iceShield', 'tortoiseShell', 'frostNova']);
       if (k === 'THUNDER_ORB') {
         this.pixel.get('plasmaBlast');
         this.ensureFistRigs();
       }
-      if (k === 'BLOOD_SEAL') this.pixel.get('bloodSigil');
-      if (k === 'FROST_LOTUS') this.pixel.get('jadeSnowBurst');
+      if (k === 'BLOOD_SEAL') this.pixel.prepare(['bloodSigil', 'bloodBlast']);
+      if (k === 'POISON_NEEDLE') this.pixel.get('venomSplash');
+      if (k === 'FROST_LOTUS') this.pixel.prepare(['jadeSnowBurst', 'iceFlower']);
+      if (k === 'WIND_CRESCENT') this.pixel.prepare(['inkLine', 'inkSplat']);
+      if (k === 'INK_SWORD') this.pixel.prepare(['flyingSword', 'inkSplat']);
+      if (k === 'CROSSBOW_BOLT') this.pixel.get('goldSpear');
+      if (k === 'WHIRLWIND') this.pixel.prepare(['taijiSeal', 'taijiBack', 'taijiFront', 'taijiDustBack', 'taijiDustFront']);
+      if (k === 'IMPERIAL_CHAIN') this.pixel.prepare(['chainBack', 'chainFront', 'chainHotBack', 'chainHotFront']);
     }
+    if (has('WIND')) this.pixel.get('inkCut');
     if (has('BURN') && has('WIND')) this.pixel.prepare(['fireTornado', 'fireRing']);
     if (has('CHILL') && has('THUNDER')) this.pixel.get('iceShatter');
     if (has('BURN') && has('THUNDER')) this.pixel.get('thunderclap');
@@ -615,13 +587,24 @@ export class MartialArtFX {
       case 'WHIRLWIND':
         // 태극혜검진: an ink taiji turning under the feet while a black and a white crescent of sword-qi chase
         // each other round the body, for as long as the whirl keeps hitting. Casts overlap seamlessly.
-        this.spawnBurst(B_TAIJI, x, y, 0, radius, star, color, accent, Math.max(0.8, duration + 0.15), true);
+        // (pixelfx-wuxia taiji-seal + taiji-blades; ★3 whirls a dashed qi wall and torn-up dust as well)
+        this.castTaiji(x, y, radius, big, Math.max(0.8, duration + 0.15));
         break;
 
       case 'FROST_NOVA':
-        // 현무빙갑: a tortoise-shell dome of ice snaps shut over the hero, then bursts — shards fly and a frost
-        // wave runs out over the floor to the skill's radius, ice spikes jutting up along its front
-        this.spawnBurst(B_TORTOISE, x, y, 0, radius, star, color, accent, big ? 0.85 : 0.75, true);
+        // 현무빙갑: a pixelfx tortoise shell of ice is laid under the feet, then cracks — shards fly and a pixelfx
+        // frost nova erupts a ring of ice crystals out to the skill's radius
+        {
+          const shellR = GROUND_SHELL_R * (big ? 1.12 : 1);
+          this.pixel.play('tortoiseShell', x, y, shellR / TORTOISE_SHELL_R, 0.32, 0, false, true, x, y, true, 1, 0, 0.12);
+          this.pixel.play('frostNova', x, y, radius / FROST_NOVA_REACH, big ? 1.35 : 1.2, 0, false, false, 0, 0, false);
+          const n = big ? 16 : 11;
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * TAU + Math.random() * 0.3;
+            const sp = 200 + Math.random() * 180;
+            this.emit(TEX_SHARD, x + Math.cos(a) * shellR, y + Math.sin(a) * shellR * TAIJI_SQUASH, Math.cos(a) * sp, Math.sin(a) * sp * TAIJI_SQUASH - 70, 0.3 + Math.random() * 0.2, 0.6 + Math.random() * 0.35, 0.2, i % 2 ? FROST_WHITE : accent, 0.95, 0.88, 380, (Math.random() - 0.5) * 12);
+          }
+        }
         // the ice-blue barrier bubble closing over the hero
         this.pixel.play('iceShield', x, y + 4, ICE_SHIELD_SCALE * (big ? 1.12 : 1), big ? 0.95 : 0.85, 0, false, true, x, y);
         break;
@@ -670,7 +653,14 @@ export class MartialArtFX {
       case 'IMPERIAL_CHAIN': {
         // 금의포박쇄: angle = strands; the chains whirl round the hero for `duration`, and fly out with a shower
         // of sparks as they are swung up
-        this.spawnBurst(B_CHAIN_WHIRL, x, y, angle, radius, star, color, accent, Math.max(0.4, duration), true);
+        // a refresh takes over from the whirl already turning
+        this.pixel.stop(this.chainBackH, this.chainHot ? 'chainHotBack' : 'chainBack', 0.08);
+        this.pixel.stop(this.chainFrontH, this.chainHot ? 'chainHotFront' : 'chainFront', 0.08);
+        this.chainHot = big;
+        const life = Math.max(0.4, duration);
+        const sc = radius / CHAIN_WHIRL_R;
+        this.chainBackH = this.pixel.play(big ? 'chainHotBack' : 'chainBack', x, y, sc, life, 0, false, true, x, y, true, 1, 0, 0.25);
+        this.chainFrontH = this.pixel.play(big ? 'chainHotFront' : 'chainFront', x, y, sc, life, 0, false, true, x, y, false, 1, 0, 0.25);
         for (let i = 0; i < (big ? 12 : 8); i++) {
           const a = Math.random() * TAU;
           const sp = 160 + Math.random() * 180;
@@ -708,7 +698,8 @@ export class MartialArtFX {
           break;
         }
         // 혈마강시진: 붉은 혈인 폭발 충격파 + 먹불꽃 비산, 그 위로 주홍 혈인(血印) 부적이 타오르다 부서진다
-        this.spawnBurst(B_SCORCH, x, y, 0, Math.max(40, radius * 0.72), star, 0xa81b12, 0xff6b35, 0.48, false);
+        // (pixelfx dark-explosion in blood: a void that tears open, a crimson ring and boiling blood-smoke)
+        this.pixel.play('bloodBlast', x, y + 8, Math.max(40, radius) / BLOOD_BLAST_R, big ? 1.35 : 1.2);
         const sigil = this.pixel.get('bloodSigil');
         this.pixel.play('bloodSigil', x, y - radius * 0.35, (radius * 1.5) / sigil.width, 0.85);
         const count = big ? 18 : 13;
@@ -988,18 +979,15 @@ export class MartialArtFX {
         this.spawnBurst(B_RIPPLE, x, y, 0, radius, 3, INK, PAPER_WHITE, 0.32, false);
         return;
       case 'VENOM': {
-        // 만천화우 landing: green venom splashes out, a stain spreads on the floor, toxic mist curls up
+        // 만천화우 landing: green venom splashes out and a hissing stain spreads on the floor
         // (x2 = 1: ★3 paralysis — a denser cloud and lime sparks crackling round the body)
         const para = x2 === 1;
-        this.spawnBurst(B_VENOM, x, y, 0, radius * (para ? 2.4 : 1.8), para ? 3 : 1, VENOM_GREEN, VENOM_LIME, 0.9, false);
+        // (pixelfx acid-splash in 새외 jade: a splash that spreads into a hissing stain)
+        this.pixel.play('venomSplash', x, y + 6, (radius * (para ? 2.4 : 1.8)) / VENOM_SPLASH_R, para ? 1.3 : 1.1, 0, false, false, 0, 0, true);
         for (let i = 0; i < 7; i++) {
           const a = Math.random() * TAU;
           const sp = 80 + Math.random() * 120;
           this.emit(TEX_INK, x, y - radius * 0.6, Math.cos(a) * sp, Math.sin(a) * sp * 0.6 - 90, 0.35 + Math.random() * 0.2, 0.2 + Math.random() * 0.12, 0.06, i % 3 === 0 ? VENOM_LIME : VENOM_GREEN, 0.9, 0.92, 420, 0);
-        }
-        const mist = para ? 6 : 3;
-        for (let i = 0; i < mist; i++) {
-          this.emit(TEX_GLOW, x + (Math.random() - 0.5) * radius * 1.6, y - Math.random() * radius, (Math.random() - 0.5) * 16, -25 - Math.random() * 25, 0.7 + Math.random() * 0.4, 0.9 + Math.random() * 0.5, 1.6, i % 2 ? VENOM_GREEN : 0x5c7a2e, 0.32, 0.97, 0, 0);
         }
         if (para) {
           for (let i = 0; i < 6; i++) {
@@ -1121,12 +1109,8 @@ export class MartialArtFX {
     // 만천화우's own venom splash (VENOM) stands in for the 내상 embers
     if (fx === 'POISON_NEEDLE') element = 'NONE';
     if (fx === 'INK_SWORD') {
-      // 어검술: the ink sword bursts into a splash of ink (a drop of crimson in it) along its flight
-      for (let i = 0; i < 7; i++) {
-        const a = angle + (Math.random() - 0.5) * 1.3;
-        const sp = 90 + Math.random() * 170;
-        this.emit(TEX_INK, x, y, Math.cos(a) * sp, Math.sin(a) * sp, 0.3 + Math.random() * 0.2, 0.25 + Math.random() * 0.15, 0.06, i === 0 ? 0xb81d13 : INK, 0.85, 0.88, 120, 0);
-      }
+      // 어검술: the ink sword bursts into a pixelfx splash of ink along its flight
+      this.pixel.play('inkSplat', x, y - 10, INK_SPLAT_SCALE, INK_SPLAT_LIFE, angle);
       if (isCrit) this.pixel.play('critHit', x, y, 0.5, 0.36);
       return;
     }
@@ -1157,24 +1141,8 @@ export class MartialArtFX {
       return;
     }
     if (fx === 'WIND_CRESCENT') {
-      // 무영쾌검·일섬: the cut flicks black ink out of the body in every direction — a splash of fat drops
-      // that arc down onto the paper, a few long ink streaks thrown on along the cut, and a dark bloom
-      const hy = y - 14;
-      this.emit(TEX_INK, x, hy, 0, 0, 0.32, 0.5, 1.15, INK, 0.9, 1, 0, Math.random() * 2);
-      const n = isCrit ? 16 : 12;
-      for (let i = 0; i < n; i++) {
-        const a = (i * TAU) / n + (Math.random() - 0.5) * 0.5;
-        const sp = 170 + Math.random() * 230;
-        const big = i % 3 === 0;
-        this.emit(TEX_INK, x, hy, Math.cos(a) * sp, Math.sin(a) * sp * 0.8 - 70, 0.4 + Math.random() * 0.25, big ? 0.38 : 0.16 + Math.random() * 0.14, 0.1, INK, 0.92, 0.9, 380, 0);
-        // fine spray between the drops
-        this.emit(TEX_GLOW, x, hy, Math.cos(a + 0.2) * sp * 1.2, Math.sin(a + 0.2) * sp, 0.22, 0.1, 0.04, INK, 0.85, 0.86, 200, 0);
-      }
-      for (let i = 0; i < 4; i++) {
-        const a = angle + (Math.random() - 0.5) * 0.5;
-        const sp = 300 + Math.random() * 200;
-        this.emit(TEX_SHARD, x, hy, Math.cos(a) * sp, Math.sin(a) * sp, 0.2, 0.55, 0.1, INK, 0.9, 0.82, 0, 0);
-      }
+      // 무영쾌검·일섬: the cut flicks black ink out of the body — a pixelfx splat, bigger on a crit
+      this.pixel.play('inkSplat', x, y - 14, INK_SPLAT_SCALE * (isCrit ? 1.5 : 1.25), INK_SPLAT_LIFE, angle);
       if (isCrit) this.pixel.play('critHit', x, y, 0.5, 0.36);
       return;
     }
@@ -1226,8 +1194,13 @@ export class MartialArtFX {
         this.sparkBurst(x, y, 7, fx === 'THUNDER_ORB' ? FIST_BLUE : Math.random() < 0.5 ? THUNDER_WHITE : THUNDER_GOLD);
         break;
       case 'WIND':
-        // a quick ink cross-cut across the target
-        this.addCut(CUT_HIT, x, y, angle + Math.PI * 0.5 + 0.4, isCrit ? 54 : 44, CUT_HIT_LIFE, isCrit ? 9 : 7);
+        {
+          // a quick ink cross-cut snapped across the target
+          const a = angle + Math.PI * 0.5 + 0.4;
+          const sc = isCrit ? 1.9 : 1.5;
+          const h = INK_CUT_LEN * sc * 0.5;
+          this.pixel.play('inkCut', x - Math.cos(a) * h, y - Math.sin(a) * h, sc, INK_CUT_LIFE, a);
+        }
         break;
       default:
         break;
@@ -1257,8 +1230,6 @@ export class MartialArtFX {
     this.pixel.clear();
     this.chainArcs.fill(0);
     this.groundGfx.clear();
-    this.taijiFloor.visible = false;
-    this.taijiBlades.visible = false;
     for (let r = 0; r < POOL_RIGS; r++) this.releasePoolRig(r);
     for (let r = 0; r < PALM_IMPACT_RIGS; r++) this.releasePalmImpact(r);
     if (this.fistReady) for (let r = 0; r < FIST_RIGS; r++) this.releaseFistRig(r);
@@ -1266,9 +1237,7 @@ export class MartialArtFX {
     for (let r = 0; r < PALM_GHOST_POOL; r++) this.palmGhostSprites[r].visible = false;
     this.palmShadowUsed = 0;
     this.palmGhostUsed = 0;
-    this.guardShellG.visible = false;
     this.guardTime = 0;
-    this.cuts.fill(0);
     this.lineLive.fill(0);
     this.trailGfx.clear();
   }
@@ -1284,7 +1253,6 @@ export class MartialArtFX {
     guardRemaining = 0
   ): void {
     this.time += dt;
-    this.frameDt = dt;
     this.playerX = playerX;
     this.playerY = playerY;
 
@@ -1294,10 +1262,8 @@ export class MartialArtFX {
 
     this.updateProjectiles(projectiles);
     this.updateChainArcs(dt);
-    this.updateCuts(dt);
     this.updateStatusAmbience(dt, enemies);
     this.updateBursts(dt);
-    this.updateTaijiRig();
     this.updateGuard(dt, guardRemaining);
     this.updateParticles(dt);
     this.pixel.update(dt, playerX, playerY);
@@ -1310,67 +1276,16 @@ export class MartialArtFX {
   private updateGuard(dt: number, remaining: number): void {
     if (remaining <= 0) {
       this.guardTime = 0;
-      this.guardShellG.visible = false;
       return;
     }
-    // ★3 guard: the ice barrier bubble stays over the hero for the guard's whole life
-    if (this.guardTime === 0) this.pixel.play('iceShield', this.playerX, this.playerY + 4, ICE_SHIELD_SCALE * 1.12, remaining, 0, false, true, this.playerX, this.playerY);
+    // ★3 guard: the ice barrier bubble stays over the hero, the ice shell laid under the feet, for the guard's life
+    if (this.guardTime === 0) {
+      this.pixel.play('iceShield', this.playerX, this.playerY + 4, ICE_SHIELD_SCALE * 1.12, remaining, 0, false, true, this.playerX, this.playerY);
+      this.pixel.play('tortoiseShell', this.playerX, this.playerY, (GROUND_SHELL_R * 1.12) / TORTOISE_SHELL_R, remaining, 0, false, true, this.playerX, this.playerY, true, 1, 0, 0.4);
+    }
     this.guardTime += dt;
     const a = clamp01((this.guardTime - 0.2) / 0.3) * clamp01(remaining / 0.5);
-    if (!this.guardBuilt) {
-      this.guardBuilt = true;
-      // shell geometry at the origin, drawn once
-      this.drawGroundShell(0, 0, GROUND_SHELL_R * 1.12, 0.2, 0.6, 1.6, this.guardShellG);
-    }
-    const x = this.playerX;
-    const y = this.playerY;
-    this.guardShellG.visible = a > 0;
-    this.guardShellG.position.set(x, y);
-    this.guardShellG.alpha = a * (0.8 + 0.2 * Math.sin(this.time * 4));
-    this.auraMotes(dt, x, y, 7 * a);
-  }
-
-  /**
-   * Tortoise shell laid flat on the floor at (x, y), radius r: a frosted disc, the centre plate, the ring of
-   * plates round it (turned 30°), spokes out to a rim of small marginal scutes.
-   */
-  private drawGroundShell(x: number, y: number, r: number, fillA: number, lineA: number, lineW: number, target?: Graphics): void {
-    const g = target ?? this.groundGfx;
-    const sq = TAIJI_SQUASH;
-    const rx = r;
-    const ry = r * sq;
-    g.ellipse(x, y, rx, ry);
-    this.fl(g, FROST_WHITE, fillA);
-    for (let ring = 0; ring < 2; ring++) {
-      const rr = ring === 0 ? 0.34 : 0.7;
-      const off = ring === 0 ? 0 : Math.PI / 6;
-      for (let k = 0; k <= 6; k++) {
-        const ang = off + (k * TAU) / 6 - Math.PI / 2;
-        const px = x + Math.cos(ang) * rr * rx;
-        const py = y + Math.sin(ang) * rr * ry;
-        if (k === 0) g.moveTo(px, py);
-        else g.lineTo(px, py);
-      }
-    }
-    for (let k = 0; k < 6; k++) {
-      const a0 = (k * TAU) / 6 - Math.PI / 2;
-      g.moveTo(x + Math.cos(a0) * 0.34 * rx, y + Math.sin(a0) * 0.34 * ry);
-      g.lineTo(x + Math.cos(a0) * 0.61 * rx, y + Math.sin(a0) * 0.61 * ry);
-      const a1 = a0 + Math.PI / 6;
-      g.moveTo(x + Math.cos(a1) * 0.7 * rx, y + Math.sin(a1) * 0.7 * ry);
-      g.lineTo(x + Math.cos(a1) * 0.86 * rx, y + Math.sin(a1) * 0.86 * ry);
-    }
-    this.st(g, lineW, ICE_BLUE, lineA);
-    // marginal scutes: an inner rim with ticks out to the edge
-    g.ellipse(x, y, rx * 0.86, ry * 0.86);
-    for (let k = 0; k < 16; k++) {
-      const ang = (k * TAU) / 16;
-      g.moveTo(x + Math.cos(ang) * 0.86 * rx, y + Math.sin(ang) * 0.86 * ry);
-      g.lineTo(x + Math.cos(ang) * rx, y + Math.sin(ang) * ry);
-    }
-    this.st(g, lineW * 0.7, ICE_BLUE, lineA * 0.8);
-    g.ellipse(x, y, rx, ry);
-    this.st(g, lineW + 1, ICE_DEEP, lineA * 0.85);
+    this.auraMotes(dt, this.playerX, this.playerY, 7 * a);
   }
 
   /** Frost motes rising off the barrier round the hero's feet at (x, y). */
@@ -1391,13 +1306,7 @@ export class MartialArtFX {
     for (let i = 0; i < n; i++) {
       const p = projectiles[i];
       const sp = this.projSprites[i];
-      if (this.lineLive[i] === 1 && (!p.active || p.fx !== 'WIND_CRESCENT' || p.age < this.lineState[i * LINE_STRIDE + 4])) {
-        // the flash ended (or its slot was reused): leave its cut hanging in the air
-        this.lineLive[i] = 0;
-        const k = i * LINE_STRIDE;
-        const ls = this.lineState;
-        this.addCut(CUT_LINE, ls[k], ls[k + 1], ls[k + 2], ls[k + 3], CUT_LINE_LIFE, ls[k + 5]);
-      }
+      if (this.lineLive[i] === 1 && (!p.active || p.fx !== 'WIND_CRESCENT' || p.age < this.lineAge[i])) this.lineLive[i] = 0;
       if (!p.active) {
         sp.visible = false;
         continue;
@@ -1423,8 +1332,6 @@ export class MartialArtFX {
       const speed = Math.hypot(p.vx, p.vy) || 1;
       const dx = p.vx / speed;
       const dy = p.vy / speed;
-      const nx = -dy;
-      const ny = dx;
       const starScale = p.star === 3 ? 1.15 : p.star === 2 ? 1.07 : 1;
       const base = (p.radius / 11) * starScale;
 
@@ -1444,60 +1351,33 @@ export class MartialArtFX {
           break;
         }
         case 'WIND_CRESCENT': {
-          // 무영쾌검·일섬: a brush line cut from the draw point to a white blade-light tip
+          // 무영쾌검·일섬: pixelfx 먹선 — the blade-light runs out at the line's own speed leaving a dry-brush
+          // stroke of ink that flicks drops off its sides, then parts into two hairlines and dries away
           sp.visible = false;
-          const sx = p.x - p.vx * p.age;
-          const sy = p.y - p.vy * p.age;
-          const hw = p.star === 3 ? 11 : p.star === 2 ? 9 : 8;
-          this.drawFlashLine(g, sx, sy, p.x, p.y, dx, dy, nx, ny, hw, p.color, p.accentColor, 1, true);
-          const k = i * LINE_STRIDE;
-          const ls = this.lineState;
-          ls[k] = sx;
-          ls[k + 1] = sy;
-          ls[k + 2] = p.x;
-          ls[k + 3] = p.y;
-          ls[k + 4] = p.age;
-          ls[k + 5] = hw;
-          this.lineLive[i] = 1;
-          if (Math.random() < 0.35) {
-            // ink spitting off the edge of the cut
-            const side = Math.random() < 0.5 ? -1 : 1;
-            const sp2 = 40 + Math.random() * 70;
-            this.emit(TEX_INK, p.x - dx * 20, p.y - dy * 20, nx * side * sp2 - dx * 30, ny * side * sp2 - dy * 30, 0.3, 0.16 + Math.random() * 0.1, 0.04, p.color, 0.75, 0.9, 0, 0);
+          if (this.lineLive[i] === 0) {
+            this.lineLive[i] = 1;
+            this.pixel.play('inkLine', p.x - p.vx * p.age, p.y - p.vy * p.age, (speed * INK_LINE_SWEEP) / INK_LINE_LEN, INK_LINE_LIFE, Math.atan2(p.vy, p.vx));
           }
+          this.lineAge[i] = p.age;
           break;
         }
         case 'INK_SWORD': {
-          sp.scale.set(base * SWORD_SPRITE_SCALE);
-          this.drawInkSword(g, p, i, sp, base);
+          // 어검술·묵룡: pixelfx 비검 — 검수 술이 나부끼는 가는 검신이 먹 기류를 끌며 난다
+          const fx = this.pixel.get('flyingSword');
+          sp.texture = this.pixel.loopFrame(fx, p.age + p.seed);
+          sp.anchor.set(fx.anchorX, fx.anchorY);
+          sp.scale.set(base * FLYING_SWORD_SCALE);
+          this.projKinds[i] = 'INK_SWORD';
+          this.drawInkSword(p, i, sp);
           break;
         }
         case 'CROSSBOW_BOLT': {
-          // 어림파진창: 날카로운 황금 창기 — 길게 끌리는 기류 꼬리 + 번쩍이는 창날
-          sp.visible = false;
-          const big = p.star === 3;
-          const tailLen = big ? 70 : 58;
-          const tx = p.x - dx * tailLen;
-          const ty = p.y - dy * tailLen;
-          const nx = -dy;
-          const ny = dx;
-          g.moveTo(tx, ty).lineTo(p.x, p.y).stroke({ width: big ? 9 : 7, color: SPEAR_GOLD_DEEP, alpha: 0.35, cap: 'round' });
-          g.moveTo(tx + dx * 14, ty + dy * 14).lineTo(p.x, p.y).stroke({ width: 3.2, color: SPEAR_GOLD, alpha: 0.9, cap: 'round' });
-          g.moveTo(tx + dx * 34, ty + dy * 34).lineTo(p.x, p.y).stroke({ width: 1.4, color: SPEAR_GOLD_PALE, alpha: 1, cap: 'round' });
-          // the spear head: a long leaf blade with a dark rim
-          const hl = big ? 18 : 15;
-          const hw = big ? 5.5 : 4.5;
-          g.moveTo(p.x + dx * hl, p.y + dy * hl)
-            .lineTo(p.x - dx * 3 + nx * hw, p.y - dy * 3 + ny * hw)
-            .lineTo(p.x - dx * 7, p.y - dy * 7)
-            .lineTo(p.x - dx * 3 - nx * hw, p.y - dy * 3 - ny * hw)
-            .closePath()
-            .fill({ color: SPEAR_GOLD_PALE, alpha: 0.98 })
-            .stroke({ width: 1.2, color: SPEAR_GOLD_INK, alpha: 0.9 });
-          g.moveTo(p.x - dx * 4, p.y - dy * 4).lineTo(p.x + dx * (hl - 3), p.y + dy * (hl - 3)).stroke({ width: 1, color: SPEAR_GOLD, alpha: 0.9 });
-          if (Math.random() < 0.35) {
-            this.emit(TEX_GLOW, tx + dx * 20, ty + dy * 20, -dx * 40 + (Math.random() - 0.5) * 50, -dy * 40 + (Math.random() - 0.5) * 50, 0.18, 0.22, 0.03, Math.random() < 0.5 ? SPEAR_GOLD : SPEAR_GOLD_PALE, 0.9, 0.86, 0, 0);
-          }
+          // 어림파진창: pixelfx 황금 창기 — 잎날 창끝이 금빛 기류를 끌고, 창목에서 붉은 술이 나부낀다
+          const fx = this.pixel.get('goldSpear');
+          sp.texture = this.pixel.loopFrame(fx, p.age + p.seed);
+          sp.anchor.set(fx.anchorX, fx.anchorY);
+          sp.scale.set(p.star === 3 ? GOLD_SPEAR_SCALE * 1.12 : GOLD_SPEAR_SCALE);
+          this.projKinds[i] = 'CROSSBOW_BOLT';
           break;
         }
         case 'GOLD_DRAGON': {
@@ -1510,52 +1390,13 @@ export class MartialArtFX {
           break;
         }
         case 'FROST_LOTUS': {
-          // 천잠빙화검: 빙글 도는 6잎 얼음꽃 + 진행 방향 앞쪽의 차가운 초승달 검기
-          sp.visible = false;
-          const r = p.radius * 1.3;
-          const h = Math.atan2(p.vy, p.vx);
-          const spin = p.age * 9 + p.seed * 6.28;
-          const fade = Math.min(1, p.age * 10);
-          // frosty wash behind the flower, stretched back along the flight
-          const bx = p.x - Math.cos(h) * r * 0.7;
-          const by = p.y - Math.sin(h) * r * 0.7;
-          g.circle(bx, by, r * 0.95).fill({ color: 0x9fe6f2, alpha: 0.16 * fade });
-          g.circle(p.x, p.y, r * 0.9).fill({ color: 0x256347, alpha: 0.18 * fade });
-          // the sword-qi crescent on the leading edge
-          const R = r * 1.22;
-          g.moveTo(p.x + Math.cos(h - 1.05) * R, p.y + Math.sin(h - 1.05) * R)
-            .arc(p.x, p.y, R, h - 1.05, h + 1.05)
-            .stroke({ width: 3.2, color: 0x1d4d5c, alpha: 0.6 * fade, cap: 'round' });
-          g.moveTo(p.x + Math.cos(h - 0.85) * R, p.y + Math.sin(h - 0.85) * R)
-            .arc(p.x, p.y, R, h - 0.85, h + 0.85)
-            .stroke({ width: 1.6, color: 0xf2feff, alpha: 0.95 * fade, cap: 'round' });
-          // six pointed ice petals, then a counter-turning inner star and a white heart
-          for (let k = 0; k < 6; k++) {
-            const a = spin + (k * Math.PI) / 3;
-            const ca = Math.cos(a);
-            const sa = Math.sin(a);
-            const cl = Math.cos(a - 0.36);
-            const sl = Math.sin(a - 0.36);
-            const cr = Math.cos(a + 0.36);
-            const sr = Math.sin(a + 0.36);
-            g.moveTo(p.x + ca * r * 0.12, p.y + sa * r * 0.12)
-              .lineTo(p.x + cl * r * 0.5, p.y + sl * r * 0.5)
-              .lineTo(p.x + ca * r, p.y + sa * r)
-              .lineTo(p.x + cr * r * 0.5, p.y + sr * r * 0.5)
-              .closePath()
-              .fill({ color: k % 2 === 0 ? 0xe6fcff : 0x9fe6f2, alpha: 0.92 * fade })
-              .stroke({ width: 1, color: 0x1d4d5c, alpha: 0.7 * fade });
-          }
-          for (let k = 0; k < 6; k++) {
-            const a = -spin * 0.7 + (k * Math.PI) / 3 + Math.PI / 6;
-            g.moveTo(p.x, p.y)
-              .lineTo(p.x + Math.cos(a) * r * 0.48, p.y + Math.sin(a) * r * 0.48)
-              .stroke({ width: 1.4, color: 0x5fc4d8, alpha: 0.85 * fade });
-          }
-          g.circle(p.x, p.y, r * 0.2).fill({ color: 0xffffff, alpha: 0.98 * fade });
-          if (Math.random() < 0.3) {
-            this.emit(TEX_SNOW, bx, by, -Math.cos(h) * 30 + (Math.random() - 0.5) * 30, -Math.sin(h) * 30 - 10, 0.3, 0.2, 0.04, Math.random() < 0.5 ? 0xcff6ff : 0x7fd0e0, 0.8, 0.9, 0, 0);
-          }
+          // 천잠빙화검: pixelfx 얼음꽃 — 빙글 도는 6잎 결정 + 진행 방향 앞쪽 검기 초승달 + 뒤로 흩날리는 서리
+          const fx = this.pixel.get('iceFlower');
+          sp.texture = this.pixel.loopFrame(fx, p.age + p.seed);
+          sp.anchor.set(fx.anchorX, fx.anchorY);
+          sp.scale.set((p.radius * 1.3) / ICE_FLOWER_R);
+          sp.alpha = Math.min(1, p.age * 10);
+          this.projKinds[i] = 'FROST_LOTUS';
           break;
         }
       }
@@ -1563,142 +1404,6 @@ export class MartialArtFX {
 
     for (let k = this.palmShadowUsed; k < prevShadows; k++) this.palmShadowSprites[k].visible = false;
     for (let k = this.palmGhostUsed; k < prevGhosts; k++) this.palmGhostSprites[k].visible = false;
-  }
-
-  /**
-   * 무영쾌검 brush line from (sx, sy) to the head: a faint ink wash, an ink wedge swelling from nothing at the
-   * tail to `hw` near the head, a paper-white core along its front half and (in flight) a white blade-light tip.
-   */
-  private drawFlashLine(
-    g: Graphics,
-    sx: number,
-    sy: number,
-    hx: number,
-    hy: number,
-    ux: number,
-    uy: number,
-    nx: number,
-    ny: number,
-    hw: number,
-    color: number,
-    accent: number,
-    alpha: number,
-    tip: boolean
-  ): void {
-    const bx = hx - ux * 18;
-    const by = hy - uy * 18;
-    const tl = tip ? 34 : 8;
-    for (let pass = 0; pass < 2; pass++) {
-      const w = pass === 0 ? hw * 2.4 : hw;
-      g.moveTo(sx, sy);
-      g.lineTo(bx + nx * w, by + ny * w);
-      g.lineTo(hx + ux * tl, hy + uy * tl);
-      g.lineTo(bx - nx * w, by - ny * w);
-      g.closePath();
-      this.fl(g, color, (pass === 0 ? 0.16 : 0.92) * alpha);
-    }
-    g.moveTo(sx + (hx - sx) * 0.45, sy + (hy - sy) * 0.45);
-    g.lineTo(hx + ux * (tl - 10), hy + uy * (tl - 10));
-    this.st(g, Math.max(1.5, hw * 0.3), accent, 0.95 * alpha);
-    if (tip) {
-      // the blade-light: a long white lens inside the ink head of the cut
-      g.moveTo(hx - ux * 70, hy - uy * 70);
-      g.lineTo(hx + nx * hw * 0.62, hy + ny * hw * 0.62);
-      g.lineTo(hx + ux * (tl - 4), hy + uy * (tl - 4));
-      g.lineTo(hx - nx * hw * 0.62, hy - ny * hw * 0.62);
-      g.closePath();
-      this.fl(g, accent, alpha);
-    }
-  }
-
-  /**
-   * Adds a cut: CUT_LINE (x0, y0)→(x1, y1) is a finished 무영쾌검 line; CUT_HIT is a slash mark centred at
-   * (x0, y0) along angle x1 with half-length y1.
-   */
-  private addCut(kind: number, x0: number, y0: number, x1: number, y1: number, life: number, hw: number): void {
-    const k = this.cutCursor * CUT_STRIDE;
-    this.cutCursor = (this.cutCursor + 1) % MAX_CUTS;
-    const c = this.cuts;
-    c[k] = kind;
-    c[k + 1] = x0;
-    c[k + 2] = y0;
-    c[k + 3] = x1;
-    c[k + 4] = y1;
-    c[k + 5] = 0;
-    c[k + 6] = life;
-    c[k + 7] = hw;
-    if (kind === CUT_LINE) {
-      // a few ink drops flicked off along the cut as it parts
-      const dx = x1 - x0;
-      const dy = y1 - y0;
-      const d = Math.sqrt(dx * dx + dy * dy) || 1;
-      for (let i = 0; i < 5; i++) {
-        const f = 0.2 + Math.random() * 0.8;
-        const side = i % 2 === 0 ? 1 : -1;
-        const sp = 25 + Math.random() * 45;
-        this.emit(TEX_INK, x0 + dx * f, y0 + dy * f, (-dy / d) * side * sp, (dx / d) * side * sp, 0.35 + Math.random() * 0.2, 0.18 + Math.random() * 0.1, 0.04, INK, 0.7, 0.9, 30, 0);
-      }
-    }
-  }
-
-  /** Lingering 무영쾌검 cuts part into two hairlines and fade; hit slashes flick open and vanish. */
-  private updateCuts(dt: number): void {
-    const g = this.trailGfx;
-    const c = this.cuts;
-    for (let i = 0; i < MAX_CUTS; i++) {
-      const k = i * CUT_STRIDE;
-      const kind = c[k];
-      if (kind === 0) continue;
-      c[k + 5] += dt;
-      const t = c[k + 5] / c[k + 6];
-      if (t >= 1) {
-        c[k] = 0;
-        continue;
-      }
-      const fade = 1 - t;
-      const hw = c[k + 7];
-      if (kind === CUT_LINE) {
-        const x0 = c[k + 1];
-        const y0 = c[k + 2];
-        const x1 = c[k + 3];
-        const y1 = c[k + 4];
-        const dx = x1 - x0;
-        const dy = y1 - y0;
-        const d = Math.sqrt(dx * dx + dy * dy) || 1;
-        const ux = dx / d;
-        const uy = dy / d;
-        const nx = -uy;
-        const ny = ux;
-        // the ink body thins away…
-        this.drawFlashLine(g, x0, y0, x1, y1, ux, uy, nx, ny, hw * Math.sqrt(fade), INK, PAPER_WHITE, fade * fade, false);
-        // …as the cut parts into two hairlines drifting apart
-        const off = 2 + 9 * easeOutCubic(t);
-        for (let s = -1; s <= 1; s += 2) {
-          g.moveTo(x0 + nx * off * s * 0.3, y0 + ny * off * s * 0.3);
-          g.lineTo(x1 + nx * off * s, y1 + ny * off * s);
-        }
-        this.st(g, 2.2, INK, 0.75 * fade);
-      } else {
-        // hit slash: snaps open to full length in the first third, then thins out
-        const open = easeOutCubic(clamp01(t * 3));
-        const a = c[k + 3];
-        const half = c[k + 4] * open;
-        const ux = Math.cos(a);
-        const uy = Math.sin(a);
-        const x = c[k + 1];
-        const y = c[k + 2];
-        const w = hw * fade;
-        g.moveTo(x - ux * half, y - uy * half);
-        g.lineTo(x - uy * w, y + ux * w);
-        g.lineTo(x + ux * half, y + uy * half);
-        g.lineTo(x + uy * w, y - ux * w);
-        g.closePath();
-        this.fl(g, INK, 0.9 * fade);
-        g.moveTo(x - ux * half * 0.7, y - uy * half * 0.7);
-        g.lineTo(x + ux * half * 0.7, y + uy * half * 0.7);
-        this.st(g, 2, PAPER_WHITE, 0.95 * fade);
-      }
-    }
   }
 
   /**
@@ -1853,7 +1558,6 @@ export class MartialArtFX {
   }
 
   private updateBursts(dt: number): void {
-    this.chainBackG.clear();
     for (let i = 0; i < this.bursts.length; i++) {
       const b = this.bursts[i];
       if (!b.active) continue;
@@ -1884,10 +1588,7 @@ export class MartialArtFX {
     g.clear();
     const t = clamp01(b.age / b.duration);
     if (b.kind === B_MUZZLE) this.drawMuzzle(g, b, t);
-    else if (b.kind === B_TAIJI) this.drawTaiji(b);
     else if (b.kind === B_RIPPLE) this.drawRipple(g, b, t);
-    else if (b.kind === B_VENOM) this.drawVenom(b, t);
-    else if (b.kind === B_TORTOISE) this.drawTortoise(g, b, t);
     else if (b.kind === B_ICE_ROOT) this.drawIceRoot(g, b, t);
     else if (b.kind === B_SCORCH) this.drawScorch(b, t);
     else if (b.kind === B_FIST) this.drawFist(g, b, t);
@@ -1896,7 +1597,6 @@ export class MartialArtFX {
     else if (b.kind === B_ENSO) this.drawEnso(g, b, t);
     else if (b.kind === B_POOL) this.drawPalmPool(b, t);
     else if (b.kind === B_PALM_FLASH) this.drawPalmFlash(b, t);
-    else if (b.kind === B_CHAIN_WHIRL) this.drawChainWhirl(g, b);
   }
 
   /**
@@ -2066,103 +1766,6 @@ export class MartialArtFX {
       const k = 2 + ((Math.random() * (segs - 2)) | 0);
       const off = Math.sin(ph - k * DRAGON_FREQ) * DRAGON_AMP;
       this.emit(TEX_GLOW, p.x - dx * k * DRAGON_STEP + nx * off, p.y - dy * k * DRAGON_STEP + ny * off, (Math.random() - 0.5) * 60, -20 - Math.random() * 40, 0.3, 0.3, 0.04, Math.random() < 0.5 ? SPEAR_GOLD : SPEAR_GOLD_PALE, 0.9, 0.92, 0, 0);
-    }
-  }
-
-  /**
-   * 금의포박쇄 — `angle` strands of giant chain whirl round the hero like mixer blades: each runs from the hand
-   * out to the reach (b.radius), swept back against the spin and sagging from hand height to the floor, ending
-   * in a spiked iron weight; a faint ghost of each strand trails behind for the speed. Links alternate bar /
-   * ring. Where a weight scrapes the floor in front it throws yellow-orange sparks. Segments behind the hero go
-   * on the floor layer (chainBackG), the rest on top. ★3 적열화: the iron glows red-hot and smoulders.
-   */
-  private drawChainWhirl(g: Graphics, b: FxBurst): void {
-    const n = Math.max(1, Math.round(b.angle));
-    const hot = b.star === 3;
-    const R = b.radius;
-    const fade = clamp01(b.age / 0.12) * clamp01((b.duration - b.age) / 0.25);
-    const rot = b.age * WHIRL_SPIN + b.seed * TAU;
-    const dark = hot ? HOT_DARK : STEEL_DARK;
-    const mid = hot ? HOT_MID : STEEL_MID;
-    const light = hot ? HOT_LIGHT : STEEL_LIGHT;
-    const back = this.chainBackG;
-    const bx = b.x;
-    const by = b.y;
-    // the swept disc on the floor
-    back.ellipse(bx, by, R, R * WHIRL_SQUASH).fill({ color: hot ? HOT_GLOW : STEEL_MID, alpha: 0.07 * fade });
-    back.ellipse(bx, by, R, R * WHIRL_SQUASH).stroke({ width: 2, color: dark, alpha: 0.22 * fade });
-    const pulse = hot ? 0.75 + 0.25 * Math.sin(b.age * 18) : 1;
-    for (let s = 0; s < n; s++) {
-      const th = rot + (s * TAU) / n;
-      // speed blur: the weight's path just behind it, a fading swish on the swept ellipse
-      for (let gh = 1; gh <= 6; gh++) {
-        const a0 = th - WHIRL_SWEEP - (gh - 1) * 0.13;
-        const a1 = a0 - 0.13;
-        const s0 = Math.sin(a0);
-        const gg = s0 < 0 ? back : g;
-        const ox = s0 < 0 ? bx : 0;
-        const oy = s0 < 0 ? by : 0;
-        gg.moveTo(ox + Math.cos(a0) * R, oy + s0 * R * WHIRL_SQUASH)
-          .lineTo(ox + Math.cos(a1) * R, oy + Math.sin(a1) * R * WHIRL_SQUASH)
-          .stroke({ width: 7 - gh, color: hot ? HOT_GLOW : STEEL_MID, alpha: 0.4 * (1 - gh / 7) * fade, cap: 'round' });
-      }
-      let px = Math.cos(th) * 14;
-      let py = Math.sin(th) * 14 * WHIRL_SQUASH - WHIRL_LIFT;
-      for (let k = 1; k <= WHIRL_LINKS; k++) {
-        const u = k / WHIRL_LINKS;
-        const ph = th - WHIRL_SWEEP * u * u;
-        const r = 14 + (R - 14) * u;
-        const x = Math.cos(ph) * r;
-        const y = Math.sin(ph) * r * WHIRL_SQUASH - WHIRL_LIFT * (1 - u);
-        const behind = Math.sin(ph) < -0.05;
-        const gg = behind ? back : g;
-        const ox = behind ? bx : 0;
-        const oy = behind ? by : 0;
-        const a = fade * (behind ? 0.85 : 1);
-        if (hot) gg.moveTo(ox + px, oy + py).lineTo(ox + x, oy + y).stroke({ width: 10, color: HOT_GLOW, alpha: 0.2 * a * pulse, cap: 'round' });
-        if (k % 2 === 1) {
-          // bar link
-          gg.moveTo(ox + px, oy + py).lineTo(ox + x, oy + y).stroke({ width: 9, color: dark, alpha: a, cap: 'round' });
-          gg.moveTo(ox + px, oy + py).lineTo(ox + x, oy + y).stroke({ width: 4.5, color: mid, alpha: a, cap: 'round' });
-          gg.moveTo(ox + px * 0.6 + x * 0.4, oy + py * 0.6 + y * 0.4 - 1).lineTo(ox + x, oy + y - 1).stroke({ width: 1.2, color: light, alpha: 0.9 * a * pulse });
-        } else {
-          // ring link, seen edge-on in the middle of the gap
-          const mx = (px + x) * 0.5;
-          const my = (py + y) * 0.5;
-          gg.circle(ox + mx, oy + my, 5.6).stroke({ width: 4.4, color: dark, alpha: a });
-          gg.circle(ox + mx, oy + my, 5.6).stroke({ width: 2.2, color: mid, alpha: a });
-          gg.circle(ox + mx - 1.4, oy + my - 2, 1.4).fill({ color: light, alpha: 0.9 * a * pulse });
-        }
-        px = x;
-        py = y;
-      }
-      // the spiked iron weight at the end
-      const tipA = th - WHIRL_SWEEP;
-      const behind = Math.sin(tipA) < -0.05;
-      const gg = behind ? back : g;
-      const wx = (behind ? bx : 0) + px;
-      const wy = (behind ? by : 0) + py;
-      const wr = hot ? 10 : 9;
-      if (hot) gg.circle(wx, wy, wr * 2).fill({ color: HOT_GLOW, alpha: 0.22 * fade * pulse });
-      for (let k = 0; k < 4; k++) {
-        const sa = rot * 1.7 + (k * Math.PI) / 2;
-        gg.moveTo(wx + Math.cos(sa) * wr * 0.6, wy + Math.sin(sa) * wr * 0.6).lineTo(wx + Math.cos(sa) * wr * 1.55, wy + Math.sin(sa) * wr * 1.55).stroke({ width: 2.6, color: dark, alpha: fade });
-      }
-      gg.circle(wx, wy, wr).fill({ color: mid, alpha: fade }).stroke({ width: 2, color: dark, alpha: fade });
-      gg.circle(wx - wr * 0.3, wy - wr * 0.35, wr * 0.32).fill({ color: light, alpha: 0.9 * fade * pulse });
-      // the weight scrapes the floor in front of the hero: sparks fly back off it
-      if (Math.sin(tipA) > 0.35 && Math.random() < 0.75 * fade) {
-        const cnt = hot ? 3 : 2;
-        for (let k = 0; k < cnt; k++) {
-          const ta = tipA - 1.57 + (Math.random() - 0.5) * 0.9;
-          const sp = 120 + Math.random() * 200;
-          this.emit(k === 0 ? TEX_SHARD : TEX_GLOW, b.x + px, b.y + py + 2, Math.cos(ta) * sp, Math.sin(ta) * sp * 0.6 - 90 - Math.random() * 80, 0.22 + Math.random() * 0.2, k === 0 ? 0.3 : 0.26, 0.04, SPARK_TINTS[(Math.random() * SPARK_TINTS.length) | 0], 1, 0.9, 520, 0);
-        }
-      }
-      // ★3: the red-hot iron smoulders
-      if (hot && Math.random() < 0.25 * fade) {
-        this.emit(TEX_GLOW, b.x + px * 0.6, b.y + py * 0.6, (Math.random() - 0.5) * 20, -40 - Math.random() * 30, 0.35, 0.35, 0.7, Math.random() < 0.5 ? HOT_GLOW : 0xffb347, 0.35, 0.96, 0, 0);
-      }
     }
   }
 
@@ -2408,7 +2011,7 @@ export class MartialArtFX {
    * frame), so it traces the orbit circle while circling and stretches out behind once launched — a stroke
    * that swells at the sword, a crimson thread down its middle, dry-brush hairs at its edges. A flick of ink splashes off at launch; ★3 swords weave from side to side like a dragon.
    */
-  private drawInkSword(g: Graphics, p: ProjectileRenderView, slot: number, sp: Sprite, base: number): void {
+  private drawInkSword(p: ProjectileRenderView, slot: number, sp: Sprite): void {
     const N = SWORD_TRAIL_N;
     const buf = this.swordTrail;
     const o = slot * N * 2;
@@ -2453,47 +2056,6 @@ export class MartialArtFX {
       const prev = (head - 1 + N) % N;
       sp.rotation = Math.atan2(y - buf[o + prev * 2 + 1], x - buf[o + prev * 2]);
     }
-    if (n < 3) return;
-
-    // ribbon points: k = 0 at the sword (newest) back to the oldest
-    const pts = this.boltPts; // 32 floats: room for SWORD_TRAIL_N (≤ 16) points
-    for (let k = 0; k < n; k++) {
-      const idx = (head - k + N) % N;
-      pts[k * 2] = buf[o + idx * 2];
-      pts[k * 2 + 1] = buf[o + idx * 2 + 1];
-    }
-    const W = SWORD_TRAIL_W * base;
-    // one filled stroke (a second soft wash pass doubled the cost on phones for little gain)
-    {
-      const pw = W;
-      for (let side = 0; side < 2; side++) {
-        for (let q = 0; q < n; q++) {
-          const k = side === 0 ? q : n - 1 - q;
-          const ka = Math.max(0, k - 1);
-          const kb = Math.min(n - 1, k + 1);
-          let tx = pts[ka * 2] - pts[kb * 2];
-          let ty = pts[ka * 2 + 1] - pts[kb * 2 + 1];
-          const tl = Math.hypot(tx, ty) || 1;
-          tx /= tl;
-          ty /= tl;
-          const w = pw * (1 - k / (n - 1)) * (side === 0 ? 0.5 : -0.5);
-          const px = pts[k * 2] - ty * w;
-          const py = pts[k * 2 + 1] + tx * w;
-          if (side === 0 && q === 0) g.moveTo(px, py);
-          else g.lineTo(px, py);
-        }
-      }
-      g.closePath();
-      this.fl(g, INK, 0.66);
-    }
-    // crimson thread down the front half (the sword's 검수)
-    g.moveTo(pts[0], pts[1]);
-    for (let k = 1; k < Math.ceil(n * 0.6); k++) g.lineTo(pts[k * 2], pts[k * 2 + 1]);
-    this.st(g, 1.6, 0xb81d13, 0.7);
-    // dry-brush hairs past the ribbon's edges
-    g.moveTo(pts[0], pts[1]);
-    for (let k = 1; k < n; k++) g.lineTo(pts[k * 2] + (k % 2 ? 2 : -2), pts[k * 2 + 1] + (k % 2 ? -2 : 2));
-    this.st(g, 1, INK, 0.28);
   }
 
   /**
@@ -2701,82 +2263,6 @@ export class MartialArtFX {
     if (hot > 0) this.st(g, 1.2, b.accent, 0.95 * hot);
   }
 
-  /**
-   * 현무빙갑 cast — a tortoise shell of ice spreads flat under the feet (overshooting a little) while a frost
-   * aura wraps the body; at SHELL_BURST_T the shell's rim cracks, shards skitter out and a jagged frost ring
-   * runs over the floor to the radius with ice spikes jutting up along its front. The aura then lets go
-   * (★3: the guard keeps both shell and aura up).
-   */
-  private drawTortoise(g: Graphics, b: FxBurst, t: number): void {
-    const big = b.star === 3;
-    const shellR = GROUND_SHELL_R * (big ? 1.12 : 1);
-    if (t < SHELL_BURST_T) {
-      const k = t / SHELL_BURST_T;
-      const s = k < 0.45 ? 0.5 + 0.62 * easeOutCubic(k / 0.45) : 1.12 - 0.12 * ((k - 0.45) / 0.55);
-      const glow = k > 0.6 ? (k - 0.6) / 0.4 : 0;
-      this.drawGroundShell(b.x, b.y, shellR * s, 0.32 + 0.25 * glow, 0.95, 2 + glow * 1.4);
-    } else {
-      const k = clamp01((t - SHELL_BURST_T) / 0.3);
-      if (k < 1) this.drawGroundShell(b.x, b.y, shellR * (1 + 0.08 * k), 0.3 * (1 - k), 0.9 * (1 - k), 2);
-      if (b.step === 0) {
-        b.step = 1;
-        const n = big ? 16 : 11;
-        for (let i = 0; i < n; i++) {
-          const a = (i / n) * TAU + Math.random() * 0.3;
-          const sp = 200 + Math.random() * 180;
-          this.emit(TEX_SHARD, b.x + Math.cos(a) * shellR, b.y + Math.sin(a) * shellR * TAIJI_SQUASH, Math.cos(a) * sp, Math.sin(a) * sp * TAIJI_SQUASH - 70, 0.3 + Math.random() * 0.2, 0.6 + Math.random() * 0.35, 0.2, i % 2 ? FROST_WHITE : b.accent, 0.95, 0.88, 380, (Math.random() - 0.5) * 12);
-        }
-        this.emit(TEX_GLOW, b.x, b.y - 10, 0, 0, 0.2, 3.4, 1, FROST_WHITE, 0.75, 1, 0, 0);
-      }
-    }
-    // frost motes rise off the barrier while it holds (the bubble itself is the iceShield pixelfx)
-    const auraA = clamp01(t / 0.12) * (1 - clamp01((t - 0.55) / 0.45));
-    this.auraMotes(this.frameDt, b.x, b.y, 25 * auraA);
-
-    // frost wave across the floor (world coords on the ground layer)
-    const wt = (t - SHELL_BURST_T * 0.8) / (1 - SHELL_BURST_T * 0.8);
-    if (wt <= 0) return;
-    const run = easeOutCubic(clamp01(wt / 0.7));
-    const fade = 1 - clamp01((wt - 0.45) / 0.55);
-    const R = 28 + (b.radius - 28) * run;
-    const sq = TAIJI_SQUASH;
-    const gg = this.groundGfx;
-    const teeth = 28;
-    for (let i = 0; i <= teeth; i++) {
-      const a = (i / teeth) * TAU;
-      const rr = R * (i % 2 === 0 ? 1 : 0.9 + 0.05 * hash01(b.seed, i));
-      const px = b.x + Math.cos(a) * rr;
-      const py = b.y + Math.sin(a) * rr * sq;
-      if (i === 0) gg.moveTo(px, py);
-      else gg.lineTo(px, py);
-    }
-    gg.closePath();
-    this.fl(gg, b.accent, 0.22 * fade);
-    gg.ellipse(b.x, b.y, R, R * sq);
-    this.st(gg, 3, ICE_BLUE, 0.7 * fade);
-    gg.ellipse(b.x, b.y, R * 0.93, R * 0.93 * sq);
-    this.st(gg, 1.2, 0xffffff, 0.8 * fade);
-
-    // ice spikes jutting up along the wave front (in front of / over the figures)
-    const spikes = big ? 18 : 13;
-    const rise = 1 - clamp01((wt - 0.55) / 0.45);
-    for (let i = 0; i < spikes; i++) {
-      const a = ((i + hash01(b.seed, i + 50) * 0.6) / spikes) * TAU;
-      const px = Math.cos(a) * R;
-      const py = Math.sin(a) * R * sq;
-      const h = (14 + 12 * hash01(b.seed, i + 90)) * (big ? 1.25 : 1) * rise * clamp01(wt * 4);
-      if (h < 1) continue;
-      const w = 4 + 2 * hash01(b.seed, i + 7);
-      const lean = Math.cos(a) * 4;
-      g.moveTo(px - w, py);
-      g.lineTo(px + lean, py - h);
-      g.lineTo(px + w, py);
-      g.closePath();
-    }
-    this.fl(g, FROST_WHITE, 0.92 * fade);
-    this.st(g, 1.1, ICE_BLUE, 0.9 * fade);
-  }
-
   /** 현무빙갑 ★3 root: a ring of ice spikes clamped round an enemy's feet; they crack apart when it ends. */
   private drawIceRoot(g: Graphics, b: FxBurst, t: number): void {
     const life = b.duration;
@@ -2819,24 +2305,6 @@ export class MartialArtFX {
       this.fl(g, FROST_WHITE, (row === 0 ? 0.75 : 0.92) * end);
       this.st(g, 1.2, ICE_BLUE, 0.9 * end);
     }
-  }
-
-  /** 만천화우 landing stain on the floor: a green splotch spreading under a thin ring, then soaking away. */
-  private drawVenom(b: FxBurst, t: number): void {
-    const gg = this.groundGfx;
-    const spread = easeOutCubic(clamp01(t / 0.25));
-    const fade = 1 - clamp01((t - 0.3) / 0.7);
-    if (fade <= 0) return;
-    const r = b.radius * (0.5 + 0.5 * spread);
-    // a lumpy splotch: three overlapping ellipses offset by the seed
-    for (let k = 0; k < 3; k++) {
-      const a = b.seed * TAU + k * 2.1;
-      const o = r * 0.22;
-      gg.ellipse(b.x + Math.cos(a) * o, b.y + Math.sin(a) * o * 0.5, r * (0.7 - k * 0.1), r * (0.7 - k * 0.1) * 0.5);
-    }
-    this.fl(gg, b.color, 0.3 * fade);
-    gg.ellipse(b.x, b.y, r * 1.05, r * 0.52);
-    this.st(gg, 1.6, b.accent, 0.6 * fade * (1 - spread * 0.5));
   }
 
   /**
@@ -2918,195 +2386,25 @@ export class MartialArtFX {
   }
 
   /**
-   * 태극혜검진 cast: only reports how visible the whirl is this frame — the strongest of the overlapping casts
-   * wins, and updateTaijiRig() draws it once from prebuilt geometry.
+   * 태극혜검진: the seal under the feet and the two chasing crescents, as pixelfx loops that follow the hero.
+   * Casts overlap seamlessly: while the whirl still turns, a new cast only extends it (so its phase never jumps).
    */
-  private drawTaiji(b: FxBurst): void {
-    const a = clamp01(b.age / TAIJI_FADE_IN) * clamp01((b.duration - b.age) / TAIJI_FADE_OUT);
-    if (a <= this.taijiA) return;
-    this.taijiA = a;
-    this.taijiR = b.radius;
-    this.taijiStar = b.star;
-    this.taijiX = b.x;
-    this.taijiY = b.y;
-    this.taijiAccent = b.accent;
-  }
-
-  /**
-   * 태극혜검진 — under the feet, a flat ink taiji (S-curve, filled yin half, two eyes) turning slowly; round the
-   * body, a black and a white crescent of sword-qi chasing each other on the hit radius, shedding flecks;
-   * ★3 adds the turning dashed qi wall that swallows shots. The whirl is on almost all the time, so its
-   * geometry is built once (per radius / star) in flat circle space and only turned, squashed onto the floor
-   * plane and faded here — no per-frame tessellation.
-   */
-  private updateTaijiRig(): void {
-    const a = this.taijiA;
-    this.taijiA = 0;
-    const floor = this.taijiFloor;
-    const blades = this.taijiBlades;
-    if (a <= 0) {
-      floor.visible = false;
-      blades.visible = false;
+  private castTaiji(x: number, y: number, radius: number, big: boolean, life: number): void {
+    const px = this.pixel;
+    if (big === this.taijiDust && px.extend(this.taijiSealH, 'taijiSeal', life)) {
+      px.extend(this.taijiBackH, big ? 'taijiDustBack' : 'taijiBack', life);
+      px.extend(this.taijiFrontH, big ? 'taijiDustFront' : 'taijiFront', life);
       return;
     }
-    const R = this.taijiR;
-    const big = this.taijiStar === 3;
-    if (R !== this.taijiBuiltR || this.taijiStar !== this.taijiBuiltStar) this.buildTaijiRig(R, big, this.taijiAccent);
-
-    floor.visible = true;
-    floor.alpha = a;
-    floor.position.set(this.taijiX, this.taijiY + 2);
-    this.taijiFloorG.rotation = -this.time * 1.4;
-    this.taijiRingG.visible = big;
-    this.taijiRingG.rotation = -this.time * 2.2;
-
-    const head0 = this.time * TAIJI_SPIN;
-    blades.visible = true;
-    blades.alpha = a;
-    blades.position.set(this.taijiX, this.taijiY + TAIJI_CY);
-    this.taijiBladesG.rotation = head0;
-    this.taijiSwirlG.rotation = head0 * 0.7 + 0.6;
-
-    // ★3 기류막: dust torn off the floor and whirled round the wall of air, rising as it drifts outward
-    if (big) {
-      const n = Math.random() < a * 0.95 ? 3 : 0;
-      for (let k = 0; k < n; k++) {
-        const ang = Math.random() * TAU;
-        const fine = k === 2;
-        this.emitOrbit(
-          fine ? TEX_SHARD : TEX_GLOW,
-          this.taijiX,
-          this.taijiY,
-          R * (0.75 + Math.random() * 0.35),
-          ang,
-          TAIJI_SPIN * (0.8 + Math.random() * 0.4),
-          R * 0.25,
-          TAIJI_SQUASH,
-          -28 - Math.random() * 30,
-          0.7 + Math.random() * 0.4,
-          fine ? 0.22 : 0.7 + Math.random() * 0.4,
-          fine ? 0.12 : 1.4,
-          TAIJI_DUST[(Math.random() * TAIJI_DUST.length) | 0],
-          fine ? 0.85 : 0.55
-        );
-      }
-    }
-
-    // flecks thrown off the head of each crescent
-    const orbit = R * 0.92;
-    for (let c = 0; c < 2; c++) {
-      if (Math.random() >= 0.3 * a) continue;
-      const head = head0 + c * Math.PI;
-      const white = c === 1;
-      const hx = this.taijiX + Math.cos(head) * orbit;
-      const hy = this.taijiY + TAIJI_CY + Math.sin(head) * orbit * TAIJI_SQUASH;
-      const sp = 90 + Math.random() * 80;
-      this.emit(white ? TEX_GLOW : TEX_INK, hx, hy, -Math.sin(head) * sp + Math.cos(head) * 30, Math.cos(head) * TAIJI_SQUASH * sp, 0.3, white ? 0.3 : 0.2, 0.04, white ? this.taijiAccent : INK, 0.85, 0.9, 0, 0);
-    }
-  }
-
-  /** Builds the 태극혜검진 rig geometry for hit radius R (flat circle space; the containers squash it). */
-  private buildTaijiRig(R: number, big: boolean, accent: number): void {
-    this.taijiBuiltR = R;
-    this.taijiBuiltStar = big ? 3 : 1;
-
-    // floor taiji
-    const f = this.taijiFloorG;
-    f.clear();
-    const tr = R * 0.58;
-    f.circle(0, 0, tr);
-    this.fl(f, PAPER_WHITE, 0.45);
-    this.taijiPath(f, tr);
-    this.fl(f, INK, 0.42);
-    f.circle(0, 0, tr);
-    this.st(f, 2.6, INK, 0.55);
-    f.circle(0, 0, tr * 1.12);
-    this.st(f, 1, INK, 0.22);
-    // the two eyes: a pale dot in the ink half, an ink dot in the pale half
-    f.circle(0, tr * 0.5, tr * 0.14);
-    this.fl(f, PAPER_WHITE, 0.85);
-    f.circle(0, -tr * 0.5, tr * 0.14);
-    this.fl(f, INK, 0.5);
-
-    // ★3 qi wall: dashed ring on the hit radius
-    const ring = this.taijiRingG;
-    ring.clear();
-    const dashes = 18;
-    for (let d = 0; d < dashes; d++) {
-      const d0 = (d / dashes) * TAU;
-      const d1 = d0 + (TAU / dashes) * 0.55;
-      ring.moveTo(Math.cos(d0) * R, Math.sin(d0) * R);
-      for (let k = 1; k <= 3; k++) {
-        const da = d0 + ((d1 - d0) * k) / 3;
-        ring.lineTo(Math.cos(da) * R, Math.sin(da) * R);
-      }
-    }
-    this.st(ring, 2, INK, 0.4);
-
-    // the chasing crescents: tapered ribbons on the orbit, thick at the head (angle 0 / π), a hair at the tail
-    const bl = this.taijiBladesG;
-    bl.clear();
-    const orbit = R * 0.92;
-    const sweep = big ? 2.2 : 1.9;
-    const segs = 14;
-    const baseW = big ? 15 : 13;
-    for (let c = 0; c < 2; c++) {
-      const head = c * Math.PI;
-      for (let side = 0; side < 2; side++) {
-        for (let k = 0; k <= segs; k++) {
-          const t = side === 0 ? k / segs : 1 - k / segs;
-          const ang = head - sweep * t;
-          const rr = orbit + (baseW * (1 - t) * (1 - t) + 0.6) * 0.5 * (side === 0 ? 1 : -1);
-          if (side === 0 && k === 0) bl.moveTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
-          else bl.lineTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
-        }
-      }
-      bl.closePath();
-      if (c === 1) {
-        // the white crescent gets an ink rim so it reads on the hanji
-        this.fl(bl, accent, 0.95);
-        this.st(bl, 1.3, INK, 0.6);
-      } else {
-        this.fl(bl, INK, 0.9);
-      }
-    }
-
-    // faint inner swirl linking the two, so it reads as one taiji motion
-    const sw = this.taijiSwirlG;
-    sw.clear();
-    for (let c = 0; c < 2; c++) {
-      const h = c * Math.PI;
-      sw.moveTo(Math.cos(h) * orbit * 0.55, Math.sin(h) * orbit * 0.55);
-      for (let k = 1; k <= 8; k++) {
-        const t = k / 8;
-        const ang = h - t * 1.6;
-        const rr = orbit * (0.55 + 0.35 * t);
-        sw.lineTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
-      }
-      this.st(sw, 1.4, c === 0 ? INK : accent, 0.35);
-    }
-  }
-
-  /** The yin half of a taiji of radius r at the origin: big half-disc plus the two small half-discs of the S. */
-  private taijiPath(g: Graphics, r: number): void {
-    const n = 20;
-    // outer arc: from +x through +y to −x
-    for (let i = 0; i <= n; i++) {
-      const ang = (Math.PI * i) / n;
-      if (i === 0) g.moveTo(Math.cos(ang) * r, Math.sin(ang) * r);
-      else g.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
-    }
-    // small arc centred at −r/2 bulging out, back to the centre
-    for (let i = 1; i <= n; i++) {
-      const ang = Math.PI + (Math.PI * i) / n;
-      g.lineTo(-r * 0.5 + Math.cos(ang) * r * 0.5, Math.sin(ang) * r * 0.5);
-    }
-    // small arc centred at +r/2 bulging in, back to +r
-    for (let i = 1; i <= n; i++) {
-      const ang = Math.PI - (Math.PI * i) / n;
-      g.lineTo(r * 0.5 + Math.cos(ang) * r * 0.5, Math.sin(ang) * r * 0.5);
-    }
-    g.closePath();
+    px.stop(this.taijiSealH, 'taijiSeal', 0.1);
+    px.stop(this.taijiBackH, this.taijiDust ? 'taijiDustBack' : 'taijiBack', 0.1);
+    px.stop(this.taijiFrontH, this.taijiDust ? 'taijiDustFront' : 'taijiFront', 0.1);
+    this.taijiDust = big;
+    const so = (radius * 0.58) / TAIJI_SEAL_R;
+    const sb = (radius * 0.92) / TAIJI_ORBIT_R;
+    this.taijiSealH = px.play('taijiSeal', x, y + 2, so, life, 0, false, true, x, y, true, 1, 0, 0.3);
+    this.taijiBackH = px.play(big ? 'taijiDustBack' : 'taijiBack', x, y, sb, life, 0, false, true, x, y, true, 1, 0, 0.3);
+    this.taijiFrontH = px.play(big ? 'taijiDustFront' : 'taijiFront', x, y, sb, life, 0, false, true, x, y, false, 1, 0, 0.3);
   }
 
   /** ★3 deflect: an ink ring with a pale inner ring, opening and fading. */
@@ -3215,21 +2513,7 @@ export class MartialArtFX {
   }
 
   /** A petal or blossom that bursts out with `v`, slows, then sways and tumbles down like a falling leaf. */
-  /** A particle circling (cx, cy) on a squashed ring that drifts outward and lifts, following the hero. */
-  private emitOrbit(tex: number, cx: number, cy: number, r: number, a: number, w: number, grow: number, squash: number, lift: number, life: number, scale0: number, scale1: number, tint: number, alpha: number): void {
-    const p = this.emit(tex, cx, cy, 0, 0, life, scale0, scale1, tint, alpha, 1, 0, 0);
-    if (!p) return;
-    p.mode = 1;
-    p.cx = cx;
-    p.cy = cy;
-    p.orbitR = r;
-    p.orbitA = a;
-    p.orbitW = w;
-    p.orbitGrow = grow;
-    p.swayAmp = squash;
-    p.vy = lift;
-    p.followPlayer = true;
-  }
+
 
   private emitPetal(tex: number, x: number, y: number, vx: number, vy: number, life: number, scale: number, tint: number): void {
     // drag 0.94 per 1/60 s with this gravity settles into a gentle ~40 px/s fall

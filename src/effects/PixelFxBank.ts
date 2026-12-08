@@ -1,6 +1,7 @@
 import { Container, Rectangle, Sprite, Texture } from 'pixi.js';
 import * as pfx from '@/vendor/pixelfx/effects.js';
 import type { PixelFxModule } from '@/vendor/pixelfx/effects.js';
+import * as wx from '@/effects/pixelfx-wuxia/index.js';
 
 /**
  * Pixel-art skill effects from pixelfx (https://github.com/patch-gg/pixelfx, MIT, vendored in
@@ -43,7 +44,25 @@ export type PixelFxKey =
   | 'breakSpear'
   | 'awakenSaber'
   | 'awakenFist'
-  | 'awakenSpear';
+  | 'awakenSpear'
+  | 'iceFlower'
+  | 'inkLine'
+  | 'inkCut'
+  | 'chainBack'
+  | 'chainFront'
+  | 'chainHotBack'
+  | 'chainHotFront'
+  | 'taijiSeal'
+  | 'taijiBack'
+  | 'taijiFront'
+  | 'taijiDustBack'
+  | 'taijiDustFront'
+  | 'flyingSword'
+  | 'goldSpear'
+  | 'inkSplat'
+  | 'tortoiseShell'
+  | 'bloodBlast'
+  | 'venomSplash';
 
 interface BakeSpec {
   key: PixelFxKey;
@@ -121,6 +140,8 @@ const GOLD_SPARKS = ['#fff3a6', '#ffe26b', '#ff8a2a', '#c9281f'];
 // rubble & dust kicked up by the slams: ink-dark for the 도, earthy gold for the 권 (pixelfx's own is a violet grey)
 const INK_DUST = '#5a4842';
 const GOLD_DUST = '#a88a52';
+// 금의포박쇄 ★3: red-hot iron
+const CHAIN_HOT = ['#1a0503', '#3a0d06', '#7a1a0a', '#c8431a', '#ff6a1e', '#ffb347', '#ffe9a8'];
 const TEAL_SPARKS = ['#e8fdff', '#b8f6ff', '#5fd0dc', '#257485'];
 
 const SPECS: readonly BakeSpec[] = [
@@ -246,6 +267,10 @@ const SPECS: readonly BakeSpec[] = [
   { key: 'plumFlurry', mod: pfx.daggerFlurry, opts: { palette: PLUM_BLADE, sparks: PLUM_GLINTS }, t0: 0, t1: 0.9, outline: RIM_SOFT, fps: 30, light: 0.45, centre: true },
   // 현무빙갑: a bubble of ice-blue light round the hero, meridians turning, a sheen sweeping across
   { key: 'iceShield', mod: pfx.divineShield, opts: { palette: ICE_INK, radius: 29 }, outline: RIM_SOFT, fps: 24, light: 0.45 },
+  // 혈마강시진: the jiangshi bursts — a void tears open in a crimson ring and blood-smoke boils up (dark-explosion)
+  { key: 'bloodBlast', mod: pfx.darkExplosion, opts: { palette: BLOOD_INK }, t0: 1.6, t1: 3.3, fps: 20, light: 0.4, fadeTail: 0.35 },
+  // 만천화우: venom splashes up where the needles land and spreads into a hissing jade stain (acid-splash)
+  { key: 'venomSplash', mod: pfx.acidSplash, opts: { palette: JADE_INK }, t0: 0.33, t1: 2.4, fps: 20, light: 0.35, fadeTail: 0.35 },
   // 백보신권·뇌전 ★3: the blue thunder orb bursting out of the last enemy
   // 금의포박쇄: violet shadow arms burst out of a pool under the snared enemy, clench and drag it down —
   // sampled from the splash to just before they sink, stretched over the root's duration
@@ -254,6 +279,34 @@ const SPECS: readonly BakeSpec[] = [
   // 천잠빙화검 ★3: the finisher ice flowers end in a pop of jade snowflakes
   { key: 'jadeSnowBurst', mod: pfx.snowflakeBurst, opts: { palette: JADE_INK }, t0: 0, t1: 1.9, outline: RIM, fps: 20, light: 0.45, centre: true },
   // 패링 성공: two blades clash in a gold X, a four-point star rings out and gold sparks rain down
+  // ── Sectless's own pixelfx effects (src/effects/pixelfx-wuxia) ──
+  // 천잠빙화검: a six-petal flower of faceted ice spinning behind a cold sword-qi crescent (projectile loop)
+  { key: 'iceFlower', mod: wx.iceFlower, outline: RIM_SOFT, fps: 30, light: 0.4 },
+  // 무영쾌검·일섬: a blade-light runs out leaving a dry-brush stroke of ink that parts and dries away
+  { key: 'inkLine', mod: wx.inkLine, fps: 30, light: 0.3 },
+  // 금의포박쇄: steel chains whirled flat round the hero, a spiked weight on each — baked in two layers (behind /
+  // in front of the hero); ★3 적열화 three red-hot strands that glow and smoulder
+  { key: 'chainBack', mod: wx.chainWhirl, layer: 'back', fps: 40, light: 0.35 },
+  { key: 'chainFront', mod: wx.chainWhirl, layer: 'front', fps: 40, light: 0.35 },
+  { key: 'chainHotBack', mod: wx.chainWhirl, opts: { hot: 1, strands: 3, palette: CHAIN_HOT }, layer: 'back', fps: 40, light: 0.45 },
+  { key: 'chainHotFront', mod: wx.chainWhirl, opts: { hot: 1, strands: 3, palette: CHAIN_HOT }, layer: 'front', fps: 40, light: 0.45 },
+  // 태극혜검진: a taiji seal ringed by the eight trigrams turning on the floor, and a black and a white crescent of
+  // sword-qi chasing each other round the hero (two layers); ★3 adds the dashed qi wall and whirled dust
+  { key: 'taijiSeal', mod: wx.taijiSeal, layer: 'back', fps: 16, light: 0.3 },
+  { key: 'taijiBack', mod: wx.taijiBlades, layer: 'back', fps: 30, light: 0.3 },
+  { key: 'taijiFront', mod: wx.taijiBlades, layer: 'front', fps: 30, light: 0.3 },
+  { key: 'taijiDustBack', mod: wx.taijiBlades, opts: { dust: 1, sweep: 2.2, width: 13 }, layer: 'back', fps: 30, light: 0.3 },
+  { key: 'taijiDustFront', mod: wx.taijiBlades, opts: { dust: 1, sweep: 2.2, width: 13 }, layer: 'front', fps: 30, light: 0.3 },
+  // 어검술·묵룡: a slim jian flying point-first on ink qi, its crimson tassel streaming (projectile loop)
+  { key: 'flyingSword', mod: wx.flyingSword, fps: 30, light: 0.3 },
+  // 어림파진창: a leaf-bladed spear head of gold riding a streak of golden qi (projectile loop)
+  { key: 'goldSpear', mod: wx.goldSpear, outline: RIM_SOFT, fps: 30, light: 0.35 },
+  // 어검술·무영쾌검 적중: black ink bursts out of the cut — a spiky blot, drops that land as dots, streaks
+  { key: 'inkSplat', mod: wx.inkSplat, fps: 30, light: 0.3, centre: false },
+  // 현무빙갑: a tortoise shell of frosted ice laid flat under the feet, a cold sheen sweeping its plates
+  { key: 'tortoiseShell', mod: wx.tortoiseShell, layer: 'back', fps: 20, light: 0.3 },
+  // 풍 속성 적중: the same stroke, short and snapped open almost at once
+  { key: 'inkCut', mod: wx.inkLine, opts: { length: 52, width: 6, sweep: 0.04, seed: 9 }, size: [80, 36], origin: [10, 18], t0: 0, t1: 0.75, fps: 30, light: 0.3 },
   { key: 'plasmaBlast', mod: pfx.plasmaExplosion, opts: { accent: pfx.PAL.electric.slice(0, 5), palette: pfx.PAL.electric }, t0: 0.03, t1: 0.75, outline: RIM, fps: 24, light: 0.45, centre: true },
 ];
 
@@ -271,6 +324,8 @@ interface FxPlayback {
   followPlayer: boolean;
   offX: number;
   offY: number;
+  /** Seconds a loop fades out over at its end (negative: the last quarter of its duration). */
+  fadeOut: number;
 }
 
 export class PixelFxBank {
@@ -295,7 +350,7 @@ export class PixelFxBank {
       holder.addChild(sprite);
       holder.visible = false;
       topLayer.addChild(holder);
-      this.pool.push({ holder, sprite, active: false, fx: null, age: 0, duration: 1, followPlayer: false, offX: 0, offY: 0 });
+      this.pool.push({ holder, sprite, active: false, fx: null, age: 0, duration: 1, followPlayer: false, offX: 0, offY: 0, fadeOut: -1 });
     }
   }
 
@@ -331,7 +386,8 @@ export class PixelFxBank {
 
   /**
    * Plays an effect once at (x, y): one-shots stretch their frames over `duration`, loops repeat and
-   * fade out over the last quarter. `scale` maps native pixels to world pixels.
+   * fade out over the last quarter (or `fadeOut` seconds). `scale` maps native pixels to world pixels.
+   * Returns the playback's handle, for stop().
    */
   public play(
     key: PixelFxKey,
@@ -346,23 +402,26 @@ export class PixelFxBank {
     playerY = 0,
     onGround = false,
     squash = 1,
-    squashAxis = 0
-  ): void {
+    squashAxis = 0,
+    fadeOut = -1
+  ): number {
     const fx = this.get(key);
     // free slot first; when every slot is busy, the oldest-started one is recycled
-    let e = this.pool[this.cursor];
+    let slot = this.cursor;
     for (let k = 0; k < this.pool.length; k++) {
-      const c = this.pool[(this.cursor + k) % this.pool.length];
-      if (!c.active) {
-        e = c;
+      const j = (this.cursor + k) % this.pool.length;
+      if (!this.pool[j].active) {
+        slot = j;
         break;
       }
     }
+    const e = this.pool[slot];
     this.cursor = (this.cursor + 1) % this.pool.length;
     e.active = true;
     e.fx = fx;
     e.age = 0;
     e.duration = duration;
+    e.fadeOut = fadeOut;
     e.followPlayer = followPlayer;
     e.offX = x - playerX;
     e.offY = y - playerY;
@@ -380,6 +439,23 @@ export class PixelFxBank {
     sp.scale.set(flipX ? -1 : 1, 1);
     h.alpha = 1;
     h.visible = true;
+    return slot;
+  }
+
+  /** Keeps a playing loop going for `duration` more seconds (if `handle` still plays `key`); false if it ended. */
+  public extend(handle: number, key: PixelFxKey, duration: number): boolean {
+    const e = this.pool[handle];
+    if (!e || !e.active || e.fx !== this.baked.get(key)) return false;
+    e.duration = Math.max(e.duration, e.age + duration);
+    return true;
+  }
+
+  /** Ends a playback early, fading it out over `fade` seconds (if `handle` still plays `key`). */
+  public stop(handle: number, key: PixelFxKey, fade = 0.2): void {
+    const e = this.pool[handle];
+    if (!e || !e.active || e.fx !== this.baked.get(key)) return;
+    e.duration = Math.min(e.duration, e.age + fade);
+    e.fadeOut = e.fadeOut >= 0 ? Math.min(e.fadeOut, fade) : fade;
   }
 
   public update(dt: number, playerX: number, playerY: number): void {
@@ -397,7 +473,7 @@ export class PixelFxBank {
       let f: number;
       if (fx.loop) {
         f = Math.floor(e.age * fx.fps) % n;
-        const fadeFrom = e.duration * 0.75;
+        const fadeFrom = e.fadeOut >= 0 ? Math.max(0, e.duration - e.fadeOut) : e.duration * 0.75;
         e.holder.alpha =
           e.age > fadeFrom ? 1 - (e.age - fadeFrom) / (e.duration - fadeFrom) : e.age < 0.1 ? e.age / 0.1 : 1;
       } else {
