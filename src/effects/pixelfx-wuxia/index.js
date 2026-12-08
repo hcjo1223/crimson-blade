@@ -10,3 +10,7 @@ export * as flyingSword from "./flying-sword.js";
 export * as goldSpear from "./gold-spear.js";
 export * as inkSplat from "./ink-splat.js";
 export * as tortoiseShell from "./tortoise-shell.js";
+export * as enso from "./enso.js";
+export * as qiPunch from "./qi-punch.js";
+export * as venomNeedles from "./venom-needles.js";
+export * as goldDragon from "./gold-dragon.js";

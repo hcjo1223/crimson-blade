@@ -62,7 +62,15 @@ export type PixelFxKey =
   | 'inkSplat'
   | 'tortoiseShell'
   | 'bloodBlast'
-  | 'venomSplash';
+  | 'venomSplash'
+  | 'shockBlue'
+  | 'shockGold'
+  | 'landBlood'
+  | 'landStorm'
+  | 'enso'
+  | 'qiPunch'
+  | 'venomNeedles'
+  | 'goldDragon';
 
 interface BakeSpec {
   key: PixelFxKey;
@@ -256,7 +264,7 @@ const SPECS: readonly BakeSpec[] = [
   { key: 'awakenSpear', mod: pfx.lightningStrike, opts: { palette: SPEAR_TEAL, sparks: TEAL_SPARKS }, t0: 0.79, t1: 1.8, outline: RIM, fps: 16, light: 0.45 },
   // ★3 evolutions
   { key: 'freeze', mod: pfx.freeze, opts: { palette: ICE_INK }, t0: 0.35, t1: 1.6, outline: RIM, fps: 24, light: 0.4 },
-  { key: 'iceRoot', mod: pfx.iceSpikes, opts: { palette: ICE_INK, reach: 44, height: 30 }, t0: 0.15, t1: 1.4, outline: RIM, fps: 24, light: 0.4 },
+  { key: 'iceRoot', mod: pfx.iceSpikes, opts: { palette: ICE_INK, reach: 44, height: 30 }, t0: 0.12, t1: 2.0, outline: RIM, fps: 24, light: 0.4, fadeTail: 0.2 },
   // 구천뇌격: sampled from the instant the bolt meets the floor (damage lands on the cast) through its re-strokes
   // until the channel crumbles; the darkening veil before it is left out. The frame is tall (the bolt comes from
   // high up), so it is kept short and sampled at 16 fps, one atlas row (~4 MB) — the lingering scorch is drawn by MartialArtFX.
@@ -271,6 +279,22 @@ const SPECS: readonly BakeSpec[] = [
   { key: 'bloodBlast', mod: pfx.darkExplosion, opts: { palette: BLOOD_INK }, t0: 1.6, t1: 3.3, fps: 20, light: 0.4, fadeTail: 0.35 },
   // 만천화우: venom splashes up where the needles land and spreads into a hissing jade stain (acid-splash)
   { key: 'venomSplash', mod: pfx.acidSplash, opts: { palette: JADE_INK }, t0: 0.33, t1: 2.4, fps: 20, light: 0.35, fadeTail: 0.35 },
+  // current crawling over a struck body: blue for 백보신권's hops, gold for 구천뇌격's chain (electrified, actor-less)
+  { key: 'shockBlue', mod: pfx.electrified, opts: { palette: pfx.PAL.electric }, fps: 30, light: 0.45 },
+  { key: 'shockGold', mod: pfx.electrified, opts: { palette: THUNDER_GOLD, sparks: THUNDER_GOLD_SPARKS }, fps: 30, light: 0.45 },
+  // a heavy landing on the floor — a shock ring, thrown clods and cracks left behind (heavy-landing, actor-less):
+  // in blood for 혈마강시진's stomps, in storm ink for the floor 구천뇌격 splits
+  { key: 'landBlood', mod: pfx.heavyLanding, opts: { palette: BLOOD_INK.slice(0, 7), stone: '#5a0e12' }, t0: 0.05, t1: 1.45, fps: 24, light: 0.35, fadeTail: 0.3 },
+  { key: 'landStorm', mod: pfx.heavyLanding, opts: { palette: STORM_INK, stone: '#3d2606' }, t0: 0.05, t1: 1.45, fps: 24, light: 0.35, fadeTail: 0.3 },
+  // 어검술 cast: one brush stroke of ink round the hero where the swords appear (pixelfx-wuxia enso)
+  { key: 'enso', mod: wx.enso, fps: 30, light: 0.3 },
+  // 백보신권 cast: crescents of compressed air bursting forward off the fist (pixelfx-wuxia qi-punch)
+  { key: 'qiPunch', mod: wx.qiPunch, fps: 30, light: 0.45 },
+  // 만천화우: a flight of three venom-tipped needles (pixelfx-wuxia venom-needles)
+  { key: 'venomNeedles', mod: wx.venomNeedles, outline: RIM_SOFT, fps: 30, light: 0.4 },
+  // 어림파진창 ★3: the golden dragon uncoiling out of the spear tip; 0..0.5 s is its intro and 0.5..1 s one
+  // seamless ripple, read back with introLoopFrame (pixelfx-wuxia gold-dragon)
+  { key: 'goldDragon', mod: wx.goldDragon, t0: 0, t1: 1.0, fps: 24, light: 0.35 },
   // 백보신권·뇌전 ★3: the blue thunder orb bursting out of the last enemy
   // 금의포박쇄: violet shadow arms burst out of a pool under the snared enemy, clench and drag it down —
   // sampled from the splash to just before they sink, stretched over the root's duration
@@ -381,6 +405,18 @@ export class PixelFxBank {
     const n = fx.frames.length;
     let i = Math.floor(time * fx.fps) % n;
     if (i < 0) i += n;
+    return fx.frames[i];
+  }
+
+  /**
+   * Frame of a one-shot baked as an intro followed by a seamless loop (its frames from `loopFrom` seconds to
+   * the end repeat): the intro plays once, then the loop part repeats for as long as the caller keeps asking.
+   */
+  public introLoopFrame(fx: BakedFx, time: number, loopFrom: number): Texture {
+    const n = fx.frames.length;
+    const from = Math.min(n - 1, Math.round(loopFrom * fx.fps));
+    let i = Math.floor(Math.max(0, time) * fx.fps);
+    if (i >= n) i = from + ((i - from) % (n - from));
     return fx.frames[i];
   }
 

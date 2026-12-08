@@ -78,7 +78,7 @@ blood-blade/
     │   ├── FistFxPainter.ts         # 백보신권·뇌전 픽셀아트 주먹(권풍) 베이커
     │   ├── JiangshiFxPainter.ts     # 혈마강시진 핏빛 강시 픽셀아트 베이커 (관모·부적·관복·앞으로 뻗은 팔)
     │   ├── PixelFxBank.ts           # pixelfx 픽셀 아틀라스 베이커 및 풀링 재생기 (재생 핸들 extend/stop·페이드아웃)
-    │   ├── pixelfx-wuxia/           # pixelfx 규약으로 직접 작성한 무협 전용 효과 9종 (얼음꽃·먹선·먹 튀김·철쇄·태극 진/검기·비검·황금 창기·거북 빙갑)
+    │   ├── pixelfx-wuxia/           # pixelfx 규약으로 직접 작성한 무협 전용 효과 13종 (얼음꽃·먹선·먹 튀김·철쇄·태극 진/검기·비검·황금 창기·거북 빙갑·원상·권풍·독침·황금 용)
     │   ├── SoundSynth.ts            # zzfx 기반 효과음 래퍼 (패링 쇳소리·보스 강림·2페이즈 각성 포함)
     │   └── Haptics.ts               # 모바일 진동 피드백 (Vibration API, 패턴은 data의 HAPTIC_PATTERNS)
     ├── data/                        # [상수 테이블] 밸런싱 데이터 (상위 모듈 import 금지)

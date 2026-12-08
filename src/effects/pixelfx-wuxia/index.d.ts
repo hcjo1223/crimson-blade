@@ -9,3 +9,7 @@ export const flyingSword: PixelFxModule;
 export const goldSpear: PixelFxModule;
 export const inkSplat: PixelFxModule;
 export const tortoiseShell: PixelFxModule;
+export const enso: PixelFxModule;
+export const qiPunch: PixelFxModule;
+export const venomNeedles: PixelFxModule;
+export const goldDragon: PixelFxModule;
