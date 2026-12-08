@@ -81,15 +81,15 @@ const B_SCORCH = 10;
 const B_FIST = 11; // 백보신권·뇌전: 뇌전을 두른 권풍(주먹)이 날아가 첫 적에게 터짐
 const B_SHOCK = 12; // 연쇄 번개에 맞은 적의 몸을 잠깐 타고 도는 전류
 const B_PUNCH = 13; // 백보신권 시전: 주먹 끝에서 앞으로 터지는 충격파
-const B_POOL = 15; // 화염독장: 바닥에 찍힌 장인(掌印)과 끓어오르는 독화 장판 (픽셀아트)
-/** 화염독장 palette (visual only): dark crimson, ember, muted jade poison */
-const PALM_CRIMSON = 0x8c1b14;
-const PALM_EMBER = 0xec681e;
-const PALM_POISON = 0x42722e;
-const FLAME_BODY = 0xec681e;
-const FLAME_CORE = 0xffd96b;
-const B_PALM_FLASH = 16; // 화염독장 착탄: 픽셀아트 장인 충격파
-/** 화염독장 throw: arc height (base + per px thrown, capped) and pixel sprite playback */
+const B_POOL = 15; // 혈천파쇄권: 바닥에 찍힌 장인(掌印)과 끓어오르는 혈기 장판 (픽셀아트)
+/** 혈천파쇄권 palette (visual only): deep blood, bright blood, clotted-blood miasma */
+const PALM_CRIMSON = 0x8e1218;
+const PALM_EMBER = 0xe0403a;
+const PALM_POISON = 0x561a26;
+const FLAME_BODY = 0xc01c22;
+const FLAME_CORE = 0xff8a80;
+const B_PALM_FLASH = 16; // 혈천파쇄권 착탄: 픽셀아트 장인 충격파
+/** 혈천파쇄권 throw: arc height (base + per px thrown, capped) and pixel sprite playback */
 const PALM_ARC_BASE = 60;
 const PALM_ARC_PER_PX = 0.35;
 const PALM_ARC_MAX = 170;
@@ -97,7 +97,7 @@ const PALM_FLY_SCALE = 1.32;
 const PALM_FLY_FPS = 14;
 const POOL_BASE_FPS = 10;
 const POOL_FIRE_FPS = 12;
-/** 화염독장 pool rigs (one per live pool; MAX_POOLS in WeaponSystem is 12) */
+/** 혈천파쇄권 pool rigs (one per live pool; MAX_POOLS in WeaponSystem is 12) */
 const POOL_RIGS = 12;
 const PALM_IMPACT_RIGS = 12;
 const PALM_SHADOW_POOL = 24;
@@ -329,7 +329,7 @@ export class MartialArtFX {
   private guardBuilt = false;
 
   /**
-   * 화염독장 pixel-art sprite pools (baked lazily by PalmFxPainter):
+   * 혈천파쇄권 pixel-art sprite pools (baked lazily by PalmFxPainter):
    * per live pool, one looping crater/palm-print sprite + one upright clustered-flame/miasma sprite,
    * plus pooled impact slam bursts, ground shadows, and flying palm afterimages (100% Zero-GC).
    */
@@ -410,7 +410,7 @@ export class MartialArtFX {
     topLayer.addChild(this.taijiBlades);
     this.guardShellG.visible = false;
     groundLayer.addChild(this.guardShellG);
-    // 화염독장 pixel-art pools on the floor: bases, upright flames, impact bursts, and shadows
+    // 혈천파쇄권 pixel-art pools on the floor: bases, upright flames, impact bursts, and shadows
     for (let r = 0; r < POOL_RIGS; r++) {
       const sp = new Sprite(Texture.EMPTY);
       sp.visible = false;
@@ -680,7 +680,7 @@ export class MartialArtFX {
       }
 
       case 'FIREBALL': {
-        // 화염독장 시전: 손바닥을 밀어낼 때 흩어지는 붉은 불티와 은은한 먹독
+        // 혈천파쇄권 시전: 손바닥을 밀어낼 때 흩어지는 붉은 불티와 은은한 먹독
         const hx = x + Math.cos(angle) * 20;
         const hy = y - 26 + Math.sin(angle) * 12;
         for (let i = 0; i < (big ? 8 : 5); i++) {
@@ -848,7 +848,7 @@ export class MartialArtFX {
         return;
       }
       case 'POOL':
-        // 화염독장: the palm stamped into the floor inside a scorched pool of boiling poison fire, for the pool's
+        // 혈천파쇄권: the palm stamped into the floor inside a scorched pool of boiling poison fire, for the pool's
         // whole life (x2 = seconds, y2 = the throw's heading)
         this.spawnBurst(B_POOL, x, y, y2, radius, 1, PALM_CRIMSON, PALM_POISON, Math.max(0.8, x2), false);
         // crisp pixel-art palm slam shockwave across the floor on landing
@@ -871,7 +871,7 @@ export class MartialArtFX {
             0.42 + Math.random() * 0.24,
             ember ? 0.22 : 0.12,
             0.04,
-            ember ? (i === 0 ? PALM_EMBER : EMBER_GOLD) : PALM_POISON,
+            ember ? (i === 0 ? PALM_EMBER : FLAME_CORE) : PALM_POISON,
             ember ? 0.85 : 0.48,
             0.96,
             -18,
@@ -951,7 +951,7 @@ export class MartialArtFX {
         break;
       case 'ORB_BLAST': {
         if (x2 === 1) {
-          // 화염독장 착탄: 픽셀아트 장인 충격파(B_PALM_FLASH)가 바닥을 담당하므로 흩어지는 불티와 먹독만 보조
+          // 혈천파쇄권 착탄: 픽셀아트 장인 충격파(B_PALM_FLASH)가 바닥을 담당하므로 흩어지는 불티와 먹독만 보조
           for (let i = 0; i < 6; i++) {
             const a = Math.random() * TAU;
             const sp = 80 + Math.random() * 115;
@@ -1751,7 +1751,7 @@ export class MartialArtFX {
   }
 
   /**
-   * 화염독장 in flight (pixel-art): an animated blazing palm-qi sprite arcing up from chest height and
+   * 혈천파쇄권 in flight (pixel-art): an animated blazing palm-qi sprite arcing up from chest height and
    * plunging palm-first onto the target along its real screen-space parabolic tangent, trailing two fading
    * pixel afterimages, a dithered ink ground shadow, and restrained ember/venom sparks.
    */
@@ -1838,14 +1838,14 @@ export class MartialArtFX {
     }
   }
 
-  /** Frees a 화염독장 landing impact sprite slot. */
+  /** Frees a 혈천파쇄권 landing impact sprite slot. */
   private releasePalmImpact(r: number): void {
     this.poolImpactUsed[r] = 0;
     this.poolImpactSprites[r].visible = false;
   }
 
   /**
-   * 화염독장 landing (pixel-art): an 8-frame one-shot ground slam shockwave & blazing palm flare.
+   * 혈천파쇄권 landing (pixel-art): an 8-frame one-shot ground slam shockwave & blazing palm flare.
    */
   private drawPalmFlash(b: FxBurst, t: number): void {
     const atlas = this.ensurePalmFx();
@@ -1876,7 +1876,7 @@ export class MartialArtFX {
     sp.alpha = t > 0.72 ? 1 - (t - 0.72) / 0.28 : 1;
   }
 
-  /** Frees a 화염독장 pool rig block (hides its crater base and upright flame sprites). */
+  /** Frees a 혈천파쇄권 pool rig block (hides its crater base and upright flame sprites). */
   private releasePoolRig(r: number): void {
     this.poolRigUsed[r] = 0;
     this.poolBaseSprites[r].visible = false;
@@ -1922,7 +1922,7 @@ export class MartialArtFX {
   }
 
   /**
-   * 화염독장 pool (pixel-art), on the floor for its whole life: advances the seamless crater/coal/bubble
+   * 혈천파쇄권 pool (pixel-art), on the floor for its whole life: advances the seamless crater/coal/bubble
    * loop and the upright clustered flame/venom-miasma loop, easing in briskly and fading out cleanly.
    */
   private drawPalmPool(b: FxBurst, t: number): void {

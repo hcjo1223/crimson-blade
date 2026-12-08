@@ -98,7 +98,7 @@ export interface ProjectileInstance {
   hitCount: number;
   /** Flight speed (orbiting swords launch at this speed). */
   speed: number;
-  /** 화염독장: flies over enemies without touching them and leaves a pool where it lands. */
+  /** 혈천파쇄권: flies over enemies without touching them and leaves a pool where it lands. */
   noContact: boolean;
   poolRadius: number;
   /** 어검술: seconds left circling the hero before launch (0 = flying), orbit angle and radius. */
@@ -117,7 +117,7 @@ export interface ProjectileInstance {
   arcU: number;
 }
 
-/** 화염독장 lingering burning ground (장판). */
+/** 혈천파쇄권 lingering burning ground (장판). */
 interface GroundPool {
   active: boolean;
   x: number;
@@ -185,11 +185,11 @@ export type EffectVisualKind =
   | 'SHACKLE'
   /** lightning hop (x, y) → (x2, y2); radius = look: 0 violet, 1 백보신권 punch (first hop), 2 백보신권 blue hop */
   | 'CHAIN'
-  /** round blast (radius); x2 = 1 화염독장 landing, 2 a frost blast (천산설연 ★3), 0 other */
+  /** round blast (radius); x2 = 1 혈천파쇄권 landing, 2 a frost blast (천산설연 ★3), 0 other */
   | 'ORB_BLAST'
   /** 구천뇌격: bolt from (x, y) in the sky down to (x2, y2) */
   | 'SKY_BOLT'
-  /** 화염독장: a pool opens (radius; x2 = seconds, y2 = throw heading) / one of its damage ticks */
+  /** 혈천파쇄권: a pool opens (radius; x2 = seconds, y2 = throw heading) / one of its damage ticks */
   | 'POOL'
   | 'POOL_TICK'
   /** 매화검법: plum petals bursting (radius); x2 = 1 for the ★3 blossoming tree */
@@ -696,7 +696,7 @@ export class WeaponSystem {
       }
     }
 
-    // 2.7 화염독장 burning pools (장판)
+    // 2.7 혈천파쇄권 burning pools (장판)
     for (let i = 0; i < MAX_POOLS; i++) {
       const z = this.pools[i];
       if (!z.active) continue;
@@ -897,7 +897,7 @@ export class WeaponSystem {
           this.player.guardRemaining = evo.guardDuration3 ?? 3;
           this.player.guardReduction = evo.guardReduction3;
         }
-        // 문파 융합 — 빙화호신강: 발밑에 화독 장판 전개 + 화염독장 남은 쿨타임 절반 단축
+        // 문파 융합 — 빙화호신강: 발밑에 혈기 장판 전개 + 혈천파쇄권 남은 쿨타임 절반 단축
         if (this.fusionMask & FUSION_BITS.frostfire_aegis) {
           const poolR = Math.min(96, range * 0.65);
           this.openPoolAt(this.player.x, this.player.y, poolR, Math.round(damage * 0.45), 2.0, this.player.facingAngle);
@@ -1143,7 +1143,7 @@ export class WeaponSystem {
     if (s3 && echo) this.queue(3, echo, def, star, 0, damage, range * 1.25, 0, 0, x, y);
   }
 
-  /** 화염독장: lob at the densest cluster in range; ★3 rains several lobs round it. */
+  /** 혈천파쇄권: lob at the densest cluster in range; ★3 rains several lobs round it. */
   private castLob(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
     const player = this.player;
     const evo = def.evo;
@@ -1598,7 +1598,7 @@ export class WeaponSystem {
       }
     }
     if (def.behavior === 'AURA' && (this.fusionMask & FUSION_BITS.toxic_taiji)) {
-      // 문파 융합 — 독화태극진: 회전 검기 펄스마다 화독 불길 추가 타격 + 4펄스마다 발밑 소형 화독 장판
+      // 문파 융합 — 독화태극진: 회전 검기 펄스마다 화독 불길 추가 타격 + 4펄스마다 발밑 소형 혈기 장판
       const burnDmg = Math.max(1, Math.round(damage * 0.75));
       for (let i = 0; i < count; i++) {
         const enemy = this.enemyAI.pool[this.scratchA[i]];
@@ -1692,7 +1692,7 @@ export class WeaponSystem {
     return null;
   }
 
-  /** Removes a projectile: a 화염독장 lob explodes and opens a burning pool where it lands. */
+  /** Removes a projectile: a 혈천파쇄권 lob explodes and opens a burning pool where it lands. */
   private endProjectile(p: ProjectileInstance): void {
     p.active = false;
     if (p.poolRadius > 0) {

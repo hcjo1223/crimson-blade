@@ -493,7 +493,7 @@ export class TextureFactory {
 
   /**
    * A flame tongue standing on its base (bottom centre), in baked colours: crimson edge, orange body, yellow-white
-   * core low down — 화염독장's pool fire. `poison` bakes the green version. Drawn once; flames flicker by scale.
+   * core low down — 혈천파쇄권's pool fire. `poison` bakes the green version. Drawn once; flames flicker by scale.
    */
   public static getFlameCanvas(poison = false): HTMLCanvasElement {
     return this.make(poison ? 'fx_flame_poison' : 'fx_flame', 32, 64, (ctx) => {

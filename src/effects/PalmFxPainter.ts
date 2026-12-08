@@ -1,7 +1,9 @@
 import { Rectangle, Texture } from 'pixi.js';
 
 /**
- * Init-only procedural pixel-art baker for 화염독장 (火焰毒掌 — Flame-Poison Palm).
+ * Init-only procedural pixel-art baker for 혈천파쇄권 (血天破碎拳 — Blood-Heaven Shattering Fist): a comet of
+ * blood qi flies at the crowd and stamps a boiling pool of blood qi into the floor. (The shapes were painted as
+ * flame and venom; the ramps below now hold blood and clotted-blood miasma.)
  *
  * Paints five nearest-neighbour sprite sets on a refined pixel grid (1 native px ≈ 1.35 world px,
  * matching pixelfx's skyStrike/plasmaBlast density and harmonizing cleanly with the hero sprite):
@@ -43,7 +45,7 @@ const TAU = Math.PI * 2;
 /** 2.5D oblique ground squash (matches TAIJI_SQUASH in MartialArtFX). */
 const SQ = 0.6;
 
-// ───────────────────────────── Palette (한지 수묵 + 혈화 + 사천당가 독기) ─────────────────────────────
+// ───────────────────────────── Palette (한지 수묵 + 핏빛 기도 + 엉긴 혈무) ─────────────────────────────
 
 type RGB = readonly [number, number, number];
 
@@ -53,27 +55,27 @@ const hex = (s: string): RGB => [
   parseInt(s.slice(5, 7), 16),
 ];
 
-// Charred sumi-ink & burnt-hanji parchment tones (grounds bright embers naturally into #E8DFD1 paper)
-const INK_DEEP = hex('#1a1211');
-const SOOT = hex('#2c1b18');
-const ASH = hex('#4a3127');
-const PARCHMENT_CHAR = hex('#765947');
+// Ink & blood-soaked hanji tones (ground the blood qi into #E8DFD1 paper)
+const INK_DEEP = hex('#1a0c0e');
+const SOOT = hex('#3a1418');
+const ASH = hex('#6a2a2c');
+const PARCHMENT_CHAR = hex('#9a6460');
 
-// Fire ramp: charred crimson coal → warm flame orange → golden heart
-const FIRE_0 = hex('#4a0e0d'); // deep blood-char
-const FIRE_1 = hex('#841913'); // dark crimson
-const FIRE_2 = hex('#bf3016'); // vermilion
-const FIRE_3 = hex('#e55e1c'); // flame orange
-const FIRE_4 = hex('#f6972e'); // warm amber
-const FIRE_5 = hex('#ffd166'); // golden ember heart
-const FIRE_6 = hex('#fff2c2'); // white-hot impact flash
+// Blood-qi ramp (painted where the flame was): black blood → dark crimson → blood red → pale rose heart
+const FIRE_0 = hex('#2a0608'); // black blood
+const FIRE_1 = hex('#5c0a10'); // dark clotted crimson
+const FIRE_2 = hex('#8e1218'); // deep blood
+const FIRE_3 = hex('#c01c22'); // blood red
+const FIRE_4 = hex('#e0403a'); // bright fresh blood
+const FIRE_5 = hex('#ff8a80'); // rose qi heart
+const FIRE_6 = hex('#ffe0dc'); // white-pink impact flash
 
-// Muted wuxia jade-venom (earthy, toxic, never neon/cartoonish)
-const VENOM_0 = hex('#1d2e1c'); // deep ink-moss
-const VENOM_1 = hex('#2d4a26'); // dark toxic jade
-const VENOM_2 = hex('#467032'); // virulent moss
-const VENOM_3 = hex('#729b41'); // subtle bile highlight
-const VENOM_4 = hex('#b7cf6e'); // bubble specular glint
+// Clotted blood miasma (painted where the jade venom was): ink-plum → dried blood → dull rose
+const VENOM_0 = hex('#1a0a0e'); // ink-plum
+const VENOM_1 = hex('#33101a'); // dried blood
+const VENOM_2 = hex('#561a26'); // clotted maroon
+const VENOM_3 = hex('#84303c'); // dull blood highlight
+const VENOM_4 = hex('#c06a72'); // bubble glint
 
 // 4x4 Bayer ordered dithering threshold matrix (0..15)
 const BAYER = [
@@ -592,7 +594,7 @@ function bakePalmImpact(): Texture[] {
   return packFrames(bufs);
 }
 
-// ───────────────────────────── 4. Ground Pool Base (장인 화독 장판) ─────────────────────────────
+// ───────────────────────────── 4. Ground Pool Base (장인 혈기 장판) ─────────────────────────────
 
 const POOL_W = 150;
 const POOL_H = 98;

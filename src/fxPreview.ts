@@ -76,7 +76,7 @@ const simStep = (dt: number) => {
   for (const p of projs) {
     if (!p.active) continue;
     if (p.pool !== undefined) {
-      // 화염독장 lob: flies over everything, opens a pool where it lands
+      // 혈천파쇄권 lob: flies over everything, opens a pool where it lands
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.age += dt;
@@ -215,7 +215,7 @@ const simStep = (dt: number) => {
     }
     if (star === 3) guard = def.evo!.guardDuration3!;
   },
-  /** 화염독장 (LOB_POOL): a palm thrown at the densest foe (★3: two more meteors round it, staggered) */
+  /** 혈천파쇄권 (LOB_POOL): a palm thrown at the densest foe (★3: two more meteors round it, staggered) */
   palm(star: 1 | 2 | 3) {
     const def = skill('fire_palm');
     const evo = def.evo!;

@@ -63,7 +63,7 @@ export const FACTIONS: Record<FactionId, FactionDef> = {
  * `effects/MartialArtFX.ts` maps each kind to its own procedural ink-wash rendering.
  */
 export type MartialFxKind =
-  | 'FIREBALL' // 화염독장: 독화 장력 (착탄 장판)
+  | 'FIREBALL' // 혈천파쇄권: 날아가는 핏빛 권기 (착탄 혈기 장판)
   | 'FLAME_LOTUS' // 이십사수매화검법: 마무리 일격 매화 폭발
   | 'WIND_CRESCENT' // 무영쾌검·일섬: 직선 수묵 섬광
   | 'WHIRLWIND' // 태극혜검진: 몸 주위 상시 회전 검기
@@ -148,7 +148,7 @@ export const COMBAT_RULES = {
 /**
  * 혈마강시진 passive: on-kill corpse blast, indexed by star (index 0 unused).
  * Internal cooldown keeps a dense crowd from chaining blasts every frame (★3 crowd DPS was ~550, top of the table).
- * 혈화연옥 (inside a 화염독장 pool) still procs at 100% with 1.6× radius, but shares the internal cooldown.
+ * 혈화연옥 (inside a 혈천파쇄권 pool) still procs at 100% with 1.6× radius, but shares the internal cooldown.
  */
 export const CORPSE_NOVA_PASSIVE = {
   procChance: [0, 0.2, 0.25, 0.4],
@@ -281,7 +281,7 @@ export interface SkillEvolution {
   blastRadius3?: number;
   blastDamage3?: number;
 
-  // ── LOB_POOL (화염독장) ──
+  // ── LOB_POOL (혈천파쇄권) ──
   /** Lingering ground pool left where the lob lands: radius (★3 radius), seconds, tick interval, tick damage fraction. */
   poolRadius?: number;
   poolRadius3?: number;
@@ -545,22 +545,22 @@ export const PRIMARY_WEAPONS: Record<string, PrimaryWeaponDef> = {
 export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
   {
     id: 'fire_palm',
-    name: '화염독장',
-    shortName: '화독',
-    hanja: '火焰毒掌',
-    sect: '사천당가',
+    name: '혈천파쇄권',
+    shortName: '파쇄',
+    hanja: '血天破碎拳',
+    sect: '권마당',
     faction: 'BLOOD_SECT',
     element: 'BURN',
     behavior: 'LOB_POOL',
-    description: '적이 가장 많이 모인 곳에 독화 장력을 던져, 끓어오르는 화독 장판을 남깁니다 (밟은 적 내상).',
-    evolutionDesc: '★3 초식 진화: 업화 유성 3발이 연달아 떨어져 거대한 홍련업화 장판을 펼칩니다.',
+    description: '적이 가장 많이 모인 곳에 핏빛 권기(拳氣)를 날려, 끓어오르는 혈기 장판을 남깁니다 (밟은 적 내상).',
+    evolutionDesc: '★3 초식 진화: 핏빛 권기 3발이 연달아 내리꽂혀 거대한 혈해(血海) 장판을 펼칩니다.',
     cooldown: 6.4,
     damage: 34,
     range: 380,
     projectileSpeed: 520,
     count: 1,
-    color: 0xb81d13,
-    accentColor: 0xff7b3a,
+    color: 0xa81b12,
+    accentColor: 0xff5a50,
     fx: 'FIREBALL',
     cost: 35,
     evo: { poolRadius: 82, poolRadius3: 100, poolDuration: 2.2, poolTick: 0.4, poolTickDamage: 0.28, meteors3: 3 },
@@ -946,7 +946,7 @@ export const SECT_FUSIONS: readonly SectFusionDef[] = [
     skillB: 'wind_vortex',
     minStar: 2,
     color: '#c93416',
-    description: '태극혜검진이 회전할 때마다 화독 불길이 번져 내상을 걸고, 주기적으로 발밑에 소형 화독 장판을 펼칩니다.',
+    description: '태극혜검진이 회전할 때마다 화독 불길이 번져 내상을 걸고, 주기적으로 발밑에 소형 혈기 장판을 펼칩니다.',
   },
   {
     id: 'plum_thunder',
@@ -990,7 +990,7 @@ export const SECT_FUSIONS: readonly SectFusionDef[] = [
     skillB: 'fire_palm',
     minStar: 2,
     color: '#b81d13',
-    description: '현무빙갑 발동 시 발밑에 화독 장판을 동시에 펼쳐 결빙·내상을 겹치고, 화염독장 남은 쿨타임을 절반으로 줄입니다.',
+    description: '현무빙갑 발동 시 발밑에 혈기 장판을 동시에 펼쳐 결빙·내상을 겹치고, 혈천파쇄권 남은 쿨타임을 절반으로 줄입니다.',
   },
   {
     id: 'gale_venom',
@@ -1023,7 +1023,7 @@ export const SECT_FUSIONS: readonly SectFusionDef[] = [
     skillB: 'fire_palm',
     minStar: 2,
     color: '#a81b12',
-    description: '화염독장 장판 위에서 적이 처치되면 혈마강시진이 1.6배 반경으로 즉시 연쇄 대폭발을 일으킵니다.',
+    description: '혈천파쇄권 장판 위에서 적이 처치되면 혈마강시진이 1.6배 반경으로 즉시 연쇄 대폭발을 일으킵니다.',
   },
   {
     id: 'chain_swords',
