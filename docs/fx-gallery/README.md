@@ -12,9 +12,10 @@
 
 | 계층 | 파일 | 그리는 방식 | 주요 용도 |
 |---|---|---|---|
-| pixelfx 아틀라스 | `src/effects/PixelFxBank.ts` | MIT 라이브러리 pixelfx(`src/vendor/pixelfx`)를 시작 시 한 번 시뮬레이션해 캔버스 아틀라스로 굽습니다. 이후에는 풀링된 스프라이트로 프레임만 넘깁니다. | 주무기 베기 호, 무기별 패링·파갑 일섬·심법 개방, 피격 스파크, 시너지 폭발, 구천뇌격, 철쇄·혈인·눈꽃 |
-| 수묵 버스트·파티클 | `src/effects/MartialArtFX.ts` | `Graphics`로 직접 그리는 버스트 슬롯(`B_*`)과 6종 파티클 텍스처(`TEX_GLOW/SHARD/SNOW/INK/PETAL/BLOSSOM`) 풀 | 보조 무공 13종 시전·투사체·장판, 상태이상 |
-| 혈천파쇄권 픽셀 베이커 | `src/effects/PalmFxPainter.ts` | 자체 픽셀아트 아틀라스 | 날아가는 장풍, 장인(掌印) 장판, 착탄 |
+| pixelfx 아틀라스 | `src/effects/PixelFxBank.ts` | MIT 라이브러리 pixelfx(`src/vendor/pixelfx`)를 시작 시 한 번 시뮬레이션해 캔버스 아틀라스로 굽습니다. 이후에는 풀링된 스프라이트로 프레임만 넘깁니다. | 주무기 베기 호, 무기별 패링·파갑 일섬·심법 개방, 피격 스파크, 시너지 폭발, 매화 칼날 무리, 먹구름·황금 벼락, 얼음 방어막, 혈인·눈꽃 |
+| 수묵 버스트·파티클 | `src/effects/MartialArtFX.ts` | `Graphics`로 직접 그리는 버스트 슬롯(`B_*`)과 6종 파티클 텍스처(`TEX_GLOW/SHARD/SNOW/INK/PETAL/BLOSSOM`) 풀 | 보조 무공 13종 시전·투사체·장판, 회전 철쇄, 황금 용, 상태이상 |
+| 혈천파쇄권 픽셀 베이커 | `src/effects/PalmFxPainter.ts` | 자체 픽셀아트 아틀라스 | 날아가는 핏빛 권기, 장인(掌印) 장판, 착탄 |
+| 백보신권 · 혈마강시진 픽셀 베이커 | `src/effects/FistFxPainter.ts` · `src/effects/JiangshiFxPainter.ts` | 작은 픽셀 그리드를 도형으로 칠해 굽고 nearest로 확대 | 날아가는 주먹, 뛰어드는 핏빛 강시 |
 | 심법 개방 먹 기류 | `src/effects/OverdriveFX.ts` | 캔버스로 구운 먹 연기 텍스처 1종 + 16칸 스프라이트 풀 | 심법 개방 5초 동안 주인공 주위 기류 |
 | 검기 궤적 | `src/effects/SwordTrail.ts` | `Graphics` 부채꼴 붓선 | 보스 진법 고리, pixelfx가 없는 베기의 대체 궤적 |
 | 먹물 파편 | `src/effects/InkParticlePool.ts` | 풀링 먹방울 + 바닥 얼룩 | 피격 혈흔, 패링·시너지 먹 비산 |
@@ -133,9 +134,9 @@
 #### 이십사수매화검법 · 화 · `FINISHER_BURST` / `FLAME_LOTUS` (0.1 / 0.4 / 0.9초)
 
 - 주무기 3타 마무리에서만 발동합니다.
-- 시전하면 `B_PLUM_ZIGZAG`가 매화 검기를 지그재그로 그으며 꺾일 때마다 꽃잎을 뿌립니다.
+- 시전하면 pixelfx `plumFlurry`(`dagger-flurry`, 짙은 매화 홍색 `PLUM_BLADE`)가 그 자리에 스물네 갈래 매화 칼날을 사방으로 긋고 큰 일격으로 마무리합니다. 칼날마다 꽃잎이 찢겨 흩날립니다.
 - 이어서 `spawnEffect('PLUM')`이 분홍 섬광을 터뜨리고 꽃잎(`TEX_PETAL`)과 매화(`TEX_BLOSSOM`) 꽃보라를 날립니다.
-- ★3: 꺾임과 꽃잎이 늘고 중심에 `critHit`이 터집니다. 0.25초 뒤 범위 ×1.25로 직각으로 다시 긋는 메아리가 따라옵니다.
+- ★3: 칼날 무리가 더 크고 꽃잎이 늘며, 0.25초 뒤 범위 ×1.25로 직각으로 다시 긋는 메아리가 따라옵니다.
 
 ![](img/plum_s1.webp)
 ![](img/plum_s3.webp)
@@ -143,7 +144,7 @@
 #### 태극혜검진 · 풍 · `AURA` / `WHIRLWIND` (0.2 / 0.6 / 1.2초)
 
 - `B_TAIJI`가 발밑에서 도는 먹 태극을 그리고, 흑백 검기 초승달 두 개가 몸 주위를 쫓고 쫓깁니다. 오라가 유지되는 동안 이어집니다.
-- ★3: 기류막이 적 탄을 삼키면 그 자리에 `B_RIPPLE` 먹 파문이 생깁니다(`DEFLECT`).
+- ★3 기류막: 바닥에서 뜯겨 나온 흙먼지(`TAIJI_DUST` 4색)가 기류 벽을 따라 돌며 바깥으로 흩어집니다. 적 탄을 삼키면 그 자리에 `B_RIPPLE` 먹 파문이 생깁니다(`DEFLECT`).
 
 ![](img/taiji_s1.webp)
 ![](img/taiji_s3.webp)
@@ -151,17 +152,17 @@
 #### 구천뇌격 · 뇌 · `SKY_STRIKE` / `LIGHTNING_BOLT` (0.05 / 0.2 / 0.5초)
 
 - `spawnEffect('SKY_BOLT')`가 재생됩니다.
-  - pixelfx `lightning/lightning-strike`를 `PAL.arcane` 보라로 칠해, 번개가 바닥에 닿는 순간부터 무너질 때까지 16fps로 구웠습니다(키 `skyStrike`).
-  - 그 아래 `B_SCORCH` 그을음과 불티가 남습니다.
-- ★3: 주변 적에게 보라 연쇄 번개(`CHAIN` look 0 + `zapHit`)가 갈라집니다.
+  - 먼저 pixelfx `thunderCloud`(`storm-cloud`, 먹구름 `STORM_INK`)가 대상 위에 몰려듭니다.
+  - 구름에서 pixelfx `skyStrike`(`lightning-strike`, 황금 `THUNDER_GOLD`)가 내리꽂히고, 그 아래 `B_SCORCH` 그을음과 불티가 남습니다.
+- ★3: 주변 적에게 황금 연쇄 번개(`CHAIN` look 0 + 황금 `zapHit`)가 갈라집니다.
 
 ![](img/sky_s1.webp)
 ![](img/sky_s3.webp)
 
-#### 백보신권·뇌전 · 뇌 · `CHAIN` / `THUNDER_ORB` (0.05 / 0.15 / 0.35초)
+#### 백보신권·뇌전 · 뇌 · `CHAIN` / `THUNDER_ORB` (0.06 / 0.13 / 0.25초)
 
 - 시전하면 `B_PUNCH`가 주먹 끝에서 충격파를 터뜨립니다.
-- 첫 적에게는 `B_FIST`(뇌전 권풍)가 날아갑니다.
+- 첫 적에게는 `FistFxPainter`로 구운 픽셀아트 주먹(손등·네 손가락·엄지·금빛 손목 감개)이 푸른 기운과 잔상 3개를 끌며 날아갑니다(`B_FIST`).
 - 이후 적들 사이를 푸른 번개가 연쇄로 건너뛰고(`CHAIN` look 1/2), 맞은 적 몸에는 `B_SHOCK` 전류가 흐릅니다.
 - ★3: 마지막 적에서 pixelfx `plasmaBlast`(explosions/plasma-explosion, electric) 폭발이 납니다.
 
@@ -172,31 +173,29 @@
 
 #### 혈천파쇄권 · 화 · `LOB_POOL` / `FIREBALL` (0.2 / 0.6 / 1.4초)
 
-- 시전하면 손바닥에서 불티와 먹독이 흩어집니다.
-- 투사체는 `PalmFxPainter` 픽셀아트 장풍으로, 포물선을 그리며 그림자와 잔상이 따라갑니다.
-- 착탄하면 `B_PALM_FLASH` 장인 충격파 + `B_POOL` 혈기 장판(8방향 장인)이 생기고, 장판은 0.4초마다 `POOL_TICK` 불티를 피웁니다.
-- ★3: 장풍 여러 발이 시차를 두고 떨어집니다.
+- 시전하면 손바닥에서 핏빛 기운이 흩어집니다.
+- 투사체는 `PalmFxPainter` 픽셀아트 핏빛 권기로, 포물선을 그리며 그림자와 잔상이 따라갑니다.
+- 착탄하면 `B_PALM_FLASH` 장인 충격파 + `B_POOL` 혈기 장판(8방향 장인)이 생기고, 장판은 0.4초마다 `POOL_TICK` 혈무를 피웁니다.
+- ★3: 핏빛 권기 여러 발이 시차를 두고 떨어집니다.
 
 ![](img/palm_s1.webp)
 ![](img/palm_s3.webp)
 
-#### 어검술·묵룡 · 무 · `ORBIT_SWORDS` / `INK_SWORD` (0.3 / 1.0 / 1.5초)
+#### 어검술·묵룡 · 무 · `ORBIT_SWORDS` / `INK_SWORD` (0.6 / 1.4 / 1.75초)
 
 - 시전하면 `B_ENSO`가 비검이 나타날 자리에 원상(圓相)을 한 붓으로 긋습니다.
-- 먹 비검이 주인공 뒤를 돌다가 가장 가까운 적에게 하나씩 발사됩니다.
+- 먹 비검이 주인공 둘레를 한 바퀴(5.2rad/s × 1.25초) 돈 뒤, 공전 접선 방향으로 빠져나가며 0.42초 동안 가장 가까운 적 쪽으로 휘어 가속합니다.
 - 적중하면 일반 스파크 대신 먹 비산(주홍 한 방울)이 납니다.
 
 ![](img/swords_s1.webp)
 ![](img/swords_s3.webp)
 
-#### 혈마강시진 · 화 · `CORPSE_SEAL` / `BLOOD_SEAL` (0.05 / 0.2 / 0.5초)
+#### 혈마강시진 · 화 · `CORPSE_SEAL` / `BLOOD_SEAL` (0.35 / 0.95 / 1.95초)
 
-- `triggerBlast`가 `BLOOD_SEAL` 버스트로 이어지며 세 가지가 함께 납니다.
-  - `B_SCORCH` 붉은 혈인 충격파
-  - 먹불꽃 비산
-  - pixelfx `bloodSigil`: `shadow/hex-sigil`을 혈천 주홍(`BLOOD_INK`)으로 칠한 것. 주홍 부적이 타오르다 부서집니다.
-- 시체 패시브 폭발도 같은 연출을 씁니다.
-- 반경: ★1 110 / ★2 128 / ★3 155px
+- 시전하면 주인공 앞 바닥에 pixelfx `bloodSigil` 혈인이 빛나고 혈무가 피어오르며, `JiangshiFxPainter`로 구운 픽셀 강시(관모·부적·핏빛 관복·앞으로 뻗은 팔)가 솟아오릅니다.
+- 강시는 가장 가까운 적에게 깡총 뛰어들고(포물선 높이, 착지 때 찌그러짐, 그림자), 착지마다 `STOMP` → `B_SCORCH` 피의 균열과 흙먼지·핏방울이 튑니다.
+- 마지막 착지 뒤 `triggerBlast` → `BLOOD_SEAL` 버스트(`B_SCORCH` 혈인 충격파 · 먹불꽃 · 혈인 부적)로 폭발합니다. 시체 패시브 폭발도 이 연출을 씁니다.
+- 뛰어들기: ★1 3회 / ★2 4회 / ★3 5회, 폭발 반경 ★1 110 / ★2 128 / ★3 155px
 
 ![](img/corpse_s1.webp)
 ![](img/corpse_s3.webp)
@@ -206,7 +205,7 @@
 #### 만천화우 · 화(독) · `DISTINCT_VOLLEY` / `POISON_NEEDLE` (0.15 / 0.45 / 0.9초)
 
 - 시전하면 손목을 튕겨 독침 섬광과 독방울을 하늘로 던집니다.
-- 독침은 포물선을 그리며 서로 다른 적에게 꽂힙니다.
+- 첫 독침만 대상에게 꽂히고, 나머지는 그 주변(★1 85px · ★3 110px)에 흩뿌려져 바닥에 떨어집니다. 떨어진 자리 가까이의 적에게 꽂히고, 없으면 독 얼룩만 남깁니다.
 - 착탄하면 `VENOM`이 재생됩니다: `B_VENOM` 독 얼룩, 녹색 비산, 독안개
 - ★3(마비): 독안개가 더 짙어지고 라임빛 전류가 튑니다.
 
@@ -216,47 +215,51 @@
 #### 현무빙갑 · 빙 · `REACTIVE_NOVA` / `FROST_NOVA` (0.1 / 0.3 / 0.6초)
 
 - `B_TORTOISE`: 거북 등껍질 얼음 돔이 닫혔다가 터지면서 서리 파동이 반경까지 퍼지고, 파면을 따라 얼음 가시가 솟습니다.
-- ★3: 범위 안 적의 발을 `B_ICE_ROOT` 얼음 가시가 가두고(`ROOT`), 3초 호신강 아우라가 생깁니다.
+- 동시에 pixelfx `iceShield`(`holy/divine-shield`, 얼음 `ICE_INK`) 방어막 거품이 주인공을 감쌉니다.
+- ★3: 범위 안 적의 발을 `B_ICE_ROOT` 얼음 가시가 가두고(`ROOT`), 호신강이 유지되는 3초 내내 `iceShield` 방어막이 떠 있습니다.
 
 ![](img/nova_s1.webp)
 ![](img/nova_s3.webp)
 
-#### 천잠빙화검 · 빙 · `FROST_ORBIT` / `FROST_LOTUS` (0.3 / 1.6 / 3.5초)
+#### 천잠빙화검 · 빙 · `SWING_BLOSSOM` / `FROST_LOTUS` (0.2 / 0.85 / 1.3초)
 
-- 시전하면 발밑에 비취 서리 원진이 펼쳐집니다.
-- 투사체는 `Graphics`로 직접 그린 6잎 비취 연꽃으로, 회전하며 눈송이를 흘립니다.
-- ★3: 연꽃이 사라질 때 `ORB_BLAST`(x2=2) → pixelfx `jadeSnowBurst`(`ice/snowflake-burst`, `JADE_INK`) 비취 눈꽃 폭발이 납니다.
+- 시전하면 발밑에 서리 원진이 퍼지고 3초 검세가 열립니다.
+- 검세 동안 주무기를 휘두를 때마다 얼음꽃 검기 3송이(★2 4 · ★3 5)가 몸 주위 사방으로 관통하며 날아갑니다. 매 타마다 조금씩 돌려서 고리가 엇갈립니다.
+- 투사체는 `Graphics`로 그린 6잎 얼음 결정꽃 + 진행 방향 앞쪽의 초승달 검기이며, 서리 가루를 흘립니다.
+- ★3: 0.35초 결빙, 마무리 일격의 얼음꽃은 끝에서 `ORB_BLAST`(x2=2) → pixelfx `jadeSnowBurst` 서리 폭발이 납니다.
 
 ![](img/lotus_s1.webp)
 ![](img/lotus_s3.webp)
 
 ### 황실 그림자 (자주)
 
-#### 무영쾌검·일섬 · 풍 · `MOVE_LINE` / `WIND_CRESCENT` (0.08 / 0.2 / 0.4초)
+#### 무영쾌검·일섬 · 풍 · `MOVE_LINE` / `WIND_CRESCENT` (0.12 / 0.25 / 0.45초)
 
 - 시전 섬광은 없고, 발도 반대쪽으로 먹이 튑니다.
 - 투사체는 발도 지점에서 흰 칼빛 끝까지 이어지는 붓선이며, 지나간 자리에 베인 선(`CUT_LINE`)이 남습니다.
+- 피격하면 검은 먹물이 사방으로 튀는 잉크 스플래시(굵은 먹방울 · 미세 비말 · 긴 먹 줄기)가 납니다.
 - ★2는 평행선 2줄, ★3은 사방 십자 4방향(정면만 2줄)입니다.
 
 ![](img/line_s1.webp)
 ![](img/line_s3.webp)
 
-#### 금의포박쇄 · 빙 · `CHAIN_PULL` / `IMPERIAL_CHAIN` (0.05 / 0.3 / 1.0초)
+#### 금의포박쇄 · 빙 · `CHAIN_WHIRL` / `IMPERIAL_CHAIN` (0.2 / 0.9 / 2.0초)
 
-- 시전하면 자줏빛 먹사슬 파편이 튑니다.
-- 대상까지 보라 연쇄 번개선(`CHAIN` look 0)이 이어집니다.
-- 속박: `SHACKLE` → pixelfx `shackleHands`(`shadow/grasping-hands`, `IMPERIAL_INK`). 웅덩이에서 그림자 손이 솟아 속박 시간 내내 움켜쥡니다.
-- 대상 수: ★1 1명 / ★2 2명 / ★3 3명, ★3 속박 1.8초
+- 3.2초 동안 거대한 강철 철쇄 2가닥(★3 3가닥)이 주인공 둘레를 믹서기 날처럼 회전합니다(`B_CHAIN_WHIRL`).
+  - 고리(막대·원형 번갈아)로 이은 차가운 강철색 사슬 끝에 가시 철추가 달려 있고, 손 높이에서 바닥으로 처지며 뒤로 휘어 있습니다.
+  - 주인공 뒤쪽 절반은 바닥 레이어(`chainBackG`)에 그려 깊이가 나뉩니다. 철추 뒤로 속도 잔상이 남습니다.
+- 철추가 앞쪽 바닥을 긁을 때, 적을 후려칠 때(`spawnHit` fx `IMPERIAL_CHAIN`), 적 탄을 쳐낼 때(`DEFLECT` x2=1) 노랑·주황 불꽃이 튑니다.
+- ★3 적열화: 사슬이 붉게 달아오르고 맥동하며 불티가 피어오릅니다.
 
 ![](img/chain_s1.webp)
 ![](img/chain_s3.webp)
 
-#### 어림파진창 · 뇌 · `RAPID_VOLLEY` / `CROSSBOW_BOLT` (0.1 / 0.35 / 0.7초)
+#### 어림파진창 · 뇌 · `RAPID_VOLLEY` / `CROSSBOW_BOLT` · `GOLD_DRAGON` (0.12 / 0.42 / 0.62초)
 
-- 시전하면 금빛·자줏빛 섬광이 납니다.
-- 화살은 `Graphics` 선 3겹으로 그립니다: 자주 꼬리, 금빛 심, 흰 촉
-- 0.065초 간격으로 연사합니다.
-- ★3: 마지막 화살이 첫 적중 지점에서 `THUNDER_ORB` 버스트(백보신권 시전 충격파)로 한 번 터집니다.
+- 시전하면 창끝에서 황금 섬광이 터집니다.
+- 창기 3발(1·2·3타)이 0.085초 간격으로 조금씩 엇갈려 꿰뚫습니다. 기류 꼬리 3겹 + 먹 테두리를 두른 잎사귀 창날로 그립니다.
+- 적중하면 진행 방향으로 황금 불꽃이 튑니다.
+- ★3: 연발 끝에 황금 용(`GOLD_DRAGON`)이 포효하며 나갑니다. 비행 거리만큼만 몸이 뻗어 나오는 물결치는 몸통(비늘·붉은 등지느러미·발톱 두 쌍)과 뿔·갈기·벌린 턱·수염이 달린 머리를 `Graphics`로 그립니다.
 
 ![](img/crossbow_s1.webp)
 ![](img/crossbow_s3.webp)
@@ -302,10 +305,10 @@
 | 뇌광일섬 雷光一閃 | 무영쾌검 + 백보신권 | 일섬 관통 시 푸른 연쇄 번개(`CHAIN` look 2) 3갈래 |
 | 빙화호신강 冰火護身罡 | 현무빙갑 + 혈천파쇄권 | 거북 돔과 동시에 발밑 `POOL` 장판 |
 | 풍독선풍 風毒旋風 | 만천화우 + 태극혜검진 | 360° 관통 독풍침 6발(`POISON_NEEDLE`, 풍 속성) |
-| 뇌쇄참수진 雷鎖斬首陣 | 금의포박쇄 + 어림파진창 | 속박된 적에게 연노 적중 시 반경 110px `THUNDER_ORB` 버스트 |
+| 뇌쇄참수진 雷鎖斬首陣 | 금의포박쇄 + 어림파진창 | 철쇄에 포박된 적에게 창기·황금 용 적중 시 반경 110px 황금 `THUNDER_ORB` 버스트 |
 | 혈화연옥 血火煉獄 | 혈마강시진 + 혈천파쇄권 | 장판 위 처치 시 `BLOOD_SEAL`(혈인 부적 포함) 반경 ×1.6 |
-| 자전철쇄검 紫電鐵鎖劍 | 금의포박쇄 + 어검술 | 속박할 때마다 `INK_SWORD` 비검 2자루 |
-| 빙화폭풍진 氷花暴風陣 | 천잠빙화검 + 무영쾌검 | 일섬 시전 시 대각 4방향으로 `FROST_LOTUS` 연꽃 4송이 |
+| 자전철쇄검 紫電鐵鎖劍 | 금의포박쇄 + 어검술 | 철쇄가 적을 후려칠 때마다(0.9초 간격) `INK_SWORD` 비검 2자루 |
+| 빙화폭풍진 氷花暴風陣 | 천잠빙화검 + 무영쾌검 | 일섬 시전 시 대각 4방향으로 `FROST_LOTUS` 얼음꽃 검기 4송이 |
 
 ---
 
@@ -320,7 +323,7 @@
 | 무속성 | pixelfx `hitSpark` (치명타는 `critHit`) |
 | 화 (내상) | 붉은·금빛 불티 |
 | 빙 | 서리 파편(`TEX_SHARD`, 진한 얼음 먹 `ICE_INK_DEEP` · `ICE_BLUE`) |
-| 뇌 | pixelfx `zapHit` 보라 전격. 백보신권은 푸른 `B_SHOCK` |
+| 뇌 | pixelfx `zapHit` 황금 전격. 백보신권은 푸른 `B_SHOCK` |
 | 풍 | 짧은 먹 십자 베기 |
 
 ![](img/hits.webp)
@@ -364,7 +367,7 @@ node docs/fx-gallery/capture.cjs /tmp/fx-frames            # 전체 44장면 (�
 python3 docs/fx-gallery/stitch.py /tmp/fx-frames docs/fx-gallery/img
 ```
 
-- 장면 정의는 `capture.cjs`의 `scenes`에 있습니다. 기본 캡처 영역은 주인공 주변 440×340이고, 사거리가 긴 장면은 `WIDE`에 따로 넓은 영역을 둡니다(현재 `armorbreak_spear`). `stitch.py`는 캡처 비율을 그대로 유지합니다.
+- 장면 정의는 `capture.cjs`의 `scenes`에 있습니다. 기본 캡처 영역은 주인공 주변 440×340이고, 사거리가 긴 장면과 하늘에서 내려오는 장면은 `WIDE`에 따로 넓은 영역을 둡니다(현재 `armorbreak_spear`, `sky_s1`, `sky_s3`). `stitch.py`는 캡처 비율을 그대로 유지합니다.
 - 각 장면은 `src/fxPreview.ts`의 `window.__fx.*` 함수를 호출합니다: `primary` `parry` `armorBreak` `overdrive` `chain` `crossbow` `lotus` `corpse` `synergy` `hits` `status` 및 기존 무공 함수
 - 브라우저 콘솔에서 `__fx.parry('spear'); __fx.step(0.1)`처럼 직접 재생해 볼 수도 있습니다.
 - 필요 환경: Playwright(chromium), Python Pillow(webp 지원)
