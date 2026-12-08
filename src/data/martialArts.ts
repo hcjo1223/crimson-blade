@@ -75,7 +75,7 @@ export type MartialFxKind =
   | 'IMPERIAL_CHAIN' // 금의포박쇄: 몸 주위 360° 회전 강철 철쇄
   | 'CROSSBOW_BOLT' // 어림파진창: 고속 관통 황금 창기
   | 'GOLD_DRAGON' // 어림파진창 ★3: 전방을 꿰뚫는 거대한 황금 용
-  | 'BLOOD_SEAL' // 혈마강시진: 혈인 시체 폭발
+  | 'BLOOD_SEAL' // 혈마강시진: 뛰어드는 핏빛 강시 · 혈인 폭발
   | 'FROST_LOTUS'; // 천잠빙화검: 사방으로 날아가는 얼음꽃 검기
 
 /**
@@ -319,6 +319,14 @@ export interface SkillEvolution {
   /** Seconds the swords circle before they launch. */
   orbitTime?: number;
 
+  // ── CORPSE_SEAL (혈마강시진) ──
+  /** Hops the summoned jiangshi makes before it bursts (★1, ★3; ★2 adds one); each landing stomps. */
+  hops?: number;
+  hops3?: number;
+  /** Stomp radius (px, grows with ★ range) and its damage as a fraction of the skill's. */
+  stompRadius?: number;
+  stompDamage?: number;
+
   // ── RAPID_VOLLEY (어림파진창) ──
   /** ★3: the golden dragon after the volley — damage multiplier, speed (px/s) and hit radius. */
   dragonDamage3?: number;
@@ -351,6 +359,7 @@ export interface SkillEvolution {
  * - SKY_STRIKE: instant bolt from the sky, preferring enemies with 내상/결빙 (synergy detonator)
  * - CHAIN: lightning hopping from enemy to enemy
  * - ORBIT_SWORDS: swords circle the hero, then launch at the nearest enemies
+ * - CORPSE_SEAL: summons a blood jiangshi that hops at enemies, stomping on each landing, then bursts
  * - CHAIN_WHIRL: steel chains whirl round the hero for a while, batting enemies away and swatting shots
  * - SWING_BLOSSOM: a stance — while it lasts every primary swing throws ice-flower sword qi all around the hero
  */
@@ -817,9 +826,9 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     faction: 'BLOOD_SECT',
     element: 'BURN',
     behavior: 'CORPSE_SEAL',
-    description: '적 무리에 붉은 혈인을 새겨 폭발시키며, 적 처치 시에도 20%(★2 25%) 확률로 시체가 화염 폭발합니다.',
-    evolutionDesc: '★3 초식 진화: 폭발 반경 +40% 및 시체 폭발 발동 확률이 40%로 상승합니다.',
-    cooldown: 4.4,
+    description: '핏빛 강시를 소환합니다. 강시는 적에게 3번 뛰어들며 착지할 때마다 주변을 밀쳐내고 타격한 뒤 혈인 폭발을 일으킵니다. 적 처치 시에도 20%(★2 25%) 확률로 시체가 화염 폭발합니다.',
+    evolutionDesc: '★3 초식 진화: 강시가 5번 뛰어들고 폭발 반경 +40%, 시체 폭발 발동 확률이 40%로 상승합니다.',
+    cooldown: 5.2,
     damage: 48,
     range: 340,
     projectileSpeed: 0,
@@ -828,7 +837,7 @@ export const AUXILIARY_SKILLS: AuxiliarySkillDef[] = [
     accentColor: 0xff6b35,
     fx: 'BLOOD_SEAL',
     cost: 35,
-    evo: { blastRadius3: 155 },
+    evo: { hops: 3, hops3: 5, stompRadius: 58, stompDamage: 0.4, blastRadius3: 155 },
   },
   {
     id: 'outland_frost_lotus',

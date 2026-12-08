@@ -195,6 +195,8 @@ export type EffectVisualKind =
   | 'POOL_TICK'
   /** 매화검법: plum petals bursting (radius); x2 = 1 for the ★3 blossoming tree */
   | 'PLUM'
+  /** 혈마강시진: the jiangshi lands (radius = stomp reach, x2 = star) */
+  | 'STOMP'
   /** an enemy shot destroyed: x2 = 0 태극혜검진 ★3 qi wall, 1 금의포박쇄 chain */
   | 'DEFLECT';
 
@@ -236,6 +238,17 @@ const SWORD_ACCEL = 7;
 const BLOSSOM_GAP = 0.12;
 /** 어림파진창 ★3: emitCast radius that marks the golden dragon's roar (MartialArtFX CROSSBOW_BOLT cast). */
 export const DRAGON_CAST = -1;
+/**
+ * 혈마강시진 jiangshi: summon distance in front of the hero, rise time, hop time / reach, pause after a landing,
+ * how far it looks for an enemy, and the stomp's shove (knockback speed px/s, about 45 px).
+ */
+const JS_SUMMON_D = 38;
+const JS_RISE = 0.42;
+const JS_HOP_T = 0.34;
+const JS_HOP_DIST = 92;
+const JS_PAUSE = 0.12;
+const JS_SEEK = 320;
+const JS_SHOVE = 670;
 /** 금의포박쇄: knockback speed (px/s, decays at knockbackDecay) of a chain blow — about a 60 px bat outward. */
 const WHIRL_KNOCK = 790;
 const ORBIT_SQUASH = 0.55;
@@ -797,6 +810,10 @@ export class WeaponSystem {
           continue;
         }
 
+        if (p.fx === 'BLOOD_SEAL') {
+          this.stepJiangshi(p, dt);
+          continue;
+        }
         if (p.homeIdx >= 0) {
           this.stepThrownNeedle(p, dt);
           continue;
@@ -1098,14 +1115,103 @@ export class WeaponSystem {
     this.emitCast(def, star, a, DRAGON_CAST);
   }
 
-  /** 혈마강시진: crimson blood-seal detonation under enemy cluster (plus passive corpse blasts). */
+  /**
+   * 혈마강시진: a blood jiangshi rises from a blood seal in front of the hero, toward the nearest enemy, then
+   * hops at enemies (stepJiangshi); it rides a projectile slot (fx BLOOD_SEAL, no contact damage).
+   */
   private castCorpseSeal(def: AuxiliarySkillDef, star: 1 | 2 | 3, damage: number, range: number): void {
     const found = this.pickNearest(this.player.x, this.player.y, range, 1, false, 0);
     if (found === 0) return;
-    const target = this.enemyAI.pool[this.pickIdx[0]];
-    if (!target.active) return;
-    const blastR = star === 3 ? (def.evo?.blastRadius3 ?? 155) : star === 2 ? 128 : 110;
-    this.triggerBlast(target.x, target.y, blastR, damage, 'BURN', def.color, def.accentColor);
+    const evo = def.evo;
+    const a = this.angleTo(this.pickIdx[0]);
+    const p = this.fireProjectile(def, star, a, damage, range, 16, 1);
+    if (!p) return;
+    p.x = this.player.x + Math.cos(a) * JS_SUMMON_D;
+    p.y = this.player.y + Math.sin(a) * JS_SUMMON_D * 0.6;
+    p.vx = Math.cos(a);
+    p.vy = Math.sin(a);
+    p.noContact = true;
+    p.pierce = star === 3 ? (evo?.hops3 ?? 5) : (evo?.hops ?? 3) + (star === 2 ? 1 : 0);
+    p.arcU = -JS_RISE / JS_HOP_T;
+    p.life = 8;
+    p.blastRadius = star === 3 ? (evo?.blastRadius3 ?? 155) : star === 2 ? 128 : 110;
+    p.blastDamage = 1;
+    p.chainRange = (evo?.stompRadius ?? 58) * (star === 3 ? 1.24 : star === 2 ? 1.1 : 1);
+    p.chainDamage = evo?.stompDamage ?? 0.4;
+    this.emitCast(def, star, a, p.blastRadius);
+  }
+
+  /**
+   * One frame of the jiangshi: arcU < 0 is the pause before a hop (the rise, then between hops); at 0 it picks
+   * the enemy nearest to it and hops up to JS_HOP_DIST toward it over JS_HOP_T (arcU 0 → 1, the height for the
+   * renderer); each landing stomps — enemies in chainRange are hit for chainDamage and shoved outward — and
+   * after the last hop it bursts in a blood-seal blast (blastRadius).
+   */
+  private stepJiangshi(p: ProjectileInstance, dt: number): void {
+    p.age += dt;
+    if (p.arcU < 0) {
+      p.arcU += dt / JS_HOP_T;
+      if (p.arcU < 0) return;
+      // take off toward the nearest enemy
+      p.arcU = 0;
+      let tx = p.x + p.vx * 30;
+      let ty = p.y + p.vy * 30;
+      let best = JS_SEEK * JS_SEEK;
+      const pool = this.enemyAI.pool;
+      for (let i = 0; i < this.enemyAI.maxEnemies; i++) {
+        const e = pool[i];
+        if (!e.active) continue;
+        const dx = e.x - p.x;
+        const dy = e.y - p.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < best) {
+          best = d2;
+          tx = e.x;
+          ty = e.y;
+        }
+      }
+      let dx = tx - p.x;
+      let dy = ty - p.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const hop = Math.min(JS_HOP_DIST, d);
+      dx = (dx / d) * hop;
+      dy = (dy / d) * hop;
+      p.vx = dx / JS_HOP_T;
+      p.vy = dy / JS_HOP_T;
+      if (hop < 1) {
+        p.vx = Math.cos(Math.atan2(dy, dx)) * 0.001;
+        p.vy = 0;
+      }
+    }
+    p.arcU += dt / JS_HOP_T;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    if (p.arcU < 1) return;
+    // land: stomp
+    p.arcU = -JS_PAUSE / JS_HOP_T;
+    const sr = p.chainRange;
+    const sdmg = Math.max(1, Math.round(p.damage * p.chainDamage));
+    this.emitEffect('STOMP', p.x, p.y, p.star, 0, sr);
+    const buf = this.acquireScratchB();
+    if (buf) {
+      const n = this.query(p.x, p.y, sr + 30, buf);
+      for (let i = 0; i < n; i++) {
+        const e = this.enemyAI.pool[buf[i]];
+        if (!e.active) continue;
+        if (!Collision.checkCircleCircle(p.x, p.y, sr, e.x, e.y, e.def.radius)) continue;
+        this.damageEnemy(e, sdmg, 'BURN', Math.atan2(e.y - p.y, e.x - p.x), false, false, JS_SHOVE, 0.15);
+      }
+      this.scratchBDepth--;
+    }
+    // keep facing the way it last hopped (for the renderer) while it pauses
+    const sp = Math.hypot(p.vx, p.vy) || 1;
+    p.vx = (p.vx / sp) * 0.001;
+    p.vy = (p.vy / sp) * 0.001;
+    p.pierce--;
+    if (p.pierce <= 0) {
+      p.active = false;
+      this.triggerBlast(p.x, p.y, p.blastRadius, p.damage, 'BURN', p.color, p.accentColor);
+    }
   }
 
   /** 천잠빙화검: opens the stance (blossomT) and throws the first ring of ice flowers at once. */

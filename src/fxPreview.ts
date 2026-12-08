@@ -51,7 +51,7 @@ const skill = (id: string): AuxiliarySkillDef => AUXILIARY_SKILLS.find((d) => d.
 const starRange = (star: number) => (star === 3 ? 1.38 : star === 2 ? 1.15 : 1);
 
 // minimal projectile sim: straight flight, pierce everything, a hit visual per foe passed
-type Proj = ProjectileRenderView & { life: number; hit: Set<number>; element: ElementType; home?: number; homeX?: number; homeY?: number; freeze?: boolean; orbitA?: number; orbitR?: number; steerIdx?: number; steerT?: number; speed?: number; pierce?: number; pool?: number; blast?: number };
+type Proj = ProjectileRenderView & { life: number; hit: Set<number>; element: ElementType; home?: number; homeX?: number; homeY?: number; freeze?: boolean; orbitA?: number; orbitR?: number; steerIdx?: number; steerT?: number; speed?: number; pierce?: number; pool?: number; stomp?: number; blast?: number };
 const pools: { x: number; y: number; r: number; life: number; tick: number }[] = [];
 const projs: Proj[] = [];
 const none: never[] = [];
@@ -86,6 +86,39 @@ const simStep = (dt: number) => {
         fx.spawnEffect('ORB_BLAST', p.x, p.y, 1, 0, p.pool * 0.85);
         fx.spawnEffect('POOL', p.x, p.y, 2.2, Math.atan2(p.vy, p.vx), p.pool);
         pools.push({ x: p.x, y: p.y, r: p.pool, life: 2.2, tick: 0.4 });
+      }
+      continue;
+    }
+    if (p.fx === 'BLOOD_SEAL') {
+      // 혈마강시진 jiangshi (mirrors WeaponSystem.stepJiangshi): rise, then hop at the nearest foe and stomp
+      p.age += dt;
+      if (p.arcU < 0) {
+        p.arcU += dt / 0.34;
+        if (p.arcU < 0) continue;
+        p.arcU = 0;
+        let best = Infinity, tx = p.x + p.vx * 30, ty = p.y + p.vy * 30;
+        // the dummies here do not get shoved away as in the game, so skip the ones already stomped
+        foes.forEach((f, i) => { const d = Math.hypot(f.x - p.x, f.y - p.y); if (!p.hit.has(i) && d < best) { best = d; tx = f.x; ty = f.y; } });
+        const d = Math.hypot(tx - p.x, ty - p.y) || 1;
+        const hop = Math.min(92, d);
+        p.vx = ((tx - p.x) / d) * hop / 0.34;
+        p.vy = ((ty - p.y) / d) * hop / 0.34;
+      }
+      p.arcU += dt / 0.34;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.arcU >= 1) {
+        p.arcU = -0.12 / 0.34;
+        fx.spawnEffect('STOMP', p.x, p.y, p.star, 0, p.stomp!);
+        foes.forEach((f, i) => { if (Math.hypot(f.x - p.x, f.y - p.y) <= p.stomp! + 16) { p.hit.add(i); fx.spawnHit(f.x, f.y, Math.atan2(f.y - p.y, f.x - p.x), 'BURN', false); } });
+        const sp = Math.hypot(p.vx, p.vy) || 1;
+        p.vx = (p.vx / sp) * 0.001;
+        p.vy = (p.vy / sp) * 0.001;
+        if (--p.pierce! <= 0) {
+          p.active = false;
+          fx.spawnCast('BLOOD_SEAL', p.x, p.y, 0, p.blast!, 2, p.color, p.accentColor, 0.45);
+          for (const f of foes) if (Math.hypot(f.x - p.x, f.y - p.y) <= p.blast! + 16) fx.spawnHit(f.x, f.y, Math.atan2(f.y - p.y, f.x - p.x), 'BURN', false);
+        }
       }
       continue;
     }
@@ -485,9 +518,18 @@ const simStep = (dt: number) => {
   /** 혈마강시진 (CORPSE_SEAL): blood-seal blast on the nearest foe (★1 110 / ★2 128 / ★3 155 px) */
   corpse(star: 1 | 2 | 3) {
     const def = skill('blood_corpse_nova');
-    const r = star === 3 ? def.evo!.blastRadius3! : star === 2 ? 128 : 110;
-    fx.spawnCast('BLOOD_SEAL', foes[0].x, foes[0].y, 0, r, 2, def.color, def.accentColor, 0.45);
-    for (const f of foes) if (Math.hypot(f.x - foes[0].x, f.y - foes[0].y) <= r) fx.spawnHit(f.x, f.y, Math.atan2(f.y - foes[0].y, f.x - foes[0].x), 'BURN', false);
+    const evo = def.evo!;
+    const a = Math.atan2(foes[0].y - heroY, foes[0].x - heroX);
+    const blast = star === 3 ? evo.blastRadius3! : star === 2 ? 128 : 110;
+    fx.spawnCast('BLOOD_SEAL', heroX, heroY, a, blast, star, def.color, def.accentColor, 0);
+    projs.push({
+      active: true, x: heroX + Math.cos(a) * 38, y: heroY + Math.sin(a) * 38 * 0.6, vx: Math.cos(a), vy: Math.sin(a),
+      radius: 16, color: def.color, accentColor: def.accentColor, fx: def.fx, star, age: 0,
+      seed: Math.random(), life: 99, hit: new Set<number>(), element: def.element,
+      arcD0: 0, arcU: -0.42 / 0.34, orbitT: 0, blast,
+      pierce: star === 3 ? evo.hops3! : evo.hops! + (star === 2 ? 1 : 0),
+      stomp: evo.stompRadius! * (star === 3 ? 1.24 : star === 2 ? 1.1 : 1),
+    });
   },
   /** 오행 상생 폭발 (App.handleSynergyTriggered) at the middle foe */
   synergy(id: SynergyId) {

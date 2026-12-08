@@ -6,6 +6,7 @@ import type { EnemyArchetypeId } from '@/data/enemies';
 import { EnemyAnimator } from './EnemyAnimator';
 import { PixelFxBank, PixelFxKey } from './PixelFxBank';
 import { getFistFxAtlas } from './FistFxPainter';
+import { getJiangshiTexture, JIANGSHI_H } from './JiangshiFxPainter';
 import {
   getPalmFxAtlas,
   quantizePalmAngleIdx,
@@ -137,6 +138,10 @@ const DRAGON_SEGS = 20;
 const DRAGON_STEP = 11;
 const DRAGON_AMP = 14;
 const DRAGON_FREQ = 0.5;
+/** 혈마강시진 강시: sprite scale, hop height (px) and rise time (matches WeaponSystem JS_RISE) */
+const JIANGSHI_SCALE = 2.2;
+const JIANGSHI_HOP_H = 34;
+const JIANGSHI_RISE = 0.42;
 const B_CHAIN_WHIRL = 17; // 금의포박쇄: 몸 주위를 믹서기 날처럼 고속 회전하는 거대 강철 철쇄 (★3 적열화)
 /** 금의포박쇄 rig: spin (rad/s), floor squash, links per strand, backward sweep of a strand (rad), hand height */
 const WHIRL_SPIN = 13;
@@ -420,7 +425,7 @@ export class MartialArtFX {
       IMPERIAL_CHAIN: orb,
       CROSSBOW_BOLT: orb,
       GOLD_DRAGON: orb,
-      BLOOD_SEAL: Texture.from(TextureFactory.getFireballCanvas()),
+      BLOOD_SEAL: getJiangshiTexture(),
       FROST_LOTUS: Texture.from(TextureFactory.getIceNeedleCanvas()),
     };
 
@@ -690,6 +695,18 @@ export class MartialArtFX {
       }
 
       case 'BLOOD_SEAL': {
+        if (duration === 0) {
+          // 혈마강시진 소환: the jiangshi's spot — a blood seal glows on the floor and blood mist boils up from it
+          const sx = x + Math.cos(angle) * 38;
+          const sy = y + Math.sin(angle) * 38 * 0.6;
+          const sigil = this.pixel.get('bloodSigil');
+          this.pixel.play('bloodSigil', sx, sy, 80 / sigil.width, 0.7, 0, false, false, 0, 0, true, 0.55);
+          for (let i = 0; i < (big ? 12 : 8); i++) {
+            const a = (i * TAU) / (big ? 12 : 8);
+            this.emit(i % 3 === 0 ? TEX_INK : TEX_GLOW, sx + Math.cos(a) * 18, sy + Math.sin(a) * 7, Math.cos(a) * 30, -60 - Math.random() * 60, 0.5 + Math.random() * 0.2, 0.4, 0.9, i % 3 === 0 ? INK : i % 2 ? 0x8a1410 : 0xd42a20, 0.6, 0.94, 0, 0);
+          }
+          break;
+        }
         // 혈마강시진: 붉은 혈인 폭발 충격파 + 먹불꽃 비산, 그 위로 주홍 혈인(血印) 부적이 타오르다 부서진다
         this.spawnBurst(B_SCORCH, x, y, 0, Math.max(40, radius * 0.72), star, 0xa81b12, 0xff6b35, 0.48, false);
         const sigil = this.pixel.get('bloodSigil');
@@ -944,6 +961,17 @@ export class MartialArtFX {
           this.emitPetal(TEX_BLOSSOM, x + Math.cos(a) * d, y + Math.sin(a) * d * 0.6, Math.cos(a) * 60, Math.sin(a) * 40 - 50, 1.2 + Math.random() * 0.5, big ? 1.25 : 1.05, i % 2 ? 0xffc4d0 : 0xfff0f3);
         }
         if (big) this.pixel.play('critHit', x, y, 1.3, 0.45);
+        return;
+      }
+      case 'STOMP': {
+        // 혈마강시진 착지: a ring of blood shock and dust thrown out over the floor, a few drops of blood
+        this.spawnBurst(B_SCORCH, x, y, 0, radius * 0.8, x2, 0x8a1410, 0xff5a3c, 0.3, false);
+        for (let i = 0; i < 10; i++) {
+          const a = (i * TAU) / 10 + Math.random() * 0.3;
+          const sp = 140 + Math.random() * 120;
+          const dust = i % 2 === 0;
+          this.emit(dust ? TEX_GLOW : TEX_INK, x + Math.cos(a) * 10, y + Math.sin(a) * 4, Math.cos(a) * sp, Math.sin(a) * sp * 0.45 - (dust ? 10 : 70), dust ? 0.4 : 0.35, dust ? 0.5 : 0.18, dust ? 1.1 : 0.06, dust ? 0x8a7b66 : 0xa81b12, dust ? 0.45 : 0.9, 0.9, dust ? 0 : 380, 0);
+        }
         return;
       }
       case 'DEFLECT':
@@ -1477,6 +1505,10 @@ export class MartialArtFX {
           this.drawGoldDragon(g, p, dx, dy);
           break;
         }
+        case 'BLOOD_SEAL': {
+          this.drawJiangshi(g, sp, p);
+          break;
+        }
         case 'FROST_LOTUS': {
           // 천잠빙화검: 빙글 도는 6잎 얼음꽃 + 진행 방향 앞쪽의 차가운 초승달 검기
           sp.visible = false;
@@ -1865,6 +1897,53 @@ export class MartialArtFX {
     else if (b.kind === B_POOL) this.drawPalmPool(b, t);
     else if (b.kind === B_PALM_FLASH) this.drawPalmFlash(b, t);
     else if (b.kind === B_CHAIN_WHIRL) this.drawChainWhirl(g, b);
+  }
+
+  /**
+   * 혈마강시진 — the blood jiangshi (pixel sprite, feet anchored): it rises out of the blood seal (arcU < 0 while
+   * age < the rise), then hops — arcU 0 → 1 is a hop, its height a parabola — squashing on each landing and
+   * stretching in the air, faced along its hop, over a shadow that shrinks as it rises and a blood haze.
+   */
+  private drawJiangshi(g: Graphics, sp: Sprite, p: ProjectileRenderView): void {
+    const big = p.star === 3;
+    const sc = JIANGSHI_SCALE * (big ? 1.15 : 1);
+    sp.anchor.set(0.5, 1);
+    sp.rotation = 0;
+    const rising = p.age < JIANGSHI_RISE;
+    const u = p.arcU;
+    let lift = 0;
+    let sx = 1;
+    let sy = 1;
+    if (rising) {
+      // climbs out of the floor: grows from a squat with a shudder
+      const r = clamp01(p.age / JIANGSHI_RISE);
+      sy = 0.25 + 0.75 * r;
+      sx = 1.2 - 0.2 * r;
+      sp.alpha = clamp01(r * 2.5);
+      sp.position.set(p.x + Math.sin(p.age * 60) * (1 - r) * 1.5, p.y);
+    } else if (u >= 0) {
+      lift = Math.sin(Math.PI * u) * JIANGSHI_HOP_H;
+      sy = 1.06 - 0.06 * Math.abs(1 - 2 * u);
+      sx = 0.96;
+      sp.position.set(p.x, p.y - lift);
+    } else {
+      // landed: squash and spring back over the pause
+      const k = clamp01(-u / 0.35);
+      sy = 1 - 0.18 * k;
+      sx = 1 + 0.14 * k;
+      sp.position.set(p.x, p.y);
+    }
+    const face = p.vx < 0 ? -1 : 1;
+    sp.scale.set(sc * sx * face, sc * sy);
+    // shadow and blood haze on the floor
+    const sh = 1 - lift / (JIANGSHI_HOP_H * 1.6);
+    const gg = this.groundGfx;
+    gg.ellipse(p.x, p.y, 15 * sc * 0.5 * sh, 5 * sc * 0.5 * sh).fill({ color: INK, alpha: 0.35 * sh });
+    g.ellipse(p.x, p.y - 2, 22 * sh, 8 * sh).fill({ color: 0xa81b12, alpha: 0.16 + 0.06 * Math.sin(p.age * 9) });
+    if (Math.random() < 0.35) {
+      const hy = p.y - lift - JIANGSHI_H * sc * 0.5;
+      this.emit(TEX_GLOW, p.x + (Math.random() - 0.5) * 18, hy + (Math.random() - 0.5) * 24, (Math.random() - 0.5) * 20, -20 - Math.random() * 25, 0.45, 0.35, 0.8, Math.random() < 0.6 ? 0x8a1410 : 0xff5a3c, 0.4, 0.96, 0, 0);
+    }
   }
 
   /**
