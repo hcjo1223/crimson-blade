@@ -2016,10 +2016,10 @@ export class MartialArtFX {
     const gy = p.vy / speed;
     const H = Math.min(NEEDLE_ARC_MAX, NEEDLE_ARC_BASE + d0 * NEEDLE_ARC_PER_PX);
     const u = clamp01(p.arcU);
-    const lift = (w: number): number => H * 4 * w * (1 - w) + NEEDLE_HAND_Y * (1 - w);
-    const h = lift(u);
+    // lift(w) = parabola of height H + the hand height fading out (inlined: no per-frame closure)
+    const h = H * 4 * u * (1 - u) + NEEDLE_HAND_Y * (1 - u);
     const ub = clamp01(p.arcU - 12 / d0);
-    const hb = lift(ub);
+    const hb = H * 4 * ub * (1 - ub) + NEEDLE_HAND_Y * (1 - ub);
     // heading: from 12 px back along the ground line (and its lift) to the head
     const ax = gx * (u - ub) * d0;
     const ay = gy * (u - ub) * d0 - (h - hb);
