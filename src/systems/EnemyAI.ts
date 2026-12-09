@@ -1,5 +1,6 @@
 import { ENEMY_DEFS, EnemyArchetypeId, EnemyDef } from '@/data/enemies';
 import { COMBAT_RULES, HIT_FEEL_RULES, PARRY_TIMING_RULES } from '@/data/martialArts';
+import { ELITE_AFFIXES, ELITE_BITS, ELITE_RULES } from '@/data/eliteAffixes';
 import { Collision } from '@/core/Collision';
 import { SpatialHashGrid } from '@/core/SpatialHashGrid';
 import { PlayerController } from './PlayerController';
@@ -47,6 +48,10 @@ export interface EnemyInstance {
   phase2Triggered: boolean;
   /** 화풍연환 lock (s): while > 0 this enemy neither detonates nor takes another 화풍연환 blast. */
   synergyLockTimer: number;
+  /** 정예 사도 접두사: one bit per affix (ELITE_BITS), 0 for a regular enemy. */
+  affixMask: number;
+  /** 혈흔: time until the next blood pool. */
+  affixTimer: number;
 }
 
 export interface EnemyProjectile {
@@ -111,6 +116,10 @@ export class EnemyAI {
    * reused by a reinforcement in the frame the boss dies — the HUD and the death clip still read it.
    */
   public reservedSlot = -1;
+  /** 한기 (FROST_AURA): hero move-speed multiplier this frame (1 outside every aura). */
+  public playerSlowMult = 1.0;
+  /** The chapter's HP multiplier (WaveSpawner sets it), for 분열 children. */
+  public waveHpMult = 1.0;
 
   constructor(maxEnemies = 256) {
     this.maxEnemies = maxEnemies;
@@ -147,6 +156,8 @@ export class EnemyAI {
         bonusCoins: 0,
         phase2Triggered: false,
         synergyLockTimer: 0,
+        affixMask: 0,
+        affixTimer: 0,
       });
     }
 
@@ -191,6 +202,75 @@ export class EnemyAI {
     }
     this.bossLaserActive = false;
     this.activeCount = 0;
+    this.playerSlowMult = 1.0;
+  }
+
+  /** Living elites (bounded by ELITE_RULES.maxAlive when rolling new ones). */
+  public countElites(): number {
+    let n = 0;
+    for (let i = 0; i < this.maxEnemies; i++) {
+      const e = this.pool[i];
+      if (e.active && e.affixMask !== 0) n++;
+    }
+    return n;
+  }
+
+  /** Turns a freshly spawned regular enemy into an elite carrying `mask` (HP, coins; the rest acts per frame). */
+  public makeElite(e: EnemyInstance, mask: number): void {
+    let hpMult: number = ELITE_RULES.eliteHpMult;
+    let coins: number = ELITE_RULES.eliteCoinBonus;
+    for (let k = 0; k < ELITE_AFFIXES.length; k++) {
+      const a = ELITE_AFFIXES[k];
+      if ((mask & a.bit) === 0) continue;
+      hpMult *= a.hpMult;
+      coins += a.coinBonus;
+    }
+    e.affixMask = mask;
+    e.affixTimer = ELITE_RULES.bloodTrailInterval;
+    e.maxHp = Math.round(e.maxHp * hpMult);
+    e.hp = e.maxHp;
+    e.bonusCoins += coins;
+  }
+
+  /**
+   * An elite fell (called from the host's kill handler, whatever killed it): 원한 scatters a parryable ring of
+   * shots, 분열 splits into two thugs.
+   */
+  public triggerEliteDeath(mask: number, x: number, y: number): void {
+    if (mask & ELITE_BITS.DEATH_RING) {
+      const n = ELITE_RULES.deathRingCount;
+      const a0 = Math.random() * Math.PI * 2;
+      for (let k = 0; k < n; k++) {
+        const a = a0 + (k / n) * Math.PI * 2;
+        this.spawnEnemyProjectile(
+          x,
+          y,
+          Math.cos(a) * ELITE_RULES.deathRingSpeed,
+          Math.sin(a) * ELITE_RULES.deathRingSpeed,
+          ELITE_RULES.deathRingRadius,
+          ELITE_RULES.deathRingDamage,
+          ELITE_RULES.deathRingColor,
+          ELITE_RULES.deathRingLife
+        );
+      }
+    }
+    if (mask & ELITE_BITS.SPLITTER) {
+      const n = ELITE_RULES.splitterCount;
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2 + 0.4;
+        const child = this.spawn(
+          ELITE_RULES.splitterId,
+          x + Math.cos(a) * 18,
+          y + Math.sin(a) * 18,
+          this.waveHpMult * ELITE_RULES.splitterHpRatio
+        );
+        if (child) {
+          child.knockVx = Math.cos(a) * 220;
+          child.knockVy = Math.sin(a) * 220;
+          child.stunTimer = 0.35;
+        }
+      }
+    }
   }
 
   public spawn(
@@ -235,6 +315,8 @@ export class EnemyAI {
       e.bonusCoins = bonusCoins;
       e.phase2Triggered = false;
       e.synergyLockTimer = 0;
+      e.affixMask = 0;
+      e.affixTimer = 0;
       this.activeCount++;
       return e;
     }
@@ -388,6 +470,7 @@ export class EnemyAI {
     this.activeCount = 0;
     this.bossLaserActive = false;
     this.parryHintActive = false;
+    this.playerSlowMult = 1.0;
 
     const projHintRSq = 135 * 135;
     const projParryRSq = PARRY_TIMING_RULES.parryProjTriggerRadius * PARRY_TIMING_RULES.parryProjTriggerRadius;
@@ -509,7 +592,33 @@ export class EnemyAI {
       const dist = Math.hypot(dx, dy);
       const angleToPlayer = Math.atan2(dy, dx);
       if (e.rootTimer > 0) e.rootTimer -= dt;
-      const speedMod = (e.rootTimer > 0 ? 0 : e.statusEffect === 'CHILL' ? 0.55 : 1.0) * this.enemySpeedMult;
+      const speedMod =
+        (e.rootTimer > 0 ? 0 : e.statusEffect === 'CHILL' ? 0.55 : 1.0) *
+        this.enemySpeedMult *
+        (e.affixMask & ELITE_BITS.SWIFT ? ELITE_RULES.swiftSpeedMult : 1);
+
+      if (e.affixMask !== 0) {
+        // 한기: the hero wades through cold air near it
+        if (e.affixMask & ELITE_BITS.FROST_AURA && dist <= ELITE_RULES.frostAuraRadius) {
+          this.playerSlowMult = ELITE_RULES.frostAuraSlow;
+        }
+        // 혈흔: a lingering blood pool every few steps while it walks
+        if (e.affixMask & ELITE_BITS.BLOOD_TRAIL && e.state === 'CHASE' && e.rootTimer <= 0) {
+          e.affixTimer -= dt;
+          if (e.affixTimer <= 0) {
+            e.affixTimer = ELITE_RULES.bloodTrailInterval;
+            this.spawnHazardZone(
+              e.x,
+              e.y + e.def.radius * 0.6,
+              ELITE_RULES.bloodTrailRadius,
+              ELITE_RULES.bloodTrailDamage,
+              0,
+              ELITE_RULES.bloodTrailLife,
+              true
+            );
+          }
+        }
+      }
 
       // BOSS_BLOOD_LORD (혈해검진) & BOSS_SWORD_SAINT (금빛 천검진) Phase 2 rotating cross laser
       if (
