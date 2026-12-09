@@ -1,3 +1,4 @@
+import { ELITE_BITS, ELITE_RULES } from '@/data/eliteAffixes';
 import {
   AUXILIARY_SKILLS,
   AuxiliarySkillDef,
@@ -2395,7 +2396,7 @@ export class WeaponSystem {
 
     // 황실 그림자 결속 「황실암살」: 정예/보스 피해 증가
     const impTier = this.stats.imperialBondTier ?? 0;
-    if (impTier > 0 && (enemy.def.isBoss || enemy.isEliteAmbush)) {
+    if (impTier > 0 && (enemy.def.isBoss || enemy.isEliteAmbush || enemy.affixMask !== 0)) {
       finalDamage = Math.round(finalDamage * (impTier >= 2 ? 1.28 : 1.15));
     }
 
@@ -2405,6 +2406,10 @@ export class WeaponSystem {
       if (incomingToEnemyFacing <= Math.PI / 3) {
         finalDamage = Math.max(1, Math.round(finalDamage * (1 - enemy.def.frontShieldReduction)));
       }
+    }
+    // 정예 사도 「철갑」: every hit softened, except 파갑 일섬 which cleaves through the armour
+    if (!ignoreShield && enemy.affixMask & ELITE_BITS.IRONCLAD) {
+      finalDamage = Math.max(1, Math.round(finalDamage * ELITE_RULES.ironcladDamageTakenMult));
     }
     // 파갑 일섬 (ignoreShield) also shatters ENM_SHIELD's posture for extra stun
     if (ignoreShield && enemy.def.frontShieldReduction) {

@@ -1,3 +1,4 @@
+import { ELITE_RULES } from '@/data/eliteAffixes';
 import { Container, Rectangle, Sprite, Texture } from "pixi.js";
 import type { EnemyArchetypeId } from "@/data/enemies";
 import {
@@ -24,6 +25,8 @@ export interface EnemyRenderView {
   stunTimer: number;
   /** 화상 / 결빙 tint the body (EnemyAI's instances carry it; views without it stay untinted) */
   statusEffect?: 'NONE' | 'BURN' | 'CHILL';
+  /** 정예 사도: elites (non-zero mask) stand a little larger */
+  affixMask?: number;
   def: {
     id: EnemyArchetypeId;
     radius: number;
@@ -235,7 +238,7 @@ export class EnemyAnimator {
       const view = frame < VIEW_FRAMES ? this.viewOf[i] : VIEW_SIDE;
 
       const flash = hurt > HURT_TIME - HURT_FLASH_TIME;
-      const scale = TYPE_SCALE[t];
+      const scale = e.affixMask ? TYPE_SCALE[t] * ELITE_RULES.spriteScale : TYPE_SCALE[t];
       const dir = c >= 0 ? 1 : -1;
       if (flash) {
         sp.texture = flashCells[(view === VIEW_FRONT ? FLASH_FRONT : view === VIEW_BACK ? FLASH_BACK : 0) + frame];

@@ -36,6 +36,7 @@ import { getFactionBondTier, getWaveHanjiTheme, HanjiThemeId } from '@/data/fact
 import { WAVE_CLEAR_COINS } from '@/data/waves';
 import { BossAnimator } from '@/effects/BossAnimator';
 import { EnemyAnimator } from '@/effects/EnemyAnimator';
+import { EliteAffixFX } from '@/effects/EliteAffixFX';
 import { SoundSynth } from '@/effects/SoundSynth';
 import { Haptics } from '@/effects/Haptics';
 import { resolveFinalBossForRun, useGameStore } from '@/store/useGameStore';
@@ -224,6 +225,8 @@ export const App: React.FC = () => {
       // Procedural concept-art bosses (흑혈도 좌호법 · 천마혈존), depth-sorted against the hero by y
       const bossAnimator = new BossAnimator(entityLayer);
       const enemyAnimator = new EnemyAnimator(entityLayer, enemyAI.maxEnemies);
+      // 정예 사도: affix seals over the head (above the sprites) and dashed rings under the feet
+      const eliteFx = new EliteAffixFX(skillGroundLayer, slashLayer);
 
       const inkPool = new InkParticlePool(decalLayer, particleLayer, 260, 200);
       const swordTrail = new SwordTrail(slashLayer, 32);
@@ -298,8 +301,10 @@ export const App: React.FC = () => {
         showBanner(theme.banner, 1, 2600, true);
       };
 
-      const handleEnemyKilled = (enemy: { def: { coinDrop: number }; bonusCoins?: number }) => {
-        coinsEarned += enemy.def.coinDrop + (enemy.bonusCoins ?? 0);
+      const handleEnemyKilled = (enemy: EnemyInstance) => {
+        coinsEarned += enemy.def.coinDrop + enemy.bonusCoins;
+        // 정예 사도: 원한 ring of shots / 분열 split, whatever killed it
+        if (enemy.affixMask !== 0) enemyAI.triggerEliteDeath(enemy.affixMask, enemy.x, enemy.y);
         killsEarned += 1;
         if (player.hp > 0 && store.stats.vampirism > 0 && !store.stats.vampirismBlocked && vampCooldown <= 0) {
           player.hp = Math.min(player.maxHp, player.hp + store.stats.vampirism);
@@ -568,6 +573,7 @@ export const App: React.FC = () => {
           player.orthodoxTier = getFactionBondTier(store.reputation.ORTHODOX ?? 0);
           weaponSystem.clearProjectiles();
           martialFx.clear();
+          eliteFx.clear();
           arenaGimmickFx.clear();
           overdriveFx.clear();
           arenaGimmicks.resetForWave(store.currentWave, player.x, player.y, ARENA_WIDTH, ARENA_HEIGHT);
@@ -630,7 +636,8 @@ export const App: React.FC = () => {
 
         player.update(
           dt,
-          store.stats.moveSpeedMultiplier,
+          // 한기 elites slow the hero inside their aura (last frame's EnemyAI pass)
+          store.stats.moveSpeedMultiplier * enemyAI.playerSlowMult,
           store.stats.dashCooldownReduction,
           ARENA_WIDTH,
           ARENA_HEIGHT,
@@ -717,6 +724,7 @@ export const App: React.FC = () => {
         // Passed even after the boss falls, so its death clip can play out
         bossAnimator.update(dt, waveSpawner.activeBoss);
         enemyAnimator.update(dt, enemyAI.pool);
+        eliteFx.update(dt, enemyAI.pool);
 
         inkPool.update(dt);
         swordTrail.update(dt);

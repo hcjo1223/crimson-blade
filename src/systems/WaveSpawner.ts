@@ -1,5 +1,6 @@
 import { EnemyArchetypeId } from '@/data/enemies';
 import { AMBUSH_SQUAD_RULES } from '@/data/factions';
+import { ELITE_AFFIXES, ELITE_RULES } from '@/data/eliteAffixes';
 import { FactionId } from '@/data/martialArts';
 import { BOSS_DEATH_GRACE, SPAWN_RULES, WAVE_CLEAR_GRACE, WAVE_DEFS, WaveDef } from '@/data/waves';
 import { EnemyAI, EnemyInstance } from './EnemyAI';
@@ -41,6 +42,12 @@ export class WaveSpawner {
   /** Scheduled hostile faction assassin ambush for this wave. */
   private pendingAmbushFaction: FactionId | null = null;
   private ambushTimer = -1;
+  /** 정예 사도: affixes already announced this run (one banner per affix on its first sighting). */
+  private seenAffixMask = 0;
+  /** Wave-event banner callback for the frame being updated (set at the top of update, no allocation). */
+  private onEvent: ((bannerText: string) => void) | undefined = undefined;
+  /** Affix ids allowed this chapter (refilled at startWave). */
+  private readonly affixCandidates: number[] = [];
 
   public startWave(
     waveNumber: number,
@@ -67,6 +74,13 @@ export class WaveSpawner {
 
     enemyAI.clearAll();
     enemyAI.reservedSlot = -1;
+    enemyAI.waveHpMult = this.currentWaveDef.hpMultiplier;
+    if (waveNumber <= 1) this.seenAffixMask = 0;
+    this.onEvent = onWaveEvent;
+    this.affixCandidates.length = 0;
+    for (let k = 0; k < ELITE_AFFIXES.length; k++) {
+      if (waveNumber >= ELITE_AFFIXES[k].minWave) this.affixCandidates.push(k);
+    }
 
     // Initial skirmish ring (two opposing groups on 혼전의 밤!)
     if (this.isChaosNight) {
@@ -106,6 +120,7 @@ export class WaveSpawner {
   ): boolean {
     this.timeRemaining -= dt;
     this.spawnTimer -= dt;
+    this.onEvent = onWaveEvent;
 
     // Hostile faction assassin ambush mid-wave
     if (this.pendingAmbushFaction && this.ambushTimer > 0) {
@@ -159,6 +174,40 @@ export class WaveSpawner {
     }
 
     return this.clearGraceTime >= WAVE_CLEAR_GRACE;
+  }
+
+  /**
+   * 정예 사도 접두사: a regular spawn may become an elite with one affix (from ELITE_RULES.secondAffixMinWave,
+   * sometimes two), at most ELITE_RULES.maxAlive at once. The first sighting of each affix in a run gets a banner.
+   */
+  private rollElite(enemyAI: EnemyAI, e: EnemyInstance | null): void {
+    const wave = this.currentWaveDef.wave;
+    if (!e || e.def.isBoss || wave < ELITE_RULES.minWave || this.affixCandidates.length === 0) return;
+    const chance = ELITE_RULES.baseChance + ELITE_RULES.perWave * (wave - ELITE_RULES.minWave);
+    if (Math.random() >= chance) return;
+    if (enemyAI.countElites() >= ELITE_RULES.maxAlive) return;
+    const want = wave >= ELITE_RULES.secondAffixMinWave && Math.random() < ELITE_RULES.secondChance ? 2 : 1;
+    let mask = 0;
+    let picked = 0;
+    // a few random draws; skip affixes this archetype excludes or already rolled
+    for (let tries = 0; tries < 8 && picked < want; tries++) {
+      const def = ELITE_AFFIXES[this.affixCandidates[Math.floor(Math.random() * this.affixCandidates.length)]];
+      if (mask & def.bit) continue;
+      if (def.exclude && def.exclude.indexOf(e.def.id) >= 0) continue;
+      mask |= def.bit;
+      picked++;
+    }
+    if (mask === 0) return;
+    enemyAI.makeElite(e, mask);
+    // announce one new affix at a time (a second unseen one is announced on its next sighting)
+    const fresh = mask & ~this.seenAffixMask;
+    for (let k = 0; fresh !== 0 && k < ELITE_AFFIXES.length; k++) {
+      const a = ELITE_AFFIXES[k];
+      if ((fresh & a.bit) === 0) continue;
+      this.seenAffixMask |= a.bit;
+      this.onEvent?.(`【 정예 사도 · ${a.name}(${a.hanja}) 】 ${a.desc}`);
+      break;
+    }
   }
 
   private spawnAmbushSquad(
@@ -217,7 +266,7 @@ export class WaveSpawner {
       const x = Math.max(64, Math.min(arenaWidth - 64, player.x + Math.cos(angle) * dist));
       const y = Math.max(64, Math.min(arenaHeight - 64, player.y + Math.sin(angle) * dist));
 
-      enemyAI.spawn(enemyId, x, y, this.currentWaveDef.hpMultiplier, factionTag);
+      this.rollElite(enemyAI, enemyAI.spawn(enemyId, x, y, this.currentWaveDef.hpMultiplier, factionTag));
     }
   }
 
@@ -237,7 +286,10 @@ export class WaveSpawner {
       const dist = SPAWN_RULES.ringDist + (Math.random() - 0.5) * 50;
       const x = Math.max(64, Math.min(arenaWidth - 64, player.x + Math.cos(angle) * dist));
       const y = Math.max(64, Math.min(arenaHeight - 64, player.y + Math.sin(angle) * dist));
-      enemyAI.spawn(pool[Math.floor(Math.random() * pool.length)], x, y, this.currentWaveDef.hpMultiplier, factionTag);
+      this.rollElite(
+        enemyAI,
+        enemyAI.spawn(pool[Math.floor(Math.random() * pool.length)], x, y, this.currentWaveDef.hpMultiplier, factionTag)
+      );
     }
   }
 
@@ -258,7 +310,10 @@ export class WaveSpawner {
       const dist = SPAWN_RULES.pincerDist + (Math.random() - 0.5) * 70;
       const x = Math.max(64, Math.min(arenaWidth - 64, player.x + Math.cos(angle) * dist));
       const y = Math.max(64, Math.min(arenaHeight - 64, player.y + Math.sin(angle) * dist));
-      enemyAI.spawn(pool[Math.floor(Math.random() * pool.length)], x, y, this.currentWaveDef.hpMultiplier, factionTag);
+      this.rollElite(
+        enemyAI,
+        enemyAI.spawn(pool[Math.floor(Math.random() * pool.length)], x, y, this.currentWaveDef.hpMultiplier, factionTag)
+      );
     }
   }
 }
