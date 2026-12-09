@@ -22,6 +22,8 @@ export interface EnemyRenderView {
   stateTimer: number;
   hitFlashTimer: number;
   stunTimer: number;
+  /** 화상 / 결빙 tint the body (EnemyAI's instances carry it; views without it stay untinted) */
+  statusEffect?: 'NONE' | 'BURN' | 'CHILL';
   def: {
     id: EnemyArchetypeId;
     radius: number;
@@ -88,6 +90,9 @@ const DEATH_FPS = 12;
 const CORPSE_HOLD = 0.55;
 const CORPSE_FADE = 0.6;
 const MAX_CORPSES = 48;
+/** Status tints (multiplied over the ink): 화상 warms the body to ember, 결빙 cools it to ice. */
+const BURN_TINT = 0xffa078;
+const CHILL_TINT = 0x9cc8ff;
 
 interface Corpse {
   sprite: Sprite;
@@ -235,9 +240,11 @@ export class EnemyAnimator {
       if (flash) {
         sp.texture = flashCells[(view === VIEW_FRONT ? FLASH_FRONT : view === VIEW_BACK ? FLASH_BACK : 0) + frame];
         sp.scale.set((scale / FLASH_SCALE) * dir, scale / FLASH_SCALE);
+        sp.tint = 0xffffff;
       } else {
         sp.texture = main[(view === VIEW_FRONT ? MAIN_FRONT : view === VIEW_BACK ? MAIN_BACK : 0) + frame];
         sp.scale.set(scale * dir, scale);
+        sp.tint = e.statusEffect === 'BURN' ? BURN_TINT : e.statusEffect === 'CHILL' ? CHILL_TINT : 0xffffff;
       }
 
       let lift = 0;

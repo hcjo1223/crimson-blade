@@ -68,7 +68,7 @@ blood-blade/
     │   ├── HeroSpritePainter.ts     # 주인공 2.5D 페인터 (3시점 × 36f)
     │   ├── BossAnimator.ts          # 보스 4종(흑혈도 · 천마혈존 · 검선 · 금의위 총통) 런타임 애니메이터 & 진영 오라/번개
     │   ├── BossSpritePainter.ts     # 보스 스프라이트 페인터 (골격 리그, 보스 웨이브 진입 시에만 생성)
-    │   ├── EnemyAnimator.ts         # 사파 적군 6종 런타임 애니메이터 (8방향, 피격·사망 시체 풀)
+    │   ├── EnemyAnimator.ts         # 사파 적군 6종 런타임 애니메이터 (8방향, 피격·사망 시체 풀, 화상·결빙 틴트)
     │   ├── EnemySpritePainter.ts    # 적군 스프라이트 페인터 (골격 리그+IK)
     │   ├── SwordTrail.ts            # MeshRope 기반 동적 베지어 검기 궤적 (보스 진법 고리·대체 베기 궤적)
     │   ├── MartialArtFX.ts          # 주무기 베기·무기별 패링/파갑 일섬/심법 개방 pixelfx, 보조 무공 13종 투사체·장판·회전 철쇄·황금 용·강시 이펙트, 오행 시너지 폭발, 상태이상 연출

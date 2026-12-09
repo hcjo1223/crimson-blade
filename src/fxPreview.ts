@@ -1,7 +1,7 @@
 // 무공 이펙트 미리보기 (dev only — the production build bundles index.html only).
 // `npm run dev` → /fx-preview.html?scale=0.51, then in the console e.g. __fx.plum(3) / __fx.line(3) / __fx.taiji(3) / __fx.volley(3) / __fx.nova(3) / __fx.sky(3) / __fx.fist(3) / __fx.swords(3) / __fx.palm(3);
 // __fx.step(0.2) advances the simulation.
-import { Application, Container, Graphics, Texture, TilingSprite } from 'pixi.js';
+import { Application, Container, Texture, TilingSprite } from 'pixi.js';
 import { TextureFactory } from '@/core/TextureFactory';
 import { MartialArtFX, type ProjectileRenderView } from '@/effects/MartialArtFX';
 import { SwordsmanAnimator } from '@/effects/SwordsmanAnimator';
@@ -10,6 +10,8 @@ import { OverdriveFX } from '@/effects/OverdriveFX';
 import { SwordTrail } from '@/effects/SwordTrail';
 import { InkParticlePool } from '@/effects/InkParticlePool';
 import type { StatusRenderView } from '@/effects/MartialArtFX';
+import { EnemyAnimator, type EnemyRenderView } from '@/effects/EnemyAnimator';
+import { ENEMY_DEFS, type EnemyArchetypeId } from '@/data/enemies';
 
 const app = new Application();
 await app.init({ resizeTo: document.getElementById('m')!, backgroundColor: 0xe8dfd1, antialias: true, resolution: 2, autoDensity: true });
@@ -29,16 +31,41 @@ const H = app.screen.height / scale;
 const cx = W / 2;
 const cy = H / 2;
 
-// the real hero, plus a few enemy stand-ins (red discs) for scale
+// the real hero and real enemy sprites (each takes a white hit flash when an effect strikes it)
 const heroX = cx - 90;
 const heroY = cy + 40;
+ents.sortableChildren = true;
 const hero = new SwordsmanAnimator(ents, ground);
-const foeGfx = new Graphics();
-ents.addChild(foeGfx);
+hero.root.zIndex = heroY;
+const FOE_TYPES: EnemyArchetypeId[] = ['ENM_THUG', 'ENM_ASSASSIN', 'ENM_SHIELD', 'ENM_ARCHER', 'ENM_MAGE'];
 const foes = [[20, -10], [60, 30], [-10, 40], [40, -50], [140, 10]].map(([dx, dy]) => ({ x: cx + dx, y: cy + dy }));
-for (const f of foes) foeGfx.circle(f.x, f.y, 16).fill({ color: 0x7a1010, alpha: 0.7 });
+const foeViews: EnemyRenderView[] = foes.map((f, i) => {
+  const def = ENEMY_DEFS[FOE_TYPES[i]];
+  return {
+    active: true, x: f.x, y: f.y, hp: 1, facingAngle: Math.atan2(heroY - f.y, heroX - f.x), state: 'CHASE' as const,
+    stateTimer: 0, hitFlashTimer: 0, stunTimer: 0, def,
+  };
+});
+const enemies = new EnemyAnimator(ents, foeViews.length);
+enemies.prepare(FOE_TYPES);
+/** an effect struck near a foe: the sprite flinches with its white flash, as when EnemyAI registers a hit */
+const flashFoeAt = (x: number, y: number) => {
+  for (const v of foeViews) if (Math.hypot(v.x - x, v.y - y) <= 24) v.hitFlashTimer = 0.12;
+};
+const stepFoes = (dt: number) => {
+  for (const v of foeViews) {
+    v.hitFlashTimer = Math.max(0, v.hitFlashTimer - dt);
+    v.stunTimer = Math.max(0, v.stunTimer - dt);
+  }
+  enemies.update(dt, foeViews);
+};
 
 const fx = new MartialArtFX(ground, top, 180);
+const realSpawnHit = fx.spawnHit.bind(fx);
+fx.spawnHit = ((x: number, y: number, ...rest: unknown[]) => {
+  flashFoeAt(x, y);
+  return (realSpawnHit as (...a: unknown[]) => void)(x, y, ...rest);
+}) as typeof fx.spawnHit;
 // the rest of the combat FX stack, wired as App.tsx does (ink splats, brush trails, parry / overdrive brushwork)
 const ink = new InkParticlePool(ground, top, 260, 200);
 const trail = new SwordTrail(top, 32);
@@ -362,6 +389,7 @@ const simStep = (dt: number) => {
     guard = 0;
     odLeft = 0;
     statusFoes = [];
+    for (const v of foeViews) { v.hitFlashTimer = 0; v.stunTimer = 0; v.statusEffect = 'NONE'; }
     fx.clear();
     od.clear();
     ink.clearDecals();
@@ -549,8 +577,10 @@ const simStep = (dt: number) => {
   status() {
     statusFoes = foes.map((f, i) => ({
       active: true, x: f.x, y: f.y, statusEffect: (['BURN', 'CHILL', 'NONE', 'BURN', 'CHILL'] as const)[i],
-      stunTimer: i === 2 ? 3 : 0, def: { id: 'ENM_THUG' as const, radius: 16 },
+      stunTimer: i === 2 ? 3 : 0, def: { id: FOE_TYPES[i], radius: ENEMY_DEFS[FOE_TYPES[i]].radius },
     }));
+    foeViews.forEach((v, i) => (v.statusEffect = statusFoes[i].statusEffect));
+    foeViews[2].stunTimer = 3;
   },
   /** pixelfx pieces added for 혈마강시진 · 천잠빙화검 ★3 · 패링 성공, all at once */
   newfx() {
@@ -603,6 +633,7 @@ const simStep = (dt: number) => {
     for (let i = 0; i < n; i++) {
       simStep(1 / 60);
       hero.update(1 / 60, heroX, heroY, false, false, false, false, 0);
+      stepFoes(1 / 60);
       guard = Math.max(0, guard - 1 / 60);
       odLeft = Math.max(0, odLeft - 1 / 60);
       fx.update(1 / 60, heroX, heroY, projs, statusFoes.length ? statusFoes : none, guard);
