@@ -347,11 +347,9 @@
 
 ## 7. 정리하다 발견한 것
 
-처음 문서를 만들 때 관찰한 것입니다. 2·3·4번은 이후 고쳤습니다.
+처음 문서를 만들 때 관찰한 것입니다. 모두 이후 고쳤습니다.
 
-1. **구워지지만 쓰이지 않는 pixelfx 키 8개** (`frostNova`·`iceRoot`는 이후 현무빙갑에 씀): `windDisc`, `voltShot`, `leafStormBack`, `leafStormFront`, `frostNova`, `slashCrimson`, `freeze`, `iceRoot`
-   - `PixelFxBank.SPECS`에는 있지만 `MartialArtFX`에서 재생하는 곳이 없습니다.
-   - 요청될 때만 구워지므로 메모리 손해는 없고, 코드만 남아 있습니다.
+1. ~~**구워지지만 쓰이지 않는 pixelfx 키 8개**~~ **고침.** `frostNova`·`iceRoot`는 현무빙갑에서 쓰고, 나머지 6개(`windDisc`, `voltShot`, `leafStormBack`, `leafStormFront`, `slashCrimson`, `freeze`)는 `PixelFxBank.SPECS`에서 지웠습니다.
 2. ~~**불필요하게 구워지는 투사체 아틀라스 3개:**~~ **고침.** `PROJ_PIXEL` 경로, 이를 쓰던 뇌전연환 구슬 연결선, `fireball`·`iceLance`·`voltOrb` 스펙을 제거했습니다.
    - 원래 상태: `PROJ_PIXEL`이 `FLAME_LOTUS → fireball`, `FROST_NOVA → iceLance`, `THUNDER_ORB → voltOrb`를 매핑합니다.
      그런데 이 세 무공은 투사체를 쏘지 않습니다(`FINISHER_BURST` / `REACTIVE_NOVA` / `CHAIN`).

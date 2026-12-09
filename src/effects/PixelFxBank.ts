@@ -10,11 +10,7 @@ import * as wx from '@/effects/pixelfx-wuxia/index.js';
  * those frames on pooled sprites. update() only advances timers and swaps textures (Zero-GC).
  */
 export type PixelFxKey =
-  | 'windDisc'
-  | 'voltShot'
   | 'fireRing'
-  | 'leafStormBack'
-  | 'leafStormFront'
   | 'frostNova'
   | 'fireTornado'
   | 'iceShatter'
@@ -23,11 +19,9 @@ export type PixelFxKey =
   | 'zapHit'
   | 'hitSpark'
   | 'critHit'
-  | 'slashCrimson'
   | 'slashHeavy'
   | 'thrustSteel'
   | 'punchBlood'
-  | 'freeze'
   | 'iceRoot'
   | 'plasmaBlast'
   | 'skyStrike'
@@ -114,12 +108,6 @@ export interface BakedFx {
   aimAngle: number;
 }
 
-// 회풍낙엽: leaves tumbling up a wind spiral round the hero, baked as two layers (behind / in front of the
-// character). The pale wind bands of the original vanish on the paper, so they are recoloured in ink-teal
-// with a dark rim; leaves keep their autumn and green tones.
-const LEAF_WIND = ['#0a1612', '#12302a', '#1c5244', '#2a7a5e', '#48a87c', '#c8f4d8'];
-const LEAF_TONES = ['#0e2a10', '#2f7a2a', '#6cb83a', '#c8f070', '#3a1e06', '#a8701c', '#e8b42e', '#fff09a', '#3a1010', '#9a2e1c', '#e0642a', '#ffb070'];
-
 // Ink rims so the pixel art (made for dark screens) holds its shape on the bright paper floor.
 const RIM: [string, number] = ['#140c0c', 0.5];
 const RIM_SOFT: [string, number] = ['#140c0c', 0.35];
@@ -153,13 +141,8 @@ const CHAIN_HOT = ['#1a0503', '#3a0d06', '#7a1a0a', '#c8431a', '#ff6a1e', '#ffb3
 const TEAL_SPARKS = ['#e8fdff', '#b8f6ff', '#5fd0dc', '#257485'];
 
 const SPECS: readonly BakeSpec[] = [
-  // projectiles (loops, played on the moving projectile sprites)
-  { key: 'windDisc', mod: pfx.energyDisc, opts: { palette: pfx.PAL.leaf }, outline: RIM, fps: 30, light: 0.5 },
-  { key: 'voltShot', mod: pfx.plasmaShot, opts: { palette: pfx.PAL.arcane }, outline: RIM, fps: 30, light: 0.55 },
   // casts around the hero
   { key: 'fireRing', mod: pfx.fireRing, t0: 0.2, t1: 1.6, outline: RIM, fps: 24, light: 0.45 },
-  { key: 'leafStormBack', mod: pfx.leafStorm, opts: { palette: LEAF_WIND, leaves: LEAF_TONES }, layer: 'back', outline: ['#0a1410', 0.45], fps: 30, rate: 1.5, light: 0.35 },
-  { key: 'leafStormFront', mod: pfx.leafStorm, opts: { palette: LEAF_WIND, leaves: LEAF_TONES }, layer: 'front', outline: ['#0a1410', 0.6], fps: 30, rate: 1.5, light: 0.35 },
   { key: 'frostNova', mod: pfx.frostNova, opts: { palette: ICE_INK }, t0: 0.3, t1: 1.7, outline: RIM, fps: 24, light: 0.4 },
   // elemental synergies
   { key: 'fireTornado', mod: pfx.fireTornado, outline: RIM, fps: 24, light: 0.5 },
@@ -171,19 +154,6 @@ const SPECS: readonly BakeSpec[] = [
   { key: 'hitSpark', mod: pfx.hitSpark, t0: 0, t1: 0.45, outline: RIM_SOFT, fps: 30, light: 0.5, centre: true },
   { key: 'critHit', mod: pfx.critHit, t0: 0, t1: 0.55, outline: RIM_SOFT, fps: 30, light: 0.5, centre: true },
   // primary weapons & counter (melee arcs grown to the weapons' reach)
-  {
-    key: 'slashCrimson',
-    mod: pfx.swordSlash,
-    opts: { palette: pfx.PAL.blood, radius: 78 },
-    size: [250, 200],
-    origin: [96, 156],
-    pivot: [6, -26],
-    aim: true,
-    t0: 0,
-    t1: 0.5,
-    fps: 30,
-    light: 0.45,
-  },
   {
     key: 'slashHeavy',
     mod: pfx.swordSlash,
@@ -263,7 +233,6 @@ const SPECS: readonly BakeSpec[] = [
   // 창 雷槍: a teal thunder spear strikes down onto the hero (sampled from the instant the bolt lands)
   { key: 'awakenSpear', mod: pfx.lightningStrike, opts: { palette: SPEAR_TEAL, sparks: TEAL_SPARKS }, t0: 0.79, t1: 1.8, outline: RIM, fps: 16, light: 0.45 },
   // ★3 evolutions
-  { key: 'freeze', mod: pfx.freeze, opts: { palette: ICE_INK }, t0: 0.35, t1: 1.6, outline: RIM, fps: 24, light: 0.4 },
   { key: 'iceRoot', mod: pfx.iceSpikes, opts: { palette: ICE_INK, reach: 44, height: 30 }, t0: 0.12, t1: 2.0, outline: RIM, fps: 24, light: 0.4, fadeTail: 0.2 },
   // 구천뇌격: sampled from the instant the bolt meets the floor (damage lands on the cast) through its re-strokes
   // until the channel crumbles; the darkening veil before it is left out. The frame is tall (the bolt comes from
