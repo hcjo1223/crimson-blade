@@ -180,6 +180,16 @@ const CHAIN_FX_FIST = 1;
 const THUNDER_GLOW = 0xc4820e;
 const FIST_BLUE = 0x3a6fd8;
 const FIST_PALE = 0xcfe2ff;
+/** chain bolts: dark rims so the pixel bolts read on the paper like the baked pixelfx outlines */
+const THUNDER_RIM = 0x2a1606;
+const FIST_RIM = 0x0c1838;
+/**
+ * Pixel cell (world px) for the few effects still drawn live (chain bolts, release flash, deflect ripple):
+ * they are rasterised in square cells on this grid so they sit with the baked pixelfx sprites.
+ */
+const PXC = 2;
+/** live pixel effects re-strike (bolt shape, flicker) at this rate, like a baked sprite sheet */
+const PX_FPS = 20;
 /** 어검술·무영쾌검 적중: pixelfx ink splat size (world px per native px) and how long it plays */
 const INK_SPLAT_SCALE = 1.5;
 const INK_SPLAT_LIFE = 0.6;
@@ -279,6 +289,13 @@ interface FxBurst {
 }
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+/** deterministic 0..1 noise from two integers (stable bolt shapes between re-strikes) */
+const hash2 = (a: number, b: number): number => {
+  let h = Math.imul(a | 0, 0x27d4eb2d) ^ Math.imul(b | 0, 0x165667b1);
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+};
 const easeOutCubic = (t: number): number => 1 - (1 - t) * (1 - t) * (1 - t);
 
 /**
@@ -1412,11 +1429,13 @@ export class MartialArtFX {
   }
 
   /**
-   * Chain lightning hops: a jagged bolt re-struck every frame with a soft glow, a coloured body and a white core,
-   * a short fork off its middle, flickering as it fades. Violet for 구천뇌격 / thunder shots, blue for 백보신권.
+   * Chain lightning hops as pixel bolts: a jagged line rasterised in square cells (dark rim, coloured body,
+   * pale core) with a short fork off a middle joint, re-struck at PX_FPS like a sprite sheet and thinning out
+   * as it fades. Gold for 구천뇌격 / thunder shots, blue for 백보신권.
    */
   private updateChainArcs(dt: number): void {
     const a = this.chainArcs;
+    const g = this.trailGfx;
     for (let i = 0; i < MAX_CHAIN_ARCS; i++) {
       const k = i * CHAIN_STRIDE;
       if (a[k + 4] <= 0) continue;
@@ -1427,7 +1446,8 @@ export class MartialArtFX {
         continue;
       }
       const blue = a[k + 5] !== 0;
-      const fade = (1 - life / CHAIN_ARC_LIFE) * (0.7 + 0.3 * Math.random());
+      const frame = Math.floor(life * PX_FPS);
+      const fade = 1 - life / CHAIN_ARC_LIFE;
       const x0 = a[k];
       const y0 = a[k + 1];
       const dx = a[k + 2] - x0;
@@ -1438,26 +1458,85 @@ export class MartialArtFX {
       const pts = this.boltPts;
       const segs = 8;
       const amp = Math.min(30, 10 + d * 0.08);
+      const seed = i * 131 + frame;
       for (let sgi = 0; sgi <= segs; sgi++) {
         const f = sgi / segs;
-        const jit = sgi === 0 || sgi === segs ? 0 : (Math.random() - 0.5) * amp;
+        const jit = sgi === 0 || sgi === segs ? 0 : (hash2(seed, sgi) - 0.5) * amp;
         pts[sgi * 2] = x0 + dx * f + nx * jit;
         pts[sgi * 2 + 1] = y0 + dy * f + ny * jit;
       }
-      const glow = blue ? FIST_BLUE : THUNDER_GLOW;
-      const core = blue ? FIST_PALE : THUNDER_WHITE;
-      this.strokePolyline(pts, segs, 13, glow, 0.14 * fade);
-      this.strokePolyline(pts, segs, 5, glow, 0.6 * fade);
-      this.strokePolyline(pts, segs, 2, core, 0.95 * fade);
-      // a short fork off a middle joint
-      const m = 3 + ((i + Math.floor(life * 30)) % 3);
-      const side = Math.random() < 0.5 ? -1 : 1;
+      // fork: a short two-joint branch off a middle joint (points 9..11 of the buffer)
+      const m = 3 + (seed % 3);
+      const side = hash2(seed, 99) < 0.5 ? -1 : 1;
       const fl = d * 0.22;
-      const g = this.trailGfx;
-      g.moveTo(pts[m * 2], pts[m * 2 + 1]);
-      g.lineTo(pts[m * 2] + (dx / d) * fl * 0.5 + nx * side * fl * 0.5, pts[m * 2 + 1] + (dy / d) * fl * 0.5 + ny * side * fl * 0.5);
-      g.lineTo(pts[m * 2] + (dx / d) * fl * 0.7 + nx * side * fl, pts[m * 2 + 1] + (dy / d) * fl * 0.7 + ny * side * fl);
-      this.st(g, 1.6, core, 0.7 * fade);
+      pts[18] = pts[m * 2];
+      pts[19] = pts[m * 2 + 1];
+      pts[20] = pts[18] + (dx / d) * fl * 0.5 + nx * side * fl * 0.5;
+      pts[21] = pts[19] + (dy / d) * fl * 0.5 + ny * side * fl * 0.5;
+      pts[22] = pts[18] + (dx / d) * fl * 0.7 + nx * side * fl;
+      pts[23] = pts[19] + (dy / d) * fl * 0.7 + ny * side * fl;
+      // the bolt thins as it dies: full rim+body, then body only, then a last flicker of core
+      const rimC = blue ? FIST_RIM : THUNDER_RIM;
+      const bodyC = blue ? FIST_BLUE : THUNDER_GLOW;
+      const coreC = blue ? FIST_PALE : THUNDER_WHITE;
+      const thick = fade > 0.45;
+      if (thick) {
+        this.pxPolyline(g, pts, 0, segs, PXC * 4);
+        this.pxPolyline(g, pts, 9, 2, PXC * 3);
+        this.fl(g, rimC, 0.75);
+      }
+      this.pxPolyline(g, pts, 0, segs, thick ? PXC * 2 : PXC);
+      this.pxPolyline(g, pts, 9, 2, PXC);
+      this.fl(g, bodyC, 1);
+      if (thick || frame % 2 === 0) {
+        this.pxPolyline(g, pts, 0, segs, PXC);
+        this.fl(g, coreC, 1);
+      }
+    }
+  }
+
+  /** Snaps a world coordinate to the live pixel grid. */
+  private static px(v: number): number {
+    return Math.round(v / PXC) * PXC;
+  }
+
+  /**
+   * Adds the square cells of a polyline (points `from`..`from + segs` of `pts`, as x,y pairs) to `g`'s path,
+   * each `size` px wide, one cell per PXC step along every segment. The caller fills them.
+   */
+  private pxPolyline(g: Graphics, pts: Float32Array, from: number, segs: number, size: number): void {
+    const h = size * 0.5;
+    for (let s = 0; s < segs; s++) {
+      const ax = pts[(from + s) * 2];
+      const ay = pts[(from + s) * 2 + 1];
+      const bx = pts[(from + s + 1) * 2];
+      const by = pts[(from + s + 1) * 2 + 1];
+      const n = Math.max(1, Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(by - ay)) / PXC));
+      for (let c = s === 0 ? 0 : 1; c <= n; c++) {
+        const f = c / n;
+        g.rect(MartialArtFX.px(ax + (bx - ax) * f) - h, MartialArtFX.px(ay + (by - ay) * f) - h, size, size);
+      }
+    }
+  }
+
+  /**
+   * Adds the cells of a floor ellipse (radius r, squashed by sy) to `g`'s path. `dither` 0..1 drops that share of
+   * the cells in a fixed checker order, the pixel-art way of fading out.
+   */
+  private pxRing(g: Graphics, r: number, sy: number, size: number, dither: number): void {
+    const n = Math.max(8, Math.round((TAU * r) / PXC));
+    const h = size * 0.5;
+    let lastX = 1e9;
+    let lastY = 1e9;
+    for (let c = 0; c < n; c++) {
+      if (dither > 0 && ((c * 7) % 10) / 10 < dither) continue;
+      const a = (c / n) * TAU;
+      const x = MartialArtFX.px(Math.cos(a) * r);
+      const y = MartialArtFX.px(Math.sin(a) * r * sy);
+      if (x === lastX && y === lastY) continue;
+      lastX = x;
+      lastY = y;
+      g.rect(x - h, y - h, size, size);
     }
   }
 
@@ -1468,7 +1547,7 @@ export class MartialArtFX {
       if (!e.active) continue;
       const r = e.def.radius;
 
-      if (e.statusEffect === 'BURN' && Math.random() < dt * 9) {
+      if (e.statusEffect === 'BURN' && Math.random() < dt * 16) {
         // 내상: smouldering embers rising off the body
         this.emit(
           TEX_GLOW,
@@ -1485,7 +1564,7 @@ export class MartialArtFX {
           -30,
           0
         );
-      } else if (e.statusEffect === 'CHILL' && Math.random() < dt * 5) {
+      } else if (e.statusEffect === 'CHILL' && Math.random() < dt * 10) {
         // 결빙: frost flakes drifting down, in ice ink (pale white vanished on the paper)
         this.emit(
           TEX_SNOW,
@@ -1510,11 +1589,15 @@ export class MartialArtFX {
           ? e.y - r - 24
           : EnemyAnimator.feetY(e.y, r) - EnemyAnimator.headOffset(e.def.id) - 8;
         const orbitR = r * 0.75 + 6;
+        // pixel stars: a plus of cells each, on the live pixel grid
         for (let k = 0; k < 3; k++) {
           const a = this.time * 6 + k * (TAU / 3);
-          g.circle(e.x + Math.cos(a) * orbitR, headY + Math.sin(a) * orbitR * 0.3, 3.2);
+          const sx = MartialArtFX.px(e.x + Math.cos(a) * orbitR);
+          const sy = MartialArtFX.px(headY + Math.sin(a) * orbitR * 0.3);
+          g.rect(sx - PXC * 1.5, sy - PXC * 0.5, PXC * 3, PXC);
+          g.rect(sx - PXC * 0.5, sy - PXC * 1.5, PXC, PXC * 3);
         }
-        this.fl(g, STUN_GOLD, 0.95);
+        this.fl(g, STUN_GOLD, 1);
       }
     }
   }
@@ -2055,32 +2138,42 @@ export class MartialArtFX {
 
   /** ★3 deflect: an ink ring with a pale inner ring, opening and fading. */
   private drawRipple(g: Graphics, b: FxBurst, t: number): void {
-    const r = b.radius * (0.4 + 0.9 * easeOutCubic(t));
-    const fade = 1 - t;
-    g.ellipse(0, 0, r, r * TAIJI_SQUASH);
-    this.st(g, 3 * fade + 0.8, b.color, 0.8 * fade);
-    g.ellipse(0, 0, r * 0.6, r * 0.6 * TAIJI_SQUASH);
-    this.st(g, 1.6, b.accent, 0.9 * fade);
+    // pixel ink ripple: two cell rings spreading on the floor, stepped at PX_FPS and dithered away
+    const ts = Math.floor(t * b.duration * PX_FPS) / (b.duration * PX_FPS);
+    const r = b.radius * (0.4 + 0.9 * easeOutCubic(ts));
+    const dither = ts * ts;
+    this.pxRing(g, r, TAIJI_SQUASH, PXC * (ts < 0.5 ? 2 : 1), dither);
+    this.fl(g, b.color, 0.85);
+    this.pxRing(g, r * 0.6, TAIJI_SQUASH, PXC, Math.min(1, dither * 1.4));
+    this.fl(g, b.accent, 0.95);
   }
+
 
   /**
    * 이십사수매화검법 — a zigzag of sword-qi scrawled across the strike in a blink: a crimson brush stroke
    * with a blossom-pink core, thickest mid-stroke, a glint at every turn where petals are shed. It holds,
    * then thins and fades.
    */
-  /** Projectile release flash — a brush ring and four short rays. */
+  /** Projectile release flash — a pixel ring and four short rays, stepped at PX_FPS and dithered away. */
   private drawMuzzle(g: Graphics, b: FxBurst, t: number): void {
-    const r = 8 + b.radius * easeOutCubic(t);
-    const fade = 1 - t;
-    g.circle(0, 0, r);
-    this.st(g, 1 + 3 * fade, b.color, 0.85 * fade);
+    const ts = Math.floor(t * b.duration * PX_FPS) / (b.duration * PX_FPS);
+    const r = 8 + b.radius * easeOutCubic(ts);
+    const dither = ts * ts;
+    this.pxRing(g, r, 1, PXC * (ts < 0.4 ? 2 : 1), dither);
+    this.fl(g, b.color, 0.95);
+    const pts = this.boltPts;
+    const reach = ts < 0.5 ? 1.35 : 1.35 - (ts - 0.5);
     for (let i = 0; i < 4; i++) {
       const a = b.angle + (i - 1.5) * 0.45;
-      g.moveTo(Math.cos(a) * r * 0.6, Math.sin(a) * r * 0.6);
-      g.lineTo(Math.cos(a) * r * 1.35, Math.sin(a) * r * 1.35);
+      pts[0] = Math.cos(a) * r * 0.6;
+      pts[1] = Math.sin(a) * r * 0.6;
+      pts[2] = Math.cos(a) * r * reach;
+      pts[3] = Math.sin(a) * r * reach;
+      this.pxPolyline(g, pts, 0, 1, PXC);
     }
-    this.st(g, 2, b.accent, 0.9 * fade);
+    this.fl(g, b.accent, 1);
   }
+
 
   // ───────────────────────────── Particles ─────────────────────────────
 
@@ -2228,23 +2321,8 @@ export class MartialArtFX {
     }
   }
 
-  // Reused style payloads — Pixi copies them on each call, so mutating is safe (Zero-GC in our code)
-  private readonly strokeStyle = {
-    width: 1,
-    color: 0,
-    alpha: 1,
-    cap: 'round' as const,
-    join: 'round' as const,
-  };
+  // Reused style payload — Pixi copies it on each call, so mutating is safe (Zero-GC in our code)
   private readonly fillStyle = { color: 0, alpha: 1 };
-
-  private st(g: Graphics, width: number, color: number, alpha: number): void {
-    const s = this.strokeStyle;
-    s.width = width;
-    s.color = color;
-    s.alpha = alpha;
-    g.stroke(s);
-  }
 
   private fl(g: Graphics, color: number, alpha: number): void {
     const f = this.fillStyle;
@@ -2252,21 +2330,4 @@ export class MartialArtFX {
     f.alpha = alpha;
     g.fill(f);
   }
-
-  private strokePolyline(
-    pts: Float32Array,
-    segs: number,
-    width: number,
-    color: number,
-    alpha: number,
-    target?: Graphics
-  ): void {
-    const g = target ?? this.trailGfx;
-    g.moveTo(pts[0], pts[1]);
-    for (let s = 1; s <= segs; s++) {
-      g.lineTo(pts[s * 2], pts[s * 2 + 1]);
-    }
-    this.st(g, width, color, alpha);
-  }
 }
-

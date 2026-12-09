@@ -4,7 +4,7 @@
 
 - **캡처 방법:** 개발용 미리보기 페이지 `fx-preview.html`(`src/fxPreview.ts`)에서 실제 게임과 같은 FX 클래스와 같은 호출 순서로 장면을 재생했습니다.
   - Playwright로 시간대별 3컷을 찍었습니다. 배율은 0.85입니다.
-  - 빨간 원은 적 대역입니다. 실제 적 스프라이트와 피격 틴트는 나오지 않습니다.
+  - 적은 실제 `EnemyAnimator` 스프라이트 5종(혈교 졸개 · 흑풍 살수 · 철갑 역졸 · 만독궁수 · 혈마 주술사)입니다. 이펙트가 맞으면 게임과 같이 흰 피격 섬광과 움찔 프레임이 나옵니다.
 - **나오지 않는 것:** 화면 흔들림, 역경직, DOM 연출(破招 섬광, 심법 개방 붓글씨 인장, 배너), 사운드, 진동.
 - **스트립 읽는 법:** 왼쪽에서 오른쪽으로 시간이 흐릅니다. 각 표의 `컷 시각`은 시전 직후부터 잰 초입니다.
 
@@ -14,7 +14,7 @@
 |---|---|---|---|
 | pixelfx 아틀라스 | `src/effects/PixelFxBank.ts` | MIT 라이브러리 pixelfx(`src/vendor/pixelfx`)를 시작 시 한 번 시뮬레이션해 캔버스 아틀라스로 굽습니다. 이후에는 풀링된 스프라이트로 프레임만 넘깁니다. | 주무기 베기 호, 무기별 패링·파갑 일섬·심법 개방, 피격 스파크, 시너지 폭발, 매화 칼날 무리, 먹구름·황금 벼락, 얼음 방어막, 혈인·눈꽃 |
 | 무협 전용 pixelfx 효과 | `src/effects/pixelfx-wuxia/*.js` | pixelfx 작성 규약(`draw`/`create` + `meta`, `fit` 팔레트, 결정적 난수)으로 직접 만든 효과 13종. `PixelFxBank`가 라이브러리 효과와 똑같이 굽습니다. | 얼음꽃 검기(`ice-flower`), 먹선 일섬(`ink-line`), 먹 튀김(`ink-splat`), 회전 철쇄(`chain-whirl`), 태극 바닥 진(`taiji-seal`)·흑백 검기(`taiji-blades`), 비검(`flying-sword`), 황금 창기(`gold-spear`), 거북 등껍질 빙갑(`tortoise-shell`), 원상(`enso`), 권풍(`qi-punch`), 독침(`venom-needles`), 황금 용(`gold-dragon`) |
-| 수묵 버스트·파티클 | `src/effects/MartialArtFX.ts` | `Graphics`로 직접 그리는 버스트 슬롯(`B_*`)과 6종 파티클 텍스처(`TEX_GLOW/SHARD/SNOW/INK/PETAL/BLOSSOM`) 풀 | 시전 섬광, 연쇄 번개 선(`CHAIN`), 태극 ★3 먹 파문, 파티클(불티·꽃잎·서리), 상태이상 |
+| 수묵 버스트·파티클 | `src/effects/MartialArtFX.ts` | `Graphics`로 직접 그리는 버스트 슬롯(`B_*`)과 6종 파티클 텍스처(`TEX_GLOW/SHARD/SNOW/INK/PETAL/BLOSSOM`) 풀. 직접 그리는 것은 모두 2px 격자의 정사각 셀로 래스터화하고 초당 20프레임으로 끊어 그려 픽셀 스프라이트와 결을 맞춥니다(`PXC` · `PX_FPS`) | 시전 섬광, 연쇄 번개(`CHAIN`), 태극 ★3 먹 파문, 파티클(불티·꽃잎·서리), 상태이상 |
 | 혈천파쇄권 픽셀 베이커 | `src/effects/PalmFxPainter.ts` | 자체 픽셀아트 아틀라스 | 날아가는 핏빛 권기, 장인(掌印) 장판, 착탄 |
 | 백보신권 · 혈마강시진 픽셀 베이커 | `src/effects/FistFxPainter.ts` · `src/effects/JiangshiFxPainter.ts` | 작은 픽셀 그리드를 도형으로 칠해 굽고 nearest로 확대 | 날아가는 주먹, 뛰어드는 핏빛 강시 |
 | 심법 개방 먹 기류 | `src/effects/OverdriveFX.ts` | 캔버스로 구운 먹 연기 텍스처 1종 + 16칸 스프라이트 풀 | 심법 개방 5초 동안 주인공 주위 기류 |
@@ -146,7 +146,7 @@
 
 - 발밑에 pixelfx-wuxia `taijiSeal`(태극 + 팔괘, 원근 압축 0.6)이 천천히 돌고, 그 위로 `taijiBack`/`taijiFront`(흑백 검기 초승달 두 개)가 몸 뒤·앞 레이어로 나뉘어 쫓고 쫓깁니다.
 - 오라가 다시 시전되면 새로 띄우지 않고 재생 핸들을 `PixelFxBank.extend`로 늘려 끊김 없이 이어집니다. 끝날 때는 0.3초 페이드아웃합니다.
-- ★3 기류막: `taijiDustBack`/`taijiDustFront`가 점선 기류 벽과 뜯겨 나온 흙먼지 원반을 함께 돌립니다. 적 탄을 삼키면 그 자리에 `B_RIPPLE` 먹 파문이 생깁니다(`DEFLECT`).
+- ★3 기류막: `taijiDustBack`/`taijiDustFront`가 점선 기류 벽과 뜯겨 나온 흙먼지 원반을 함께 돌립니다. 적 탄을 삼키면 그 자리에 `B_RIPPLE` 픽셀 먹 파문(셀 고리 두 겹, 디더링으로 사라짐)이 생깁니다(`DEFLECT`).
 
 ![](img/taiji_s1.webp)
 ![](img/taiji_s3.webp)
@@ -156,7 +156,7 @@
 - `spawnEffect('SKY_BOLT')`가 재생됩니다.
   - 먼저 pixelfx `thunderCloud`(`storm-cloud`, 먹구름 `STORM_INK`)가 대상 위에 몰려듭니다.
   - 구름에서 pixelfx `skyStrike`(`lightning-strike`, 황금 `THUNDER_GOLD`)가 내리꽂히고, 그 아래 바닥이 pixelfx `landStorm`(`impacts/heavy-landing`, 먹구름 `STORM_INK`)으로 충격파 고리와 흙덩이를 튀기며 갈라지고, 불티가 남습니다.
-- ★3: 주변 적에게 황금 연쇄 번개(`CHAIN` look 0 + 황금 `zapHit`)가 갈라지고, 맞은 적 몸에 pixelfx `shockGold`(`lightning/electrified`, 황금) 전류가 흐릅니다.
+- ★3: 주변 적에게 황금 연쇄 번개(`CHAIN` look 0 + 황금 `zapHit`)가 갈라지고(어두운 테두리·황금 몸통·흰 심의 픽셀 셀 번개, 초당 20번 다시 내리침), 맞은 적 몸에 pixelfx `shockGold`(`lightning/electrified`, 황금) 전류가 흐릅니다.
 
 ![](img/sky_s1.webp)
 ![](img/sky_s3.webp)
@@ -165,7 +165,7 @@
 
 - 시전하면 주먹 끝에서 pixelfx-wuxia `qiPunch`가 터집니다: 관절 위 섬광, 앞으로 퍼지는 압축 공기 초승달 두 겹, 바람줄, 가장자리에 튀는 전류.
 - 첫 적에게는 `FistFxPainter`로 구운 픽셀아트 주먹(손등·네 손가락·엄지·금빛 손목 감개)이 푸른 기운과 잔상 3개를 끌며 날아갑니다(`B_FIST`). 맞히는 순간 그 자리에서 `qiPunch`가 한 번 더(×1.35) 적을 꿰뚫고 터집니다.
-- 이후 적들 사이를 푸른 번개가 연쇄로 건너뛰고(`CHAIN` look 1/2), 맞은 적 몸에는 pixelfx `shockBlue`(`lightning/electrified`, 푸른 `PAL.electric`) 전류가 흐릅니다.
+- 이후 적들 사이를 푸른 픽셀 번개가 연쇄로 건너뛰고(`CHAIN` look 1/2, 가지 1개, 사라지며 가늘어짐), 맞은 적 몸에는 pixelfx `shockBlue`(`lightning/electrified`, 푸른 `PAL.electric`) 전류가 흐릅니다.
 - ★3: 마지막 적에서 pixelfx `plasmaBlast`(explosions/plasma-explosion, electric) 폭발이 납니다.
 
 ![](img/fist_s1.webp)
@@ -336,10 +336,10 @@
 
 적 5명에게 왼쪽부터 화상 · 빙결 · 기절 · 화상 · 빙결을 걸었습니다.
 
-- **화상:** 불티가 피어오릅니다(초당 약 9개).
-- **빙결:** 진한 얼음 먹색(`ICE_INK_DEEP` · `ICE_BLUE`) 눈송이가 떨어집니다(초당 약 5개).
-- **기절:** 머리 위에 금빛 점 3개가 공전합니다.
-- 적 몸의 색 틴트와 깜빡임은 `EnemyAnimator` 담당이라 여기서는 보이지 않습니다.
+- **화상:** 몸이 잿불빛(`BURN_TINT`)으로 물들고 불티가 피어오릅니다(초당 약 16개).
+- **빙결:** 몸이 얼음빛(`CHILL_TINT`)으로 식고 진한 얼음 먹색(`ICE_INK_DEEP` · `ICE_BLUE`) 눈송이가 떨어집니다(초당 약 10개).
+- **기절:** 기절 프레임으로 비틀거리고, 머리 위에 금빛 픽셀 별 3개가 공전합니다.
+- 몸 틴트는 `EnemyAnimator`가 `EnemyAI` 인스턴스의 `statusEffect`를 읽어 입힙니다(피격 섬광 중에는 흰색 유지).
 
 ![](img/status.webp)
 
