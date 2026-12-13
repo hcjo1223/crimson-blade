@@ -3,6 +3,7 @@ import { AMBUSH_SQUAD_RULES } from '@/data/factions';
 import { ELITE_AFFIXES, ELITE_RULES } from '@/data/eliteAffixes';
 import { FactionId } from '@/data/martialArts';
 import { BOSS_DEATH_GRACE, SPAWN_RULES, WAVE_CLEAR_GRACE, WAVE_DEFS, WaveDef } from '@/data/waves';
+import { WaveMutatorDef } from '@/data/waveMutators';
 import { EnemyAI, EnemyInstance } from './EnemyAI';
 import { PlayerController } from './PlayerController';
 
@@ -48,6 +49,16 @@ export class WaveSpawner {
   private onEvent: ((bannerText: string) => void) | undefined = undefined;
   /** Affix ids allowed this chapter (refilled at startWave). */
   private readonly affixCandidates: number[] = [];
+  /**
+   * Archetypes drawn for this chapter's spawns: the WaveDef pool plus any 장 변이 extraPool entries
+   * (repeats weigh more). Refilled once at startWave, read without allocation in the tick.
+   */
+  public readonly spawnPool: EnemyArchetypeId[] = [];
+  /** 장 변이 갈림길 tuning resolved at startWave (scalars only, no per-frame lookups). */
+  private spawnInterval = 1;
+  private clusterSizeAdd = 0;
+  private ringChance = 0;
+  private pincerChance = 0;
 
   public startWave(
     waveNumber: number,
@@ -57,7 +68,8 @@ export class WaveSpawner {
     arenaHeight: number,
     ambushFaction: FactionId | null = null,
     onWaveEvent?: (bannerText: string) => void,
-    bossOverrideId?: EnemyArchetypeId
+    bossOverrideId?: EnemyArchetypeId,
+    mutator: WaveMutatorDef | null = null
   ): void {
     const idx = Math.max(0, Math.min(WAVE_DEFS.length - 1, waveNumber - 1));
     this.currentWaveDef = WAVE_DEFS[idx];
@@ -67,7 +79,7 @@ export class WaveSpawner {
     this.activeBossId = bossOverrideId ?? this.currentWaveDef.bossId;
     this.bossDownTime = 0;
     this.clearGraceTime = 0;
-    this.isChaosNight = waveNumber === 7 || waveNumber === 9;
+    this.isChaosNight = waveNumber === 7 || waveNumber === 9 || (mutator !== null && mutator.chaosNight);
     this.chaosClusterToggle = false;
     this.pendingAmbushFaction = ambushFaction;
     this.ambushTimer = ambushFaction ? 7.5 : -1;
@@ -82,13 +94,31 @@ export class WaveSpawner {
       if (waveNumber >= ELITE_AFFIXES[k].minWave) this.affixCandidates.push(k);
     }
 
+    // 장 변이 갈림길: fold the chosen route into this chapter's spawn tuning
+    const def = this.currentWaveDef;
+    this.spawnPool.length = 0;
+    for (let k = 0; k < def.enemyPool.length; k++) this.spawnPool.push(def.enemyPool[k]);
+    if (mutator && mutator.extraPool) {
+      for (let k = 0; k < mutator.extraPool.length; k++) this.spawnPool.push(mutator.extraPool[k]);
+    }
+    this.spawnInterval = def.spawnInterval * (mutator ? mutator.spawnIntervalMult : 1);
+    this.clusterSizeAdd = mutator ? mutator.clusterSizeAdd : 0;
+    const formations = mutator && mutator.formations ? mutator.formations : def.formations;
+    this.ringChance = formations ? formations.ring : 0;
+    this.pincerChance = formations ? formations.pincer : 0;
+
     // Initial skirmish ring (two opposing groups on 혼전의 밤!)
     if (this.isChaosNight) {
       this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, 3, 1, true);
       this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, 3, 2, true);
-      onWaveEvent?.('【 혼전의 밤 】 구파일방과 혈천교가 맞붙었습니다 — 어부지리를 노리십시오!');
     } else {
       this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, 4, 0, true);
+    }
+    // One banner per chapter start (a later banner of the same priority would replace an earlier one)
+    if (mutator) {
+      onWaveEvent?.(`【 장 변이 · ${mutator.name}(${mutator.hanja}) 】 ${mutator.desc}`);
+    } else if (this.isChaosNight) {
+      onWaveEvent?.('【 혼전의 밤 】 구파일방과 혈천교가 맞붙었습니다 — 어부지리를 노리십시오!');
     }
 
     // Spawn Boss if wave has one
@@ -134,18 +164,18 @@ export class WaveSpawner {
     }
 
     if (this.spawnTimer <= 0 && this.timeRemaining > 2.0) {
-      this.spawnTimer = this.currentWaveDef.spawnInterval;
-      const clusterSize = 2 + Math.floor(this.currentWaveDef.wave * 0.45);
+      this.spawnTimer = this.spawnInterval;
+      const clusterSize = 2 + Math.floor(this.currentWaveDef.wave * 0.45) + this.clusterSizeAdd;
       let tag: 0 | 1 | 2 = 0;
       if (this.isChaosNight) {
         this.chaosClusterToggle = !this.chaosClusterToggle;
         tag = this.chaosClusterToggle ? 1 : 2;
       }
-      const f = this.currentWaveDef.formations;
-      const roll = f ? Math.random() : 1;
-      if (f && roll < f.ring) {
+      const hasFormations = this.ringChance + this.pincerChance > 0;
+      const roll = hasFormations ? Math.random() : 1;
+      if (roll < this.ringChance) {
         this.spawnRing(enemyAI, player, arenaWidth, arenaHeight, clusterSize + 2, tag);
-      } else if (f && roll < f.ring + f.pincer) {
+      } else if (roll < this.ringChance + this.pincerChance) {
         this.spawnPincer(enemyAI, player, arenaWidth, arenaHeight, clusterSize + 1, tag);
       } else {
         this.spawnCluster(enemyAI, player, arenaWidth, arenaHeight, clusterSize, tag, false);
@@ -252,7 +282,7 @@ export class WaveSpawner {
     factionTag: 0 | 1 | 2,
     opening: boolean
   ): void {
-    const pool = this.currentWaveDef.enemyPool;
+    const pool = this.spawnPool;
     const baseAngle = Math.random() * Math.PI * 2;
     const spawnDist = opening
       ? SPAWN_RULES.initialDist + Math.random() * SPAWN_RULES.initialDistJitter
@@ -279,7 +309,7 @@ export class WaveSpawner {
     count: number,
     factionTag: 0 | 1 | 2
   ): void {
-    const pool = this.currentWaveDef.enemyPool;
+    const pool = this.spawnPool;
     const baseAngle = Math.random() * Math.PI * 2;
     for (let i = 0; i < count; i++) {
       const angle = baseAngle + (i * Math.PI * 2) / count;
@@ -302,7 +332,7 @@ export class WaveSpawner {
     count: number,
     factionTag: 0 | 1 | 2
   ): void {
-    const pool = this.currentWaveDef.enemyPool;
+    const pool = this.spawnPool;
     const baseAngle = Math.random() * Math.PI * 2;
     for (let i = 0; i < count; i++) {
       const side = i % 2 === 0 ? 0 : Math.PI;

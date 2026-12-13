@@ -11,6 +11,19 @@ export interface RealmTierDef {
   perkDesc: string;
 }
 
+/**
+ * 명성 earned at the end of a run (see docs/balance-sheet.md · 메타).
+ * perKill was 0.8 before v2.6, when kills made up most of a run's 명성.
+ * 장 변이 갈림길 routes add their fameBonus on top (WaveMutatorDef.fameBonus).
+ */
+export const FAME_RULES = {
+  minimum: 10,
+  perWave: 14,
+  perKill: 0.3,
+  perFusion: 25,
+  victory: 120,
+} as const;
+
 export const REALM_TIERS: RealmTierDef[] = [
   {
     level: 0,

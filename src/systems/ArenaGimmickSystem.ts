@@ -46,6 +46,9 @@ export class ArenaGimmickSystem {
 
   private wave = 1;
   private spawnTimer = 4.5;
+  /** 장 변이 갈림길: forced gimmick kind for this chapter (null = by chapter) and spawn-rate multiplier. */
+  private kindOverride: ArenaGimmickKind | null = null;
+  private rateMult = 1;
   private readonly scratch = new Int32Array(128);
 
   constructor() {
@@ -66,21 +69,32 @@ export class ArenaGimmickSystem {
     }
   }
 
-  public resetForWave(wave: number, playerX: number, playerY: number, arenaW: number, arenaH: number): void {
+  public resetForWave(
+    wave: number,
+    playerX: number,
+    playerY: number,
+    arenaW: number,
+    arenaH: number,
+    kindOverride: ArenaGimmickKind | null = null,
+    rateMult = 1
+  ): void {
     this.wave = wave;
+    this.kindOverride = kindOverride;
+    this.rateMult = rateMult > 0 ? rateMult : 1;
     this.goldArrayBuffRemaining = 0;
     this.spawnTimer = 6.5;
     for (let i = 0; i < MAX_GIMMICKS; i++) {
       this.pool[i].active = false;
     }
     // Spawn 1~2 initial arena gimmicks near the opening fight so players notice and use them immediately
-    const initialCount = wave <= 4 ? 2 : 1;
+    const initialCount = this.kindForWave() === 'POWDER_KEG' ? 2 : 1;
     for (let c = 0; c < initialCount; c++) {
       this.spawnOne(playerX, playerY, arenaW, arenaH);
     }
   }
 
   private kindForWave(): ArenaGimmickKind {
+    if (this.kindOverride) return this.kindOverride;
     if (this.wave <= 4) return 'POWDER_KEG';
     if (this.wave <= 8) return 'GOLD_ARRAY';
     return 'IMPERIAL_CART';
@@ -149,10 +163,10 @@ export class ArenaGimmickSystem {
 
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
-      this.spawnTimer = this.wave <= 4 ? 7.5 : this.wave <= 8 ? 10.5 : 11.5;
+      this.spawnTimer = (this.wave <= 4 ? 7.5 : this.wave <= 8 ? 10.5 : 11.5) / this.rateMult;
       let activeNow = 0;
       for (let i = 0; i < MAX_GIMMICKS; i++) if (this.pool[i].active) activeNow++;
-      const cap = this.wave <= 4 ? 3 : 2;
+      const cap = (this.kindForWave() === 'POWDER_KEG' ? 3 : 2) + (this.rateMult > 1 ? 1 : 0);
       if (activeNow < cap) {
         this.spawnOne(player.x, player.y, arenaW, arenaH);
       }

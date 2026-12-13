@@ -34,6 +34,7 @@ import type { ElementType, MartialFxKind } from '@/data/martialArts';
 import { BOSS_CUTIN_META } from '@/data/enemies';
 import { getFactionBondTier, getWaveHanjiTheme, HanjiThemeId } from '@/data/factions';
 import { WAVE_CLEAR_COINS } from '@/data/waves';
+import { getWaveMutator } from '@/data/waveMutators';
 import { BossAnimator } from '@/effects/BossAnimator';
 import { EnemyAnimator } from '@/effects/EnemyAnimator';
 import { EliteAffixFX } from '@/effects/EliteAffixFX';
@@ -90,6 +91,10 @@ export const App: React.FC = () => {
     }
 
     let lastLoadedWave = 0;
+
+    /** Chapter-clear coins for the loaded chapter (장 변이 갈림길 routes multiply WAVE_CLEAR_COINS). */
+
+    let waveClearCoins = WAVE_CLEAR_COINS;
     let hudSyncCounter = 0;
     let lastSyncedParryHint = false;
     let synergyBannerTimeout: number | null = null;
@@ -576,7 +581,17 @@ export const App: React.FC = () => {
           eliteFx.clear();
           arenaGimmickFx.clear();
           overdriveFx.clear();
-          arenaGimmicks.resetForWave(store.currentWave, player.x, player.y, ARENA_WIDTH, ARENA_HEIGHT);
+          const mutator = getWaveMutator(store.waveMods.mutatorId);
+          waveClearCoins = Math.round(WAVE_CLEAR_COINS * (mutator ? mutator.coinMult : 1));
+          arenaGimmicks.resetForWave(
+            store.currentWave,
+            player.x,
+            player.y,
+            ARENA_WIDTH,
+            ARENA_HEIGHT,
+            mutator && mutator.gimmickOverride ? mutator.gimmickOverride : null,
+            mutator ? mutator.gimmickRateMult : 1
+          );
           const wave12Boss =
             store.currentWave === 12
               ? store.finalBossId ?? resolveFinalBossForRun(store.reputation, store.dealsAccepted)
@@ -589,12 +604,13 @@ export const App: React.FC = () => {
             ARENA_HEIGHT,
             store.waveMods.ambushFaction,
             showWaveEventBanner,
-            wave12Boss
+            wave12Boss,
+            mutator
           );
           // Combine stage-based enemy attack scaling with envoy/curse modifiers
           enemyAI.enemyAtkMult = waveSpawner.currentWaveDef.atkMultiplier * store.waveMods.enemyAtkMult;
           bossAnimator.prepare(waveSpawner.activeBossId);
-          enemyAnimator.prepare(waveSpawner.currentWaveDef.enemyPool);
+          enemyAnimator.prepare(waveSpawner.spawnPool);
           // Bake the pixelfx skill effects this loadout can show, behind the chapter transition
           prepKinds.length = 0;
           prepElements.length = 0;
@@ -767,7 +783,7 @@ export const App: React.FC = () => {
             player.overdriveRemaining > 0,
             dashRatio,
             0,
-            store.coins + coinsEarned + WAVE_CLEAR_COINS,
+            store.coins + coinsEarned + waveClearCoins,
             store.kills + killsEarned,
             null,
             0,
