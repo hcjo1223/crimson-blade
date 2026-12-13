@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { CURSE_DEFS, CurseId, REALM_TIERS, getRealmTier } from '@/data/meta';
+import { CURSE_DEFS, CurseId, FAME_RULES, REALM_TIERS, getRealmTier } from '@/data/meta';
 import { SoundSynth } from '@/effects/SoundSynth';
 
 const META_STORAGE_KEY = 'sectless:meta:v1';
@@ -14,6 +14,8 @@ export interface RunSummaryInput {
   defeatedFinalBossId: string | null;
   survivedImperialAmbush: boolean;
   clearedChaosNight: boolean;
+  /** 명성 from chapters cleared on a 장 변이 갈림길 route (added before the curse multiplier). */
+  bonusFame?: number;
 }
 
 export interface RunRewardResult {
@@ -179,7 +181,13 @@ export const useMetaStore = create<MetaStoreState>((set, get) => ({
     }
 
     const baseFame =
-      Math.max(10, input.wave * 14 + Math.floor(input.kills * 0.8) + input.activeFusionIds.length * 25 + (input.victory ? 120 : 0));
+      Math.max(
+        FAME_RULES.minimum,
+        input.wave * FAME_RULES.perWave +
+          Math.floor(input.kills * FAME_RULES.perKill) +
+          input.activeFusionIds.length * FAME_RULES.perFusion +
+          (input.victory ? FAME_RULES.victory : 0)
+      ) + (input.bonusFame ?? 0);
     const fameEarned = Math.round(baseFame * curseMult);
 
     const prevSeals = new Set(s.unlockedSeals);

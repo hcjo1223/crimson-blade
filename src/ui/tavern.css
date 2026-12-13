@@ -3907,3 +3907,75 @@ div.pause-weapon {
   padding: 6px 2px;
   border-bottom: 1px dashed rgba(26, 24, 23, 0.25);
 }
+
+/* --- 장 변이 갈림길 (Chapter Mutator Fork) route picker --- */
+.route-picker-card {
+  padding: 14px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.route-picker-head {
+  text-align: center;
+}
+
+.route-picker-title {
+  font-size: 1.08rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: var(--ink-black);
+}
+
+.route-picker-sub {
+  margin-top: 3px;
+  font-size: 0.8rem;
+  color: #4a403a;
+  line-height: 1.4;
+}
+
+.route-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+.route-card {
+  background: rgba(250, 244, 232, 0.96);
+}
+
+.route-card.low {
+  border-color: #256347;
+}
+
+.route-card.high {
+  border-color: #a81b12;
+  box-shadow: 3px 3px 0 rgba(168, 27, 18, 0.28);
+}
+
+.route-risk-badge {
+  font-size: 0.72rem;
+  font-weight: 900;
+  padding: 1px 7px;
+  border: 1.5px solid currentColor;
+  background: rgba(255, 252, 245, 0.9);
+  letter-spacing: 0.04em;
+}
+
+.route-risk-badge.low {
+  color: #256347;
+}
+
+.route-risk-badge.high {
+  color: #a81b12;
+}
+
+.route-pick-btn {
+  min-height: 44px;
+  font-size: 0.86rem !important;
+}
+
+.route-back-btn {
+  min-height: 40px;
+  font-size: 0.8rem !important;
+}

@@ -31,6 +31,7 @@ import { EnemyArchetypeId } from '@/data/enemies';
 import { AUGMENT_POOL, AugmentDef, SHOP_ECONOMY } from '@/data/augments';
 import { getRealmTier } from '@/data/meta';
 import { WAVE_DEFS } from '@/data/waves';
+import { WaveMutatorId, getWaveMutator, rollMutatorOffers } from '@/data/waveMutators';
 import { SoundSynth } from '@/effects/SoundSynth';
 import { getActiveCurseMods, useMetaStore } from './useMetaStore';
 
@@ -84,6 +85,8 @@ export interface WaveModifiers {
   enemyHpMult: number;
   fogActive: boolean;
   ambushFaction: FactionId | null;
+  /** 장 변이 갈림길: the route chosen at the tavern for this chapter (null = no fork this chapter). */
+  mutatorId: WaveMutatorId | null;
 }
 
 export const DEFAULT_WAVE_MODS: WaveModifiers = {
@@ -92,6 +95,7 @@ export const DEFAULT_WAVE_MODS: WaveModifiers = {
   enemyHpMult: 1.0,
   fogActive: false,
   ambushFaction: null,
+  mutatorId: null,
 };
 
 export type GamePhase = 'TITLE' | 'COMBAT' | 'TAVERN' | 'VICTORY' | 'DEFEAT';
@@ -201,6 +205,10 @@ interface GameStoreState {
   tavernEventResolved: boolean;
   tavernEventResult: string | null;
   seenTavernEvents: TavernEventId[];
+  /** 장 변이 갈림길: the two route cards offered before the next chapter (empty = no fork). */
+  mutatorOffers: WaveMutatorId[];
+  /** 명성 earned from chapters cleared on a mutator route this run (paid out at run end). */
+  mutatorFameBonus: number;
   /** 보스 강림 컷인 & 2페이즈 각성 연출 상태 */
   bossCutinId: EnemyArchetypeId | null;
   bossPhase2Accent: string | null;
@@ -264,7 +272,8 @@ interface GameStoreState {
   dismissTavernEvent: () => void;
   selectAugment: (aug: AugmentDef) => void;
   meditateHeal: () => void;
-  startNextWave: () => void;
+  /** Departs the tavern. With a fork on offer, mutatorId must be one of mutatorOffers. */
+  startNextWave: (mutatorId?: WaveMutatorId | null) => void;
   restartGame: () => void;
   /** End the run and go back to the title's weapon select (to fight the next run with another weapon). */
   returnToTitle: () => void;
@@ -568,6 +577,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   tavernEventResolved: true,
   tavernEventResult: null,
   seenTavernEvents: [],
+  mutatorOffers: [],
+  mutatorFameBonus: 0,
   bossCutinId: null,
   bossPhase2Accent: null,
   impactFlash: null,
@@ -710,6 +721,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       state.survivedImperialAmbush || state.waveMods.ambushFaction === 'IMPERIAL';
     const clearedChaosNight =
       state.clearedChaosNight || currentWave === 7 || currentWave === 9;
+    const clearedMutator = getWaveMutator(state.waveMods.mutatorId);
+    const mutatorFameBonus = state.mutatorFameBonus + (clearedMutator ? clearedMutator.fameBonus : 0);
 
     if (currentWave >= WAVE_DEFS.length) {
       const defeatedFinalBossId =
@@ -724,9 +737,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         defeatedFinalBossId,
         survivedImperialAmbush,
         clearedChaosNight,
+        bonusFame: mutatorFameBonus,
       });
       set({
         phase: 'VICTORY',
+        mutatorFameBonus,
         bossName: null,
         survivedImperialAmbush,
         clearedChaosNight,
@@ -758,6 +773,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       tavernEventResult: null,
       seenTavernEvents: rolledEvent ? [...state.seenTavernEvents, rolledEvent] : state.seenTavernEvents,
       nextWaveMods: { ...DEFAULT_WAVE_MODS },
+      mutatorOffers: rollMutatorOffers(currentWave + 1),
+      mutatorFameBonus,
       augmentChoices: rollAugmentChoices(augmentStacks),
       hasChosenAugment: false,
     });
@@ -775,6 +792,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       defeatedFinalBossId: null,
       survivedImperialAmbush: state.survivedImperialAmbush,
       clearedChaosNight: state.clearedChaosNight,
+      bonusFame: state.mutatorFameBonus,
     });
     set({ phase: 'DEFEAT', paused: false });
   },
@@ -1227,8 +1245,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     });
   },
 
-  startNextWave: () => {
+  startNextWave: (mutatorId) => {
     const state = get();
+    // Only a route actually on offer this visit can be taken; anything else departs unmutated.
+    const chosenId = mutatorId && state.mutatorOffers.indexOf(mutatorId) >= 0 ? mutatorId : null;
+    const mutator = getWaveMutator(chosenId);
     const nextWave = Math.min(WAVE_DEFS.length, state.currentWave + 1);
     const waveDef = WAVE_DEFS[nextWave - 1];
     const curseMods = getActiveCurseMods(useMetaStore.getState().activeCurses);
@@ -1251,12 +1272,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       finalBossId,
       waveMods: {
         enemyAtkMult: state.nextWaveMods.enemyAtkMult * curseMods.enemyAtkMult,
-        enemySpeedMult: state.nextWaveMods.enemySpeedMult * curseMods.enemySpeedMult,
-        enemyHpMult: state.nextWaveMods.enemyHpMult * curseMods.enemyHpMult,
-        fogActive: state.nextWaveMods.fogActive,
+        enemySpeedMult:
+          state.nextWaveMods.enemySpeedMult * curseMods.enemySpeedMult * (mutator ? mutator.enemySpeedMult : 1),
+        enemyHpMult: state.nextWaveMods.enemyHpMult * curseMods.enemyHpMult * (mutator ? mutator.enemyHpMult : 1),
+        fogActive: state.nextWaveMods.fogActive || (mutator ? mutator.fog : false),
         ambushFaction: state.nextWaveMods.ambushFaction,
+        mutatorId: chosenId,
       },
       nextWaveMods: { ...DEFAULT_WAVE_MODS },
+      mutatorOffers: [],
     });
   },
 
@@ -1315,6 +1339,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       tavernEventResolved: true,
       tavernEventResult: null,
       seenTavernEvents: [],
+      mutatorOffers: [],
+      mutatorFameBonus: 0,
       bossCutinId: null,
       bossPhase2Accent: null,
     });

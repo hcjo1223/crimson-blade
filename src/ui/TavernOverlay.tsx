@@ -36,6 +36,8 @@ import {
 import { ENEMY_DEFS } from "@/data/enemies";
 import { CODEX_SEALS } from "@/data/meta";
 import { SHOP_ECONOMY } from "@/data/augments";
+import { WAVE_CLEAR_COINS } from "@/data/waves";
+import { WaveMutatorDef, getWaveMutator } from "@/data/waveMutators";
 import { useMetaStore } from "@/store/useMetaStore";
 
 const FACTION_ORDER: FactionId[] = ["ORTHODOX", "BLOOD_SECT", "OUTLAND", "IMPERIAL"];
@@ -79,6 +81,7 @@ export const TavernOverlay: React.FC = () => {
     dismissTavernEvent,
     selectAugment,
     meditateHeal,
+    mutatorOffers,
     startNextWave,
     restartGame,
     returnToTitle,
@@ -90,6 +93,8 @@ export const TavernOverlay: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TavernTab>("skills");
   // Departing without taking the free augment needs a second tap, so it can't be skipped by accident
   const [confirmSkip, setConfirmSkip] = useState(false);
+  // 장 변이 갈림길: departing before a forked chapter opens the two route cards first
+  const [routePickerOpen, setRoutePickerOpen] = useState(false);
 
   // New tavern visit: the arrival cut-in plays on the opening visit and whenever a 기연 event waits;
   // on later routine visits it is skipped (the 주모 button reopens it, and her line stays in the header).
@@ -100,6 +105,7 @@ export const TavernOverlay: React.FC = () => {
       setShowCutin(currentWave === 0 || hasEvent);
       setActiveTab("skills");
       setConfirmSkip(false);
+      setRoutePickerOpen(false);
     }
   }, [phase, currentWave]);
 
@@ -110,6 +116,12 @@ export const TavernOverlay: React.FC = () => {
   if (phase === "COMBAT" || phase === "TITLE") return null;
 
   const isOpening = currentWave === 0;
+  const routeOffers: WaveMutatorDef[] = [];
+  for (const id of mutatorOffers) {
+    const m = getWaveMutator(id);
+    if (m) routeOffers.push(m);
+  }
+  const hasFork = routeOffers.length > 0;
   const weapon = PRIMARY_WEAPONS[primaryWeaponId];
   const innate = innateSkillOf(primaryWeaponId);
   const activeFusions = getActiveFusions(equippedSkills);
@@ -917,15 +929,76 @@ export const TavernOverlay: React.FC = () => {
                 setConfirmSkip(true);
                 return;
               }
+              if (hasFork) {
+                setRoutePickerOpen(true);
+                return;
+              }
               startNextWave();
             }}
           >
             {confirmSkip
               ? "심법 미선택 · 그래도 출진 →"
-              : `제${currentWave + 1}장 출진 →`}
+              : hasFork
+                ? `제${currentWave + 1}장 갈림길 →`
+                : `제${currentWave + 1}장 출진 →`}
           </button>
         </div>
       </div>
+
+      {routePickerOpen && hasFork && (
+        <div
+          className="tavern-cutin-overlay route-picker-overlay"
+          role="dialog"
+          aria-label={`제${currentWave + 1}장 갈림길`}
+          onClick={() => setRoutePickerOpen(false)}
+        >
+          <div className="tavern-cutin-card route-picker-card" onClick={(e) => e.stopPropagation()}>
+            <div className="route-picker-head">
+              <div className="route-picker-title">【 제{currentWave + 1}장 갈림길 】</div>
+              <div className="route-picker-sub">두 길 중 하나를 골라 출진하십시오. 험한 길일수록 보상이 큽니다.</div>
+            </div>
+            <div className="route-grid">
+              {routeOffers.map((m) => (
+                <div key={m.id} className={`envoy-card route-card ${m.risk}`}>
+                  <div className="envoy-card-head">
+                    <span className={`route-risk-badge ${m.risk}`}>
+                      {m.risk === "high" ? "험로 (險路)" : "평로 (平路)"}
+                    </span>
+                    <span className="envoy-seal">{m.hanja}</span>
+                  </div>
+                  <div className="envoy-deal-title">{m.name}</div>
+                  <div className="envoy-terms">
+                    <div className="envoy-term risk">
+                      <span className="term-label">변이</span>
+                      <span>{m.desc}</span>
+                    </div>
+                    <div className="envoy-term reward">
+                      <span className="term-label">보상</span>
+                      <span>
+                        장 돌파 엽전 {Math.round(WAVE_CLEAR_COINS * m.coinMult)}냥 (평소 {WAVE_CLEAR_COINS}냥) · 명성 +
+                        {m.fameBonus}
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="ink-btn crimson route-pick-btn"
+                    onClick={() => {
+                      setRoutePickerOpen(false);
+                      startNextWave(m.id);
+                    }}
+                  >
+                    이 길로 출진 →
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button type="button" className="ink-btn route-back-btn" onClick={() => setRoutePickerOpen(false)}>
+              객잔으로 돌아가기
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
