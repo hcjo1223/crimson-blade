@@ -40,7 +40,9 @@ import { EnemyAnimator } from '@/effects/EnemyAnimator';
 import { EliteAffixFX } from '@/effects/EliteAffixFX';
 import { SoundSynth } from '@/effects/SoundSynth';
 import { Haptics } from '@/effects/Haptics';
-import { resolveFinalBossForRun, useGameStore } from '@/store/useGameStore';
+import { RUN_START_WAVE, resolveFinalBossForRun, useGameStore } from '@/store/useGameStore';
+import { IS_TEST_RUN, TEST_PARAMS } from '@/core/TestParams';
+import { FpsMeter } from '@/ui/FpsMeter';
 import { CombatHUD } from '@/ui/CombatHUD';
 import { TavernOverlay } from '@/ui/TavernOverlay';
 import { PauseOverlay } from '@/ui/PauseOverlay';
@@ -78,6 +80,9 @@ export const App: React.FC = () => {
     const weaponSystem = new WeaponSystem();
     const waveSpawner = new WaveSpawner();
     const arenaGimmicks = new ArenaGimmickSystem();
+    // 실기기 점검용 프레임 측정기 (`?fps=1`일 때만)
+    const fpsMeter = TEST_PARAMS.showFps ? new FpsMeter(() => enemyAI.activeCount) : null;
+    fpsMeter?.start();
     // Dev builds only (stripped from production): lets automated balance runs read the fight and keep the hero
     // alive, e.g. from Playwright — window.__game.player.hp = 9999
     if (import.meta.env.DEV) {
@@ -565,7 +570,7 @@ export const App: React.FC = () => {
           enemyAI.enemySpeedMult = store.waveMods.enemySpeedMult;
           enemyAI.spawnHpMult = store.waveMods.enemyHpMult;
           enemyAI.statusDecayRate = 1 / Math.max(0.5, store.stats.statusDurationMultiplier);
-          if (store.currentWave === 1 && store.kills === 0) {
+          if (store.currentWave === RUN_START_WAVE && store.kills === 0) {
             // Fresh run: nothing from the previous run (Qi, cooldowns, guards, queued inputs) may carry over.
             inkPool.clearDecals();
             player.resetRun();
@@ -756,6 +761,10 @@ export const App: React.FC = () => {
         );
         const dashRatio = player.dashCooldownRemaining / player.dashCooldownTotal;
 
+        if (player.hp <= 0 && IS_TEST_RUN) {
+          // `?ch=N` 테스트 런: 쓰러지지 않고 체력을 다시 채워 후반 장 화면·프레임을 계속 볼 수 있게 합니다.
+          player.hp = player.maxHp;
+        }
         if (player.hp <= 0) {
           useGameStore.getState().syncCombatHud(
             0,
@@ -1248,6 +1257,7 @@ export const App: React.FC = () => {
       window.removeEventListener('pagehide', pauseForInterruption);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       gameLoop?.stop();
+      fpsMeter?.destroy();
       if (app) {
         app.destroy(true);
       }

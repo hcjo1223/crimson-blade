@@ -33,6 +33,7 @@ import { getRealmTier } from '@/data/meta';
 import { WAVE_DEFS } from '@/data/waves';
 import { WaveMutatorId, getWaveMutator, rollMutatorOffers } from '@/data/waveMutators';
 import { SoundSynth } from '@/effects/SoundSynth';
+import { TEST_PARAMS } from '@/core/TestParams';
 import { getActiveCurseMods, useMetaStore } from './useMetaStore';
 
 export interface MobileActions {
@@ -102,6 +103,15 @@ export type GamePhase = 'TITLE' | 'COMBAT' | 'TAVERN' | 'VICTORY' | 'DEFEAT';
 
 /** 1 innate weapon skill + 3 free-mix slots across all 4 factions (총 4슬롯). */
 export const MAX_AUX_SLOTS = 4;
+
+/**
+ * 첫 출진 장. 평소엔 1, 실기기 점검용 `?ch=N` 테스트 런이면 N(마지막 장으로 잘림).
+ * 런은 이 장 직전 객잔(currentWave = RUN_START_WAVE - 1)에서 시작합니다.
+ */
+export const RUN_START_WAVE =
+  TEST_PARAMS.startChapter !== null ? Math.min(WAVE_DEFS.length, TEST_PARAMS.startChapter) : 1;
+/** 테스트 런은 건너뛴 장마다 이만큼 엽전을 더 받고 시작해 객잔에서 비급을 갖출 수 있습니다. */
+const TEST_RUN_COINS_PER_SKIPPED_CHAPTER = 40;
 const SHOP_OFFER_COUNT = 4;
 
 /** Sound on/off is remembered per device (phones are often played muted). */
@@ -1293,18 +1303,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     meta.clearLastRunReward();
     meta.recordSkillDiscovery(startEquipped[0].skillId);
     const baseHp = 150 + tier.maxHpBonus;
+    const skippedChapters = RUN_START_WAVE - 1;
     set({
       phase: 'TAVERN',
       paused: false,
-      currentWave: 0,
-      waveTimeRemaining: WAVE_DEFS[0].duration,
+      currentWave: skippedChapters,
+      waveTimeRemaining: WAVE_DEFS[skippedChapters].duration,
       hp: baseHp,
       maxHp: baseHp,
       qi: 50,
       maxQi: 100,
       overdriveActive: false,
       dashCooldownRatio: 0,
-      coins: 45 + tier.startingCoinsBonus,
+      coins: 45 + tier.startingCoinsBonus + skippedChapters * TEST_RUN_COINS_PER_SKIPPED_CHAPTER,
       kills: 0,
       equippedSkills: startEquipped,
       stats: {
@@ -1339,7 +1350,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       tavernEventResolved: true,
       tavernEventResult: null,
       seenTavernEvents: [],
-      mutatorOffers: [],
+      // A test run that starts before a forked chapter shows that chapter's 갈림길 right away.
+      mutatorOffers: skippedChapters > 0 ? rollMutatorOffers(RUN_START_WAVE) : [],
       mutatorFameBonus: 0,
       bossCutinId: null,
       bossPhase2Accent: null,

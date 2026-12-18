@@ -52,6 +52,7 @@ blood-blade/
     ├── fxPreview.ts                 # [개발 전용] /fx-preview.html 무공 이펙트 검증 스크립트
     ├── core/                        # [순수 TS] PixiJS/React import 금지. 순수 수학·물리·텍스처 팩토리
     │   ├── GameLoop.ts              # Fixed Timestep 및 Hit-stop(역경직) 타이머 제어
+    │   ├── TestParams.ts            # 실기기 점검용 주소 옵션(`?fps=1` 프레임 측정기 · `?ch=N` 장 건너뛰기 테스트 런) 1회 파싱
     │   ├── SpatialHashGrid.ts       # 제로-할당 공간 분할 해시 그리드
     │   ├── Collision.ts             # 부채꼴(검기)·원형 정밀 충돌 유틸리티
     │   └── TextureFactory.ts        # 런타임 3종 진영 한지 테마·먹물·무공 텍스처 Canvas 생성
@@ -99,6 +100,7 @@ blood-blade/
     └── ui/                          # [React + CSS] 전투 외 오버레이 UI (Mobile-First 375×812)
         ├── TitleOverlay.tsx         # 무문(Sectless) 타이틀, 주무기 선택, 무문록·음향 유틸리티 바
         ├── CombatHUD.tsx            # 체력/진기, 4슬롯 비급 쿨타임 게이지+융합 칩, 진영 결속 배지, 패링 예고 버튼, 보스 체력바·각성 비네트
+        ├── FpsMeter.ts              # [`?fps=1` 전용] React 없이 DOM 텍스트로 그리는 프레임 측정기 (0.5초 FPS·최저·적 수, 장별 평균)
         ├── BossCutinOverlay.tsx     # 제6·12장 보스 강림 수묵 컷인 (2.8초, 탭 스킵)
         ├── PauseOverlay.tsx         # 운기조식(일시정지) 메뉴 — 4슬롯·융합 확인, 자동베기·소리 토글
         ├── TavernOverlay.tsx        # 잔월객잔 — 입장 컷인(첫 방문·기연 시), 2탭(심법·비급 / 진영 밀사), 4슬롯 보드, 진영 결속·기연 패널
@@ -194,6 +196,10 @@ blood-blade/
 3. **데이터 주도 밸런싱 (Data-Driven):** 밸런스 수치는 `src/data/*.ts` 상수 테이블에서 참조하며, 수치를 바꾸면 `docs/balance-sheet.md`도 함께 동기화합니다.
 4. **단계별 검증 명령어:** 기능 구현 후 반드시 `npm run typecheck` (`tsc --noEmit`) 및 `npm run build`가 0건 오류로 통과하는지 확인합니다.
 5. **모바일 우선 (Mobile-First):** 모든 UI·HUD·오버레이·연출은 휴대폰 세로 화면(`375×812`) 기준으로 먼저 설계하고 검증합니다.
+6. **실기기 점검 옵션 (`src/core/TestParams.ts`):** 배포 주소 뒤에 붙일 때만 켜지며 평소 플레이에는 영향이 없습니다.
+   * `?fps=1` — 화면 오른쪽, HUD 바로 아래 프레임 측정기. 1줄 최근 0.5초 평균 FPS·가장 느린 프레임 환산 FPS·살아 있는 적 수, 2줄 현재 장 전투 평균·최저·전투 시간(일시정지·객잔 제외), 3줄 직전 장 요약.
+   * `?ch=N` (N ≥ 2) — 제N장 출진 직전 객잔에서 시작하는 **테스트 런**. 건너뛴 장마다 엽전 `+40냥`, 해당 장 갈림길 즉시 제시, 체력이 0이 되면 다시 채워 쓰러지지 않음, 명성·도감·인장 등 영구 메타 저장 안 함(`saveMeta` 차단).
+   * 함께 쓰기: `?ch=9&fps=1`.
 
 ---
 

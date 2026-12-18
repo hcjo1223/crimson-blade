@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { CURSE_DEFS, CurseId, FAME_RULES, REALM_TIERS, getRealmTier } from '@/data/meta';
 import { SoundSynth } from '@/effects/SoundSynth';
+import { IS_TEST_RUN } from '@/core/TestParams';
 
 const META_STORAGE_KEY = 'sectless:meta:v1';
 
@@ -72,6 +73,8 @@ function loadMeta(): PersistedMeta {
 }
 
 function saveMeta(m: PersistedMeta): void {
+  // `?ch=N` 테스트 런은 실기기 점검용이라 명성·도감·인장을 저장하지 않습니다.
+  if (IS_TEST_RUN) return;
   try {
     localStorage.setItem(META_STORAGE_KEY, JSON.stringify(m));
   } catch {
